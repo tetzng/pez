@@ -20,25 +20,24 @@ console = "0.16.3"
 git2 = { version = "0.21.0", features = [ "https", "vendored-libgit2", "vendored-openssl" ] }
 serde = "1.0.228"
 serde_derive = "1.0.216"
-sha2 = "0.11.0"
-tabled = "0.21.0"
+tabled = "0.22.0"
 toml = "1.1.2"
 clap_complete = "4.6.5"
 regex = "1.12.3"
 futures = "0.3.32"
-tokio = { version = "1.52.3", features = ["macros", "rt", "rt-multi-thread", "sync"] }
-anyhow = "1.0.102"
-tempfile = "3.27.0"
+tokio = { version = "1.53.3", features = ["macros", "rt", "rt-multi-thread", "sync"] }
+anyhow = "1.0.103"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-serde_json = "1.0.150"
+serde_json = "1.0.157"
 walkdir = "2.5.0"
 semver = "1.0.28"
-url = "2.5.8"
+url = "2.5.9"
 schemars = { version = "1.2.1", optional = true }
 
 [dev-dependencies]
 libc = "0.2"
+tempfile = "3.27.0"
 
 [features]
 schema-gen = ["schemars"]
