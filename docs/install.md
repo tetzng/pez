@@ -105,6 +105,29 @@ end
 
 ## Release Notes for Maintainers
 
-Tagged `v*.*.*` releases are built by CI and distributed through GitHub
-Releases. Do not hand-edit cargo-dist generated workflow output; change the
-generator configuration instead.
+The [Security workflow](../.github/workflows/security.yaml) runs on pull requests,
+on pushes to `main`, and once a day. With mise and jq installed, run these
+checks from the repository root. The [CI lockfile](../.github/mise.lock) covers
+Linux x86-64 and macOS on Apple silicon.
+
+```sh
+MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
+  cargo audit --deny warnings
+  actionlint
+  zizmor --strict-collection .
+  dist plan --output-format=json | jq -e -f .github/check-release-plan.jq
+'
+```
+
+Set `GH_TOKEN` for zizmor's online checks. To pin a new action in a handwritten
+workflow, run `pinact run` with the workflow's path.
+
+Release tags must start with `v`, as in `v0.5.1`. Only tag commits you trust.
+The Release workflow uses the tag in shell commands to publish GitHub releases.
+Pull requests run `dist plan` with read-only access. CI checks that the
+publishing workflow skips pull requests and each build container has a digest.
+
+Change release action pins in [dist-workspace.toml](../dist-workspace.toml)
+and run `dist generate --mode ci` to regenerate `v-release.yml`. Review the
+[actionlint](../.github/actionlint.yaml) and [zizmor](../.github/zizmor.yml)
+exceptions against the generated lines whenever you update cargo-dist.
