@@ -14,18 +14,17 @@ Download the asset for your platform from
 [GitHub Releases](https://github.com/tetzng/pez/releases). Release assets are
 platform archives, so extract the downloaded file first.
 
-For macOS and Linux `.tar.xz` assets:
+On macOS or Linux, substitute your archive name in this Apple silicon example.
 
 ```sh
-tar -xf pez-<target>.tar.xz
-chmod +x pez
-./pez --version
+tar -xf pez-aarch64-apple-darwin.tar.xz
+./pez-aarch64-apple-darwin/pez --version
 ```
 
-For Windows `.zip` assets in PowerShell:
+On Windows, extract the ZIP file in PowerShell. This example uses the x64 build.
 
 ```powershell
-Expand-Archive .\pez-<target>.zip -DestinationPath .\pez-release
+Expand-Archive .\pez-x86_64-pc-windows-msvc.zip -DestinationPath .\pez-release
 .\pez-release\pez.exe --version
 ```
 
@@ -106,8 +105,8 @@ end
 ## Release Notes for Maintainers
 
 The [Security workflow](../.github/workflows/security.yaml) runs on pull requests,
-on pushes to `main`, and once a day. With mise and jq installed, run these
-checks from the repository root. The [CI lockfile](../.github/mise.lock) covers
+on pushes to `main`, and once a day. With mise and Python 3.11 or newer installed,
+run these checks from the repository root. The [CI lockfile](../.github/mise.lock) covers
 Linux x86-64 and macOS on Apple silicon.
 
 ```sh
@@ -115,19 +114,22 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
   cargo audit --deny warnings
   actionlint
   zizmor --strict-collection .
-  dist plan --output-format=json | jq -e -f .github/check-release-plan.jq
+  python3 -B -m unittest discover -s .github/release
 '
 ```
 
-Set `GH_TOKEN` for zizmor's online checks. To pin a new action in a handwritten
-workflow, run `pinact run` with the workflow's path.
+Set `GH_TOKEN` for zizmor's online checks. Run `pinact run` with the workflow's
+path to pin new actions to full commit SHAs.
 
-Release tags must start with `v`, as in `v0.5.1`. Only tag commits you trust.
-The Release workflow uses the tag in shell commands to publish GitHub releases.
-Pull requests run `dist plan` with read-only access. CI checks that the
-publishing workflow skips pull requests and each build container has a digest.
+Once the [Release workflow](../.github/workflows/release.yml) is on `main`,
+run it manually to test
+all seven [build targets](../.github/release/release.py) without publishing.
+Each runner builds with the locked dependencies and checks `pez --version`.
+Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
+in the extracted directory to verify the archives and source tarball.
 
-Change release action pins in [dist-workspace.toml](../dist-workspace.toml)
-and run `dist generate --mode ci` to regenerate `v-release.yml`. Review the
-[actionlint](../.github/actionlint.yaml) and [zizmor](../.github/zizmor.yml)
-exceptions against the generated lines whenever you update cargo-dist.
+To publish, tag a trusted commit with `v` followed by the exact version in
+`Cargo.toml`, for example `v0.5.1`. Only the GitHub release job has
+`contents: write`. Stable releases also update `Formula/pez.rb` in
+`tetzng/homebrew-pez`. Scope `HOMEBREW_TAP_TOKEN` to that repository with
+write access to contents. Prereleases skip the tap update.

@@ -1,0 +1,139 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  plan:
+    name: Check release version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - id: plan
+        run: python3 .github/release/release.py plan >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: plan
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      TARGET: ${{ matrix.target }}
+      BINARY: ${{ matrix.binary }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CARGO_PROFILE_RELEASE_LTO: thin
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install musl headers and compiler
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y musl-tools
+      - name: Build and check the binary
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET" --no-self-update
+          cargo build --locked --release --bin pez --target "$TARGET"
+          "target/$TARGET/release/$BINARY" --version | grep -Fx "pez $VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.target }}
+          path: target/${{ matrix.target }}/release/${{ matrix.binary }}
+          if-no-files-found: error
+
+  package:
+    name: Package and verify release assets
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: target/shipping/inputs
+      - name: Assemble release assets
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          git archive --format=tar.gz --prefix="pez-$VERSION/" -o target/shipping/source.tar.gz HEAD
+          python3 .github/release/release.py package
+          cd target/shipping/assets
+          sha256sum --check sha256.sum
+          ruby -c pez.rb
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: target/shipping/assets/
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'tetzng/pez'
+    needs: [plan, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # GitHub requires this scope to create a release and upload assets.
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+      - name: Upload assets and generate release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.plan.outputs.prerelease }}
+          NOTES: >-
+            Download the archive for your platform and verify it against `sha256.sum`.
+            For the latest stable version, run `brew install tetzng/pez/pez`.
+        run: |
+          gh release create "$GITHUB_REF_NAME" assets/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --target "$GITHUB_SHA" --title "$GITHUB_REF_NAME" --prerelease="$PRERELEASE" \
+            --generate-notes --notes "$NOTES"
+
+  homebrew:
+    name: Update Homebrew tap
+    needs: [plan, publish]
+    if: needs.publish.result == 'success' && needs.plan.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: assets
+      - name: Update Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          formula=repos/tetzng/homebrew-pez/contents/Formula/pez.rb
+          current=$(gh api "$formula" --jq '.sha')
+          gh api --method PUT "$formula" -f sha="$current" -f message="pez $GITHUB_REF_NAME" \
+            -f content="$(base64 -w 0 assets/pez.rb)" --silent

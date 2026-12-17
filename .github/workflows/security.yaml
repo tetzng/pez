@@ -33,7 +33,6 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
-      - name: Check release permissions and container pins
+      - name: Test release tooling
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        shell: bash
-        run: dist plan --output-format=json | jq -e -f .github/check-release-plan.jq
+        run: python3 -B -m unittest discover -s .github/release
