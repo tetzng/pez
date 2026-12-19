@@ -662,3 +662,92 @@ fn cli_batch_failed_checkout_keeps_original_and_upgrades_other_plugins() {
         }
     }
 }
+
+#[test]
+fn cli_batch_uninstall_preserves_overlapping_caches() {
+    for targets in [
+        &["forge/team/child", "forge/team"][..],
+        &["forge/team", "forge/team/child"],
+        &["forge/team"],
+    ] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let data = root.join("data");
+        let mut lock = String::from("version = 1\n");
+        for (i, repo) in ["forge/team", "forge/team/child"].iter().enumerate() {
+            fs::create_dir_all(data.join(repo)).unwrap();
+            fs::write(data.join(repo).join("marker"), repo).unwrap();
+            lock.push_str(&format!(
+                r#"
+[[plugins]]
+name = "example{i}"
+repo = "{repo}"
+source = "https://example.com/{repo}"
+commit_sha = "abc123"
+files = []
+"#
+            ));
+        }
+        fs::write(root.join("pez.toml"), "plugins = []\n").unwrap();
+        fs::write(root.join("pez-lock.toml"), &lock).unwrap();
+        let mut args = vec!["uninstall", "--force"];
+        args.extend_from_slice(targets);
+        let out = run_pez(&args, root, &data, &root.join("fish"));
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            output_text(&out).contains("overlapping"),
+            "{}",
+            output_text(&out)
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("pez-lock.toml")).unwrap(),
+            lock
+        );
+        for repo in ["forge/team", "forge/team/child"] {
+            assert_eq!(
+                fs::read_to_string(data.join(repo).join("marker")).unwrap(),
+                repo
+            );
+        }
+    }
+}
+
+#[test]
+fn cli_batch_uninstall_removes_every_entry() {
+    for jobs in ["1", "8"] {
+        let tmp = tempdir().unwrap();
+        let (config, data, fish) = install_batch(tmp.path());
+        let mut args = vec!["uninstall", "--jobs", jobs];
+        args.extend(BATCH);
+        assert_success(&run_pez(&args, &config, &data, &fish), "uninstall");
+        for file in ["pez.toml", "pez-lock.toml"] {
+            assert!(
+                read_plugins(&config.join(file)).is_empty(),
+                "{file} --jobs {jobs}"
+            );
+        }
+        assert!(fish.join("functions").read_dir().unwrap().next().is_none());
+        assert!(data.join("owner").read_dir().unwrap().next().is_none());
+    }
+}
+
+#[test]
+fn cli_batch_uninstall_keeps_failed_plugin() {
+    let tmp = tempdir().unwrap();
+    let (config, data, fish) = install_batch(tmp.path());
+    fs::rename(data.join("owner/a"), tmp.path().join("away")).unwrap();
+    let mut args = vec!["uninstall", "--jobs", "8"];
+    args.extend(BATCH);
+    let output = run_pez(&args, &config, &data, &fish);
+    assert!(!output.status.success(), "{}", output_text(&output));
+    let configured = read_plugins(&config.join("pez.toml"));
+    let locked = read_plugins(&config.join("pez-lock.toml"));
+    assert_eq!(configured.len(), 1);
+    assert!(configured[0]["url"].as_str().unwrap().ends_with("/owner/a"));
+    assert_eq!(locked.len(), 1);
+    assert_eq!(locked[0]["repo"].as_str(), Some("owner/a"));
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/a.fish")).unwrap(),
+        "original"
+    );
+}

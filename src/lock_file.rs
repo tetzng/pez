@@ -68,6 +68,24 @@ impl LockFile {
         self.plugins.retain(|p| p.source != source);
     }
 
+    pub(crate) fn check_cache_path(&self, repo: &PluginRepo) -> anyhow::Result<()> {
+        let candidate = path::PathBuf::from(repo.as_str());
+        for plugin in &self.plugins {
+            if plugin.repo == *repo {
+                continue;
+            }
+            let other = path::PathBuf::from(plugin.repo.as_str());
+            if candidate.starts_with(&other) || other.starts_with(&candidate) {
+                anyhow::bail!(
+                    "Cannot change overlapping cache paths for {} and {}",
+                    repo,
+                    plugin.repo
+                );
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn get_plugin_by_repo(&self, repo: &PluginRepo) -> Option<&Plugin> {
         self.plugins.iter().find(|p| &p.repo == repo)
     }
