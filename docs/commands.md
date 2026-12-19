@@ -8,7 +8,7 @@ Global options:
 
 | Option | Meaning |
 | --- | --- |
-| `-v`, `--verbose` | Set log verbosity. Logs default to info; use `-vv` for debug logs. |
+| `-v`, `--verbose` | Logs go to standard error at the info level by default. Use `-vv` for debug logs. |
 | `--jobs <N>` | Set the number of parallel jobs for explicit install clones, `upgrade`, `uninstall`, and `prune`. Must be at least 1. |
 | `-h`, `--help` | Print help. |
 | `-V`, `--version` | Print version. |
@@ -139,6 +139,12 @@ Output fields:
 - Normal table/json: `name`, `repo`, `source`, `selector`, `commit`
 - Outdated table/json: `name`, `repo`, `source`, `current`, `latest`
 
+With `--format json`, a successful command writes one array to standard output.
+The array is empty (`[]`) if the lockfile is missing, contains no plugins, or
+no plugins match `--filter` or `--outdated`. If pez cannot read or validate
+`pez-lock.toml`, all formats exit with a nonzero status and print the error
+to standard error.
+
 ## prune
 
 ```sh
@@ -166,14 +172,22 @@ in a script.
 ## doctor
 
 ```sh
-pez doctor [--format json]
+pez doctor [--format json] [--strict]
 ```
 
 Checks setup state and reports common problems.
 
-Checks include config and lockfile readability, fish config/data directories,
-activation readiness, install layout, missing cached repos, missing target
-files, duplicate destinations, and theme assets.
+For both `pez.toml` and `pez-lock.toml`, a missing file triggers a warning.
+An unreadable or invalid file triggers an error. Other checks cover fish
+directories, activation, install layout, missing target files, duplicate
+destinations, and theme assets. Only remote plugins require cached repositories.
+
+Use `--format json` to write an array of checks to standard output. Each check
+has a `name`, a `status` (`ok`, `warn`, or `error`), and `details`.
+
+By default, a completed report exits successfully even when it lists problems.
+With `--strict`, pez prints the same report and then exits with a nonzero status
+if any check reports a warning or error.
 
 ## files
 

@@ -111,16 +111,30 @@ pub(crate) fn clear_cli_jobs_override_for_tests() {
     *cli_jobs_override().lock().unwrap() = None;
 }
 
-pub(crate) fn load_config() -> anyhow::Result<(config::Config, path::PathBuf)> {
-    let config_path = load_pez_config_dir()?.join("pez.toml");
-
-    let config = if config_path.exists() {
-        config::load(&config_path)?
-    } else {
-        return Err(anyhow::anyhow!("Config file not found"));
+fn read_optional<T>(path: &path::Path, result: anyhow::Result<T>) -> anyhow::Result<Option<T>> {
+    let error = match result {
+        Ok(value) => return Ok(Some(value)),
+        Err(error) => error,
     };
+    match error.downcast_ref::<io::Error>() {
+        Some(err) if err.kind() == io::ErrorKind::NotFound && !path.is_symlink() => Ok(None),
+        Some(err) => anyhow::bail!("Cannot read {} ({})", path.display(), err.kind()),
+        None => anyhow::bail!(
+            "Invalid {}. Check the TOML syntax and field values.",
+            path.display()
+        ),
+    }
+}
 
-    Ok((config, config_path))
+pub(crate) fn load_optional_config() -> anyhow::Result<(Option<config::Config>, path::PathBuf)> {
+    let path = load_pez_config_dir()?.join("pez.toml");
+    let config = read_optional(&path, config::load(&path))?;
+    Ok((config, path))
+}
+
+pub(crate) fn load_config() -> anyhow::Result<(config::Config, path::PathBuf)> {
+    let (config, path) = load_optional_config()?;
+    Ok((config.context("Config file not found")?, path))
 }
 
 fn stage_state_file(
@@ -192,16 +206,15 @@ pub(crate) fn load_or_create_config() -> anyhow::Result<(config::Config, path::P
     Ok((config, config_path))
 }
 
-pub(crate) fn load_lock_file() -> anyhow::Result<(LockFile, path::PathBuf)> {
-    let lock_file_dir = load_lock_file_dir()?;
-    let lock_file_path = lock_file_dir.join("pez-lock.toml");
-    let lock_file = if lock_file_path.exists() {
-        lock_file::load(&lock_file_path)?
-    } else {
-        return Err(anyhow::anyhow!("Lock file not found"));
-    };
+pub(crate) fn load_optional_lock_file() -> anyhow::Result<(Option<LockFile>, path::PathBuf)> {
+    let path = load_lock_file_dir()?.join("pez-lock.toml");
+    let lock = read_optional(&path, lock_file::load(&path))?;
+    Ok((lock, path))
+}
 
-    Ok((lock_file, lock_file_path))
+pub(crate) fn load_lock_file() -> anyhow::Result<(LockFile, path::PathBuf)> {
+    let (lock, path) = load_optional_lock_file()?;
+    Ok((lock.context("Lock file not found")?, path))
 }
 
 pub(crate) fn load_or_create_lock_file() -> anyhow::Result<(LockFile, path::PathBuf)> {

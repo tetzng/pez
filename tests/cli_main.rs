@@ -20,6 +20,7 @@ fn apply_test_env(
     cmd.env("PEZ_CONFIG_DIR", config_dir)
         .env("PEZ_DATA_DIR", data_dir)
         .env("PEZ_TARGET_DIR", target_dir)
+        .env("__fish_config_dir", target_dir)
         .env("PEZ_SUPPRESS_EMIT", "1")
         .env_remove("RUST_LOG");
 }
@@ -61,6 +62,156 @@ fn parse_json_stdout(output: &Output) -> Value {
     serde_json::from_str(&stdout).unwrap_or_else(|err| {
         panic!("failed to parse JSON output: {err}; raw stdout: {stdout}");
     })
+}
+
+#[test]
+fn cli_list_json_returns_empty_arrays() {
+    let temp = tempdir().unwrap();
+    let config = temp.path();
+    let data = config.join("data");
+    let fish = config.join("fish");
+    let assert_empty = |args: &[&str]| {
+        let output = run_pez(args, config, &data, &fish);
+        assert_success(&output, "list");
+        assert_eq!(parse_json_stdout(&output), serde_json::json!([]));
+        output
+    };
+
+    for lock in [None, Some("version = 1\nplugins = []\n")] {
+        if let Some(contents) = lock {
+            fs::write(config.join("pez-lock.toml"), contents).unwrap();
+        }
+        assert_empty(&["list", "--format", "json"]);
+        assert_empty(&["list", "--outdated", "--format", "json"]);
+    }
+
+    fs::write(
+        config.join("pez-lock.toml"),
+        r#"
+version = 1
+[[plugins]]
+name = "test"
+repo = "owner/test"
+source = "https://example.com/owner/test"
+commit_sha = "abc"
+files = []
+"#,
+    )
+    .unwrap();
+    assert_empty(&["list", "--format", "json", "--filter", "local"]);
+    let outdated = assert_empty(&["list", "--outdated", "--format", "json"]);
+    assert!(String::from_utf8_lossy(&outdated.stderr).contains("owner/test"));
+}
+
+#[test]
+fn cli_list_rejects_invalid_or_unreadable_lock() {
+    for directory in [false, true] {
+        let temp = tempdir().unwrap();
+        let config = temp.path();
+        let lock = config.join("pez-lock.toml");
+        if directory {
+            fs::create_dir(lock).unwrap();
+        } else {
+            fs::write(lock, "plugins = 'sensitive-content'").unwrap();
+        }
+        for args in [
+            &["list", "--format", "json"][..],
+            &["list", "--outdated", "--format", "json"],
+        ] {
+            let output = run_pez(args, config, &config.join("data"), &config.join("fish"));
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains("pez-lock.toml"));
+            assert!(!stderr.contains("sensitive-content"));
+        }
+    }
+}
+
+#[test]
+fn cli_doctor_distinguishes_missing_invalid_and_unreadable_files() {
+    for (problem, expected) in [
+        ("not found", "warn"),
+        ("invalid", "error"),
+        ("cannot read", "error"),
+    ] {
+        let temp = tempdir().unwrap();
+        let config = temp.path();
+        let data = config.join("data");
+        let fish = config.join("fish");
+        fs::create_dir(&data).unwrap();
+        fs::create_dir(&fish).unwrap();
+        fs::write(fish.join("config.fish"), "pez activate fish | source\n").unwrap();
+        let files = [("config", "pez.toml"), ("lock_file", "pez-lock.toml")];
+        for (_, file) in files {
+            match problem {
+                "invalid" => fs::write(config.join(file), "plugins = 'sensitive-content'").unwrap(),
+                "cannot read" => fs::create_dir(config.join(file)).unwrap(),
+                _ => {}
+            }
+        }
+
+        let output = run_pez(&["doctor", "--format", "json"], config, &data, &fish);
+        assert_success(&output, "doctor");
+        assert!(!output_text(&output).contains("sensitive-content"));
+        let checks = parse_json_stdout(&output);
+        for (name, file) in files {
+            let check = checks
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["name"] == name)
+                .unwrap();
+            assert_eq!(check["status"], expected);
+            let details = check["details"].as_str().unwrap();
+            assert!(
+                details.contains(file) && details.to_lowercase().contains(problem),
+                "{details}"
+            );
+        }
+
+        let strict = run_pez(
+            &["doctor", "--strict", "--format", "json"],
+            config,
+            &data,
+            &fish,
+        );
+        assert!(!strict.status.success());
+        assert_eq!(parse_json_stdout(&strict), checks);
+        assert!(!output_text(&strict).contains("sensitive-content"));
+    }
+}
+
+#[test]
+fn cli_doctor_strict_accepts_local_plugins_without_a_cache() {
+    let temp = tempdir().unwrap();
+    let config = temp.path().join("config");
+    let data = temp.path().join("data");
+    let fish = temp.path().join("fish");
+    let plugin = make_local_plugin(temp.path(), "local-plugin");
+    let install = run_pez(
+        &["install", plugin.to_str().unwrap()],
+        &config,
+        &data,
+        &fish,
+    );
+    assert_success(&install, "install");
+    fs::write(fish.join("config.fish"), "pez activate fish | source\n").unwrap();
+    let doctor = run_pez(
+        &["doctor", "--strict", "--format", "json"],
+        &config,
+        &data,
+        &fish,
+    );
+    assert_success(&doctor, "doctor --strict");
+    let checks = parse_json_stdout(&doctor);
+    assert!(
+        checks
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| c["status"] == "ok")
+    );
 }
 
 #[test]

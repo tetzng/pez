@@ -1,4 +1,4 @@
-use crate::{cli, lock_file::LockFile, models::TargetDir, utils};
+use crate::{cli, git, lock_file::LockFile, models::TargetDir, utils};
 use serde_derive::Serialize;
 use serde_json::json;
 use std::{collections::HashSet, fs, path};
@@ -23,47 +23,41 @@ pub(crate) fn run(args: &cli::DoctorArgs) -> anyhow::Result<Vec<DoctorCheck>> {
             for line in render_plain_lines(&checks) {
                 println!("{line}");
             }
-            if has_error(&checks) {
+            if !args.strict && has_error(&checks) {
                 warn!("Errors detected. Please resolve the above items.");
             }
         }
     }
 
+    if args.strict && checks.iter().any(|check| check.status != "ok") {
+        anyhow::bail!("pez doctor reported warnings or errors");
+    }
     Ok(checks)
 }
 
+fn check_file<T>(
+    name: &'static str,
+    result: anyhow::Result<(Option<T>, path::PathBuf)>,
+) -> (DoctorCheck, Option<T>) {
+    let (status, details, value) = match result {
+        Ok((Some(value), path)) => ("ok", format!("found: {}", path.display()), Some(value)),
+        Ok((None, path)) => ("warn", format!("{} not found", path.display()), None),
+        Err(err) => ("error", err.to_string(), None),
+    };
+    (
+        DoctorCheck {
+            name,
+            status,
+            details,
+        },
+        value,
+    )
+}
+
 fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
-    let mut checks: Vec<DoctorCheck> = Vec::new();
-
-    match utils::load_config() {
-        Ok((_cfg, path)) => checks.push(DoctorCheck {
-            name: "config",
-            status: "ok",
-            details: format!("found: {}", path.display()),
-        }),
-        Err(_) => checks.push(DoctorCheck {
-            name: "config",
-            status: "warn",
-            details: "pez.toml not found".to_string(),
-        }),
-    }
-
-    let mut lock: Option<LockFile> = None;
-    match utils::load_lock_file() {
-        Ok((l, path)) => {
-            lock = Some(l);
-            checks.push(DoctorCheck {
-                name: "lock_file",
-                status: "ok",
-                details: format!("found: {}", path.display()),
-            })
-        }
-        Err(_) => checks.push(DoctorCheck {
-            name: "lock_file",
-            status: "warn",
-            details: "pez-lock.toml not found".to_string(),
-        }),
-    }
+    let (config_check, _) = check_file("config", utils::load_optional_config());
+    let (lock_check, lock) = check_file("lock_file", utils::load_optional_lock_file());
+    let mut checks = vec![config_check, lock_check];
 
     let fish_config_dir = utils::load_fish_config_dir()?;
     checks.push(DoctorCheck {
@@ -77,10 +71,21 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     });
 
     let pez_data_dir = utils::load_pez_data_dir()?;
+    let no_remote_plugins = lock
+        .as_ref()
+        .is_some_and(|lock| lock.plugins.iter().all(|p| git::is_local_source(&p.source)));
     checks.push(DoctorCheck {
         name: "pez_data_dir",
-        status: if pez_data_dir.exists() { "ok" } else { "warn" },
-        details: pez_data_dir.display().to_string(),
+        status: if no_remote_plugins || pez_data_dir.is_dir() {
+            "ok"
+        } else {
+            "warn"
+        },
+        details: if no_remote_plugins {
+            "not required for local plugins".to_string()
+        } else {
+            pez_data_dir.display().to_string()
+        },
     });
 
     // Activation is configured in the user's fish config directory, not the install target.
@@ -94,6 +99,9 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     if let Some(lock_file) = lock {
         let mut missing_repos = vec![];
         for p in &lock_file.plugins {
+            if git::is_local_source(&p.source) {
+                continue;
+            }
             let repo_path = pez_data_dir.join(p.repo.as_str());
             if !repo_path.exists() {
                 missing_repos.push(p.repo.as_str());
@@ -106,7 +114,9 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
             } else {
                 "warn"
             },
-            details: if missing_repos.is_empty() {
+            details: if no_remote_plugins {
+                "no remote plugins".to_string()
+            } else if missing_repos.is_empty() {
                 "all cloned".to_string()
             } else {
                 format!("missing: {}", missing_repos.join(", "))
@@ -624,7 +634,10 @@ mod tests {
         });
 
         with_env(&env, || {
-            let args = cli::DoctorArgs { format: None };
+            let args = cli::DoctorArgs {
+                format: None,
+                strict: false,
+            };
             let (logs, result) = capture_logs(|| run(&args));
             let checks = result.unwrap();
             assert!(!checks.is_empty());
