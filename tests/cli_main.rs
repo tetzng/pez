@@ -580,6 +580,44 @@ fn cli_removals_never_follow_a_replaced_parent_directory() {
 }
 
 #[test]
+fn cli_reinstall_removes_obsolete_hooks_and_preserves_local_files() {
+    for explicit in [false, true] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let plugin = install_local_plugin(root);
+        let fish = root.join("fish");
+        let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+        let old = fish.join("conf.d/plugin.fish");
+        let renamed = fish.join("conf.d/renamed.fish");
+        let unrelated = fish.join("conf.d/personal.fish");
+        fs::write(&unrelated, "keep").unwrap();
+        fs::rename(
+            plugin.join("conf.d/plugin.fish"),
+            plugin.join("conf.d/renamed.fish"),
+        )
+        .unwrap();
+
+        let mut args = vec!["install"];
+        if explicit {
+            args.extend(["--force", plugin.to_str().unwrap()]);
+        }
+        fs::write(&old, "my edits").unwrap();
+        assert_install_rejected(root, &args);
+        assert_eq!(fs::read_to_string(&old).unwrap(), "my edits");
+        assert!(!renamed.exists());
+
+        fs::write(&old, "echo installed\n").unwrap();
+        assert_success(&run(&args), "reinstall renamed hook");
+        assert!(!old.exists());
+        assert_eq!(fs::read_to_string(&renamed).unwrap(), "echo installed\n");
+        assert_success(&run(&["verify"]), "verify");
+        assert_success(&run(&["uninstall", "--force", "local/plugin"]), "uninstall");
+        assert!(!renamed.exists());
+        assert_eq!(fs::read_to_string(unrelated).unwrap(), "keep");
+    }
+}
+
+#[test]
 fn cli_reinstall_restores_files_if_the_lock_cannot_be_saved() {
     let temp = tempdir().unwrap();
     let root = temp.path();
@@ -591,6 +629,8 @@ fn cli_reinstall_restores_files_if_the_lock_cannot_be_saved() {
     fs::set_permissions(&lock, permissions).unwrap();
     fs::write(plugin.join("conf.d/plugin.fish"), "changed").unwrap();
     fs::write(plugin.join("conf.d/new.fish"), "new").unwrap();
+    assert_install_rejected(root, &["install", "--force"]);
+    fs::remove_file(plugin.join("conf.d/plugin.fish")).unwrap();
     assert_install_rejected(root, &["install", "--force"]);
     fs::set_permissions(&lock, original).unwrap();
     assert_eq!(

@@ -71,7 +71,9 @@ Install behavior:
   stops the install and reports the affected path. Resolve the conflict and
   run the same command again.
 - pez records a SHA-256 hash for each copied file. A plugin can replace its
-  own files if their hashes still match. Even with `--force`, pez refuses to
+  own files if their hashes still match. Reinstalling also removes unchanged
+  files the plugin no longer provides, including renamed `conf.d` hooks.
+  Even with `--force`, pez refuses to
   overwrite modified or unverified files, unmanaged files, paths owned by
   another plugin, or symlinks within the destination tree. See [verify](#verify).
 
