@@ -15,6 +15,7 @@ use tracing::{error, info, warn};
 
 pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
     info!("{}Starting upgrade process...", Emoji("🔍 ", ""));
+    let (installed, lock_path) = utils::load_or_create_lock_file()?;
     let (mut config, config_path) = utils::load_or_create_config()?;
     let mut first_error = None;
     let mut repos = Vec::new();
@@ -47,7 +48,6 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
     let mut seen = HashSet::new();
     repos.retain(|repo| seen.insert(repo.as_str()));
 
-    let (installed, lock_path) = utils::load_or_create_lock_file()?;
     let mut lock_file = installed.clone();
     let mut tasks = stream::iter(&repos)
         .map(|repo| {
@@ -123,7 +123,10 @@ async fn prepare_upgrade<'a>(
         );
         return Ok(None);
     }
-    let path = utils::load_pez_data_dir()?.join(plugin_repo.as_str());
+    let data_dir = utils::load_pez_data_dir()?;
+    let path = data_dir.join(plugin_repo.as_str());
+    lock_file.check_cache_path(plugin_repo)?;
+    utils::check_managed_path(&data_dir, &path)?;
     if !path.exists() {
         warn!(
             "{} {} Repository directory at {} does not exist.",
@@ -180,6 +183,7 @@ fn apply_upgrade(
     let repo_path = repo
         .workdir()
         .context("Plugin repository has no working directory")?;
+    lock_file.check_removal(installed, &config_dir)?;
     let staged = utils::stage_files_for_removal(&installed.resolve_paths(&config_dir, None))?;
     for path in staged.removed_paths() {
         info!("   - {}", path.display());

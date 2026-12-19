@@ -226,6 +226,27 @@ pub(crate) fn load_or_create_lock_file() -> anyhow::Result<(LockFile, path::Path
     Ok((lock_file, lock_file_path))
 }
 
+pub(crate) fn check_managed_path(root: &path::Path, path: &path::Path) -> anyhow::Result<()> {
+    let mut current = root.to_owned();
+    for component in path.strip_prefix(root)?.components() {
+        if !matches!(component, path::Component::Normal(_)) {
+            anyhow::bail!("Invalid managed path {}", path.display());
+        }
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.is_symlink() => {
+                anyhow::bail!("Refusing to follow symlink {}", current.display());
+            }
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => break,
+            Err(err) => {
+                return Err(err).with_context(|| format!("Cannot inspect {}", current.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn remove_file_if_exists(path: &path::Path) -> anyhow::Result<bool> {
     match fs::remove_file(path) {
         Ok(()) => Ok(true),

@@ -132,6 +132,11 @@ where
     let fish_config_dir = ctx.fish_config_dir.to_path_buf();
     let data_dir = ctx.data_dir.to_path_buf();
 
+    for plugin in &remove_plugins {
+        ctx.lock_file.check_removal(plugin, &fish_config_dir)?;
+        ctx.lock_file.check_cache_path(&plugin.repo)?;
+        utils::check_managed_path(&data_dir, &data_dir.join(plugin.repo.as_str()))?;
+    }
     let tasks = stream::iter(remove_plugins.iter())
         .map(|plugin| {
             let plugin = plugin.clone();

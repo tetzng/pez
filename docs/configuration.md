@@ -114,6 +114,12 @@ commit_sha = "abc1234..."
   name = "bar.fish"
 ```
 
+pez reads and writes lockfile version 1. It stops on an unsupported version.
+Before removing files, pez checks for shared paths and symlinks below the
+configured fish and cache directories. Cache directories must also be
+separate. For example, `forge/team` cannot be a cache root alongside
+`forge/team/child`. Resolve conflicts before retrying.
+
 Local plugins use `commit_sha = "local"`. They are skipped by `upgrade` and
 excluded from outdated comparisons.
 

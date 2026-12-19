@@ -388,6 +388,72 @@ fn cli_install_force_rejects_symlinks_even_for_owned_paths() {
 }
 
 #[test]
+fn cli_rejects_unsupported_lock_versions_before_removing_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    install_local_plugin(root);
+    let lock = root.join("pez-lock.toml");
+    let changed = fs::read_to_string(&lock)
+        .unwrap()
+        .replace("version = 1", "version = 999");
+    fs::write(&lock, &changed).unwrap();
+    let config = root.join("pez.toml");
+    let before = fs::read(&config).unwrap();
+    let upgrade = run_pez(
+        &["upgrade", "owner/new"],
+        root,
+        &root.join("data"),
+        &root.join("fish"),
+    );
+    assert!(!upgrade.status.success());
+    assert!(output_text(&upgrade).contains("Unsupported lockfile version"));
+    assert_eq!(fs::read(config).unwrap(), before);
+    let output = run_pez(
+        &["uninstall", "--force", "local/plugin"],
+        root,
+        &root.join("data"),
+        &root.join("fish"),
+    );
+    assert!(!output.status.success());
+    assert!(output_text(&output).contains("Unsupported lockfile version"));
+    assert!(root.join("fish/conf.d/plugin.fish").is_file());
+    assert_eq!(fs::read_to_string(lock).unwrap(), changed);
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_removals_never_follow_a_replaced_parent_directory() {
+    for args in [
+        &["uninstall", "--force", "local/plugin"][..],
+        &["prune", "--force", "--yes"][..],
+        &["install", "--prune", "--force"][..],
+    ] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        install_local_plugin(root);
+        if args[0] != "uninstall" {
+            let kept = root.join("keep");
+            fs::create_dir(&kept).unwrap();
+            let spec = format!("[[plugins]]\npath = '{}'\n", kept.display());
+            fs::write(root.join("pez.toml"), spec).unwrap();
+            let result = run_pez(&["install"], root, &root.join("data"), &root.join("fish"));
+            assert_success(&result, "install kept plugin");
+        }
+        let dir = root.join("fish/conf.d");
+        let outside = root.join("outside");
+        fs::rename(&dir, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &dir).unwrap();
+        let file = outside.join("plugin.fish");
+        let lock = root.join("pez-lock.toml");
+        let before = fs::read(&lock).unwrap();
+        let output = run_pez(args, root, &root.join("data"), &root.join("fish"));
+        assert!(!output.status.success(), "{args:?}");
+        assert_eq!(fs::read_to_string(file).unwrap(), "echo installed\n");
+        assert_eq!(fs::read(lock).unwrap(), before);
+    }
+}
+
+#[test]
 fn cli_reinstall_restores_files_if_the_lock_cannot_be_saved() {
     let temp = tempdir().unwrap();
     let root = temp.path();
@@ -901,6 +967,88 @@ fn cli_batch_failed_checkout_keeps_original_and_upgrades_other_plugins() {
             assert_eq!(origin.head().unwrap().target(), Some(sha));
         }
     }
+}
+
+#[test]
+fn cli_install_rejects_overlapping_caches_before_cloning() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    fs::write(
+        root.join("pez.toml"),
+        "[[plugins]]\nrepo = 'forge/team'\n[[plugins]]\nrepo = 'forge/team/child'\n",
+    )
+    .unwrap();
+    for args in [
+        &["install", "--force"][..],
+        &["install", "forge/team/child", "forge/team"],
+    ] {
+        let out = run_pez(args, root, &data, &fish);
+        assert!(!out.status.success());
+        assert!(
+            output_text(&out).contains("overlapping cache paths"),
+            "{}",
+            output_text(&out)
+        );
+        assert!(!data.join("forge").exists());
+        assert!(!root.join("pez-lock.toml").exists());
+    }
+}
+
+#[test]
+fn cli_install_checks_local_identifiers_against_cache_paths_on_the_first_run() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = make_local_plugin(root, "team");
+    let cache = root.join("data/local/team/child");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("marker"), "keep").unwrap();
+    let lock = r#"version = 1
+[[plugins]]
+name = "child"
+repo = "local/team/child"
+source = "https://local/team/child"
+commit_sha = "abc123"
+files = []
+"#;
+    fs::write(root.join("pez-lock.toml"), lock).unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!(
+            "[[plugins]]\nrepo='local/team/child'\n[[plugins]]\npath='{}'\n",
+            source.display()
+        ),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        assert_install_rejected(root, &["install"]);
+        assert_eq!(fs::read_to_string(cache.join("marker")).unwrap(), "keep");
+        assert!(!root.join("fish/conf.d/team.fish").exists());
+    }
+}
+
+#[test]
+fn cli_install_reserves_ancestors_of_missing_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let first = make_local_plugin(root, "first");
+    let nested = first.join("functions/shared.fish");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("nested.fish"), "original").unwrap();
+    let fish = root.join("fish");
+    let data = root.join("data");
+    assert_success(
+        &run_pez(&["install", first.to_str().unwrap()], root, &data, &fish),
+        "install",
+    );
+    let reserved = fish.join("functions/shared.fish");
+    fs::rename(&reserved, root.join("backup")).unwrap();
+    let other = make_local_plugin(root, "other");
+    fs::create_dir_all(other.join("functions")).unwrap();
+    fs::write(other.join("functions/shared.fish"), "other").unwrap();
+    assert_install_rejected(root, &["install", other.to_str().unwrap()]);
+    assert!(!reserved.exists());
 }
 
 #[test]
