@@ -86,6 +86,13 @@ pez uninstall [OPTIONS] [PLUGINS]...
 Removes plugin files recorded in `pez-lock.toml`, removes the cached repository
 when present, and removes the matching entry from `pez.toml`.
 
+When you name several plugins, pez saves the successful removals together in
+`pez.toml` and `pez-lock.toml`. It then deletes the staged files and cached
+repositories in parallel, up to the job limit. If a plugin fails to uninstall,
+pez keeps its entry and exits with an error after processing the other plugins.
+pez refuses to stage a cache that contains another installed plugin's cache
+or sits inside one.
+
 Options:
 
 | Option | Meaning |
