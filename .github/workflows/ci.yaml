@@ -47,6 +47,9 @@ jobs:
       - name: Install fish on macOS
         if: runner.os == 'macOS'
         run: brew install fish
+      - name: Run workspace tests on macOS
+        if: runner.os == 'macOS'
+        run: cargo test --locked --workspace --all-features
       - run: cargo test --locked --all-features --test activation -- --ignored
   formatting:
     name: cargo fmt
