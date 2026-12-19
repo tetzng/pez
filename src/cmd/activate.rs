@@ -20,8 +20,9 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
         for path in $argv[2..-1]
             if test -f "$path"
                 source "$path"
-                set -l name (command basename "$path" .fish)
-                emit "$name"_"$phase"
+                set -l name (string match -rg -- '(?:^|/)([A-Za-z0-9_.-]+)\.fish\z' "$path")
+                or continue
+                emit -- "$name"_"$phase"
             end
         end
     end

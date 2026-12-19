@@ -244,8 +244,9 @@ in the current shell.
 - The wrapper sets `PEZ_SUPPRESS_EMIT=1` for the wrapped command to avoid
   duplicate out-of-process events. It returns the command's exit status.
 
-Out-of-process hook events are emitted only for safe stems containing only
-`A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`.
+The wrapper and out-of-process hooks emit events only for nonempty file
+stems containing `A-Z`, `a-z`, `0-9`, `_`, `-` or `.`. The wrapper still sources
+files with other names.
 
 ## migrate
 

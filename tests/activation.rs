@@ -108,4 +108,11 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     for name in ["one", "two"] {
         assert!(!target.join(format!("conf.d/{name}.fish")).exists());
     }
+    let conf = home.join("odd/conf.d");
+    fs::create_dir_all(&conf).unwrap();
+    fs::write(
+        conf.join("foo\nbar.fish"),
+        "set -ga hooks sourced\nfunction unrelated --on-event 'foo bar_install'\n set -ga hooks wrong_event\nend\n",
+    ).unwrap();
+    check("pez install ./odd", 0, "sourced");
 }
