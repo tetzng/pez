@@ -189,13 +189,22 @@ impl LockFile {
         repos: &[PluginRepo],
         config_dir: &path::Path,
         dir_filter: Option<&TargetDir>,
+        verified_only: bool,
     ) -> anyhow::Result<Vec<path::PathBuf>> {
         let mut out = Vec::new();
         for repo in repos {
             let plugin = self
                 .get_plugin_by_repo(repo)
                 .ok_or_else(|| anyhow!("Plugin is not installed: {}", repo.as_str()))?;
-            out.extend(plugin.resolve_paths(config_dir, dir_filter));
+            for file in &plugin.files {
+                if dir_filter.is_some_and(|dir| dir != &file.dir) {
+                    continue;
+                }
+                if verified_only && !matches!(file.status(config_dir), Ok(FileStatus::Verified)) {
+                    continue;
+                }
+                out.push(file.get_path(config_dir));
+            }
         }
         Ok(out)
     }
@@ -256,16 +265,8 @@ impl Plugin {
         }
     }
 
-    pub(crate) fn resolve_paths(
-        &self,
-        config_dir: &path::Path,
-        dir_filter: Option<&TargetDir>,
-    ) -> Vec<path::PathBuf> {
-        self.files
-            .iter()
-            .filter(|f| dir_filter.is_none_or(|d| &f.dir == d))
-            .map(|f| f.get_path(config_dir))
-            .collect()
+    pub(crate) fn resolve_paths(&self, config_dir: &path::Path) -> Vec<path::PathBuf> {
+        self.files.iter().map(|f| f.get_path(config_dir)).collect()
     }
 }
 

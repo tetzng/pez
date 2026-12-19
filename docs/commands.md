@@ -257,6 +257,7 @@ Options:
 | Option | Values | Meaning |
 | --- | --- | --- |
 | `--all` | | List files for all installed plugins. |
+| `--verified-only` | | Include only regular files matching a recorded checksum. Run `pez verify` to inspect skipped files. |
 | `--dir` | `all`, `conf.d` | Filter by destination directory. Default: `all`. |
 | `--format` | `paths`, `null`, `json` | The default is one path per line. Use `null` for NUL-terminated paths, including names with newlines. |
 | `--from` | `install`, `update`, `upgrade`, `uninstall`, `remove` | Parse plugin targets from another command's argv. |
@@ -289,7 +290,10 @@ in the current shell.
 
 - After a successful `install` or `upgrade`, the wrapper sources the selected
   `conf.d` files and emits `<stem>_install` or `<stem>_update`. With no explicit
-  targets, it uses all current lockfile entries.
+  targets, it considers all current lockfile entries.
+- The wrapper uses `--verified-only` for every phase. It skips missing,
+  modified, unverified and unsafe hook files. This only affects files sourced
+  by the wrapper. fish can load `conf.d` files independently at startup.
 - Before `uninstall`, the wrapper sources the selected files and emits
   `<stem>_uninstall` while the files still exist. For `uninstall --stdin`
   without explicit targets, hook selection and removal use the same input.

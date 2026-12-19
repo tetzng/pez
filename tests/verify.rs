@@ -82,11 +82,23 @@ fn legacy_files_need_explicit_review_and_recording() {
     assert_eq!(report[0]["repo"], "local/example");
     assert_eq!(report[0]["path"], path.to_str().unwrap());
     check_doctor(root, "warn");
+    let verified_paths = || {
+        let out = pez(
+            root,
+            &["files", "--all", "--verified-only", "--format", "json"],
+        );
+        assert!(out.status.success());
+        json(&out)
+    };
+    assert_eq!(verified_paths(), serde_json::json!([]));
+    let all = pez(root, &["files", "--all", "--format", "json"]);
+    assert_eq!(json(&all), serde_json::json!([path]));
     assert_eq!(fs::read(&lock).unwrap(), original);
 
     let record = pez(root, &["verify", "--record-unverified", "--format", "json"]);
     assert!(record.status.success());
     assert_eq!(json(&record)[0]["status"], "recorded");
+    assert_eq!(verified_paths(), serde_json::json!([path]));
     let recorded = fs::read_to_string(&lock).unwrap();
     let updated: toml::Value = toml::from_str(&recorded).unwrap();
     assert_eq!(updated["version"].as_integer(), Some(2));

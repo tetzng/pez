@@ -92,6 +92,16 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     check("pez --jobs 0 uninstall local/one", 2, "");
     check("pez uninstall --bad local/one", 2, "");
     check("pez install --prune './my plugins/one'", 2, "");
+    let hook = target.join("conf.d/one.fish");
+    let original = fs::read(&hook).unwrap();
+    fs::write(&hook, "set -ga hooks edited_hook\n").unwrap();
+    check("pez uninstall -f local/one", 1, "");
+    check("pez upgrade", 0, "two_source two_update");
+    assert_eq!(
+        fs::read_to_string(&hook).unwrap(),
+        "set -ga hooks edited_hook\n"
+    );
+    fs::write(&hook, original).unwrap();
     check("pez uninstall -f local/one", 0, "one_source one_uninstall");
     check(
         "pez install -- './my plugins/one'",

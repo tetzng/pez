@@ -184,7 +184,7 @@ fn apply_upgrade(
         .workdir()
         .context("Plugin repository has no working directory")?;
     lock_file.check_files_before_change(installed, &config_dir)?;
-    let staged = utils::stage_files_for_removal(&installed.resolve_paths(&config_dir, None))?;
+    let staged = utils::stage_files_for_removal(&installed.resolve_paths(&config_dir))?;
     for path in staged.removed_paths() {
         info!("   - {}", path.display());
     }
