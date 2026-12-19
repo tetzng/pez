@@ -110,6 +110,8 @@ Details: [docs/migrate-from-fisher.md](docs/migrate-from-fisher.md)
 
 ## Security
 
+[Report a vulnerability privately](SECURITY.md).
+
 pez installs code from third-party repositories into your fish configuration.
 It does not verify signatures or sandbox plugin code. Install plugins you trust,
 review migration changes before removing fisher, and keep `pez doctor` in your
