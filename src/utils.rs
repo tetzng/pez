@@ -123,18 +123,25 @@ pub(crate) fn load_config() -> anyhow::Result<(config::Config, path::PathBuf)> {
     Ok((config, config_path))
 }
 
-fn stage_state_file(path: &path::Path, contents: &str) -> anyhow::Result<tempfile::NamedTempFile> {
+fn stage_state_file(
+    path: &path::Path,
+    contents: &str,
+    permissions: Option<fs::Permissions>,
+) -> anyhow::Result<tempfile::NamedTempFile> {
     use std::io::Write;
 
     let parent = path.parent().context("Missing state file directory")?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(contents.as_bytes())?;
+    if let Some(permissions) = permissions {
+        file.as_file().set_permissions(permissions)?;
+    }
     file.as_file().sync_all()?;
     Ok(file)
 }
 
 pub(crate) fn create_state_file(path: &path::Path, contents: &str) -> anyhow::Result<()> {
-    stage_state_file(path, contents)?
+    stage_state_file(path, contents, None)?
         .persist_noclobber(path)
         .with_context(|| format!("Failed to create {}", path.display()))?;
     Ok(())
@@ -164,9 +171,8 @@ pub(crate) fn save_state_file(path: &path::Path, contents: &str) -> anyhow::Resu
         .write(true)
         .open(&dest)
         .with_context(|| format!("Cannot write {}", dest.display()))?;
-    let file = stage_state_file(&dest, contents)?;
-    file.as_file().set_permissions(metadata.permissions())?;
-    file.persist(&dest)
+    stage_state_file(&dest, contents, Some(metadata.permissions()))?
+        .persist(&dest)
         .with_context(|| format!("Failed to replace {}", dest.display()))?;
     Ok(())
 }
