@@ -487,3 +487,178 @@ fn cli_migrate_dry_run_install_does_not_mutate() {
             .exists()
     );
 }
+
+const BATCH: [&str; 8] = [
+    "owner/a", "owner/b", "owner/c", "owner/d", "owner/e", "owner/f", "owner/g", "owner/h",
+];
+
+fn commit_plugin(path: &Path, contents: &str) -> String {
+    let repo = git2::Repository::init(path).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    let file = format!(
+        "functions/{}.fish",
+        path.file_name().unwrap().to_str().unwrap()
+    );
+    fs::create_dir_all(path.join("functions")).unwrap();
+    fs::write(path.join(&file), contents).unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new(&file)).unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let author = git2::Signature::now("tester", "tester@example.com").unwrap();
+    let parent = repo.head().ok().map(|head| head.peel_to_commit().unwrap());
+    repo.commit(
+        Some("HEAD"),
+        &author,
+        &author,
+        contents,
+        &tree,
+        &parent.iter().collect::<Vec<_>>(),
+    )
+    .unwrap()
+    .to_string()
+}
+
+fn install_batch(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    fs::create_dir(&config).unwrap();
+    let mut specs = String::new();
+    for repo in BATCH {
+        let path = root.join(repo);
+        commit_plugin(&path, "original");
+        let url = url::Url::from_file_path(path).unwrap();
+        specs.push_str(&format!("[[plugins]]\nurl = \"{url}\"\n"));
+    }
+    fs::write(config.join("pez.toml"), specs).unwrap();
+    assert_success(&run_pez(&["install"], &config, &data, &fish), "install");
+    (config, data, fish)
+}
+
+fn read_plugins(path: &Path) -> Vec<toml::Value> {
+    let state: toml::Table = fs::read_to_string(path).unwrap().parse().unwrap();
+    state["plugins"].as_array().unwrap().clone()
+}
+
+fn verify_upgrade(named: bool) {
+    for jobs in ["1", "8"] {
+        let tmp = tempdir().unwrap();
+        let (config, data, fish) = install_batch(tmp.path());
+        let mut args = vec!["upgrade", "--jobs", jobs];
+        if named {
+            fs::write(config.join("pez.toml"), "").unwrap();
+            args.extend(BATCH);
+        }
+        let commits = BATCH.map(|repo| commit_plugin(&tmp.path().join(repo), "updated"));
+        assert_success(&run_pez(&args, &config, &data, &fish), "upgrade");
+        let configured = read_plugins(&config.join("pez.toml"));
+        let locked = read_plugins(&config.join("pez-lock.toml"));
+        assert_eq!(configured.len(), BATCH.len(), "{args:?}");
+        assert_eq!(locked.len(), BATCH.len(), "{args:?}");
+        for (repo, commit) in BATCH.iter().zip(commits) {
+            if named {
+                assert!(configured.iter().any(|p| p["repo"].as_str() == Some(repo)));
+            }
+            let plugin = locked
+                .iter()
+                .find(|p| p["repo"].as_str() == Some(repo))
+                .unwrap();
+            assert_eq!(
+                plugin["commit_sha"].as_str(),
+                Some(commit.as_str()),
+                "{args:?} {repo}"
+            );
+            let path = fish
+                .join("functions")
+                .join(plugin["files"][0]["name"].as_str().unwrap());
+            assert_eq!(fs::read_to_string(path).unwrap(), "updated");
+        }
+    }
+}
+
+#[test]
+fn cli_batch_upgrade_named() {
+    verify_upgrade(true);
+}
+
+#[test]
+fn cli_batch_upgrade_all() {
+    verify_upgrade(false);
+}
+
+#[test]
+fn cli_batch_config_errors_do_not_block_existing_upgrades() {
+    for named in [true, false] {
+        let tmp = tempdir().unwrap();
+        let (config, data, fish) = install_batch(tmp.path());
+        let file = config.join("pez.toml");
+        let original = fs::metadata(&file).unwrap().permissions();
+        let mut args = vec!["upgrade"];
+        if named {
+            let mut readonly = original.clone();
+            readonly.set_readonly(true);
+            fs::set_permissions(&file, readonly).unwrap();
+            args.extend(["--jobs", "1", "owner/a", "owner/new"]);
+        } else {
+            let mut specs = fs::read_to_string(&file).unwrap();
+            specs.push_str("\n[[plugins]]\npath = '/'\n");
+            fs::write(&file, specs).unwrap();
+        }
+        let before = fs::read(&file).unwrap();
+        let commit = commit_plugin(&tmp.path().join("owner/a"), "updated");
+        let out = run_pez(&args, &config, &data, &fish);
+        fs::set_permissions(&file, original).unwrap();
+        assert!(!out.status.success(), "{args:?}");
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(fish.join("functions/a.fish")).unwrap(),
+            "updated",
+            "{}",
+            output_text(&out)
+        );
+        let lock = read_plugins(&config.join("pez-lock.toml"));
+        let entry = lock
+            .iter()
+            .find(|p| p["repo"].as_str() == Some("owner/a"))
+            .unwrap();
+        assert_eq!(entry["commit_sha"].as_str(), Some(commit.as_str()));
+    }
+}
+
+#[test]
+fn cli_batch_failed_checkout_keeps_original_and_upgrades_other_plugins() {
+    let tmp = tempdir().unwrap();
+    let (config, data, fish) = install_batch(tmp.path());
+    let repo = git2::Repository::open(data.join("owner/a")).unwrap();
+    let original = repo.head().unwrap().target().unwrap();
+    fs::write(repo.path().join("index.lock"), "").unwrap();
+    for name in BATCH {
+        commit_plugin(&tmp.path().join(name), "updated");
+    }
+    let output = run_pez(&["upgrade", "--jobs", "8"], &config, &data, &fish);
+    assert!(!output.status.success(), "{}", output_text(&output));
+    assert_eq!(repo.head().unwrap().target(), Some(original));
+    assert_eq!(
+        fs::read_to_string(data.join("owner/a/functions/a.fish")).unwrap(),
+        "original"
+    );
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/a.fish")).unwrap(),
+        "original"
+    );
+    let locked = read_plugins(&config.join("pez-lock.toml"));
+    assert_eq!(locked.len(), BATCH.len());
+    for plugin in locked {
+        let name = plugin["repo"].as_str().unwrap();
+        let checkout = git2::Repository::open(data.join(name)).unwrap();
+        let sha = checkout.head().unwrap().target().unwrap();
+        assert_eq!(
+            plugin["commit_sha"].as_str(),
+            Some(sha.to_string().as_str())
+        );
+        if name != "owner/a" {
+            let origin = git2::Repository::open(tmp.path().join(name)).unwrap();
+            assert_eq!(origin.head().unwrap().target(), Some(sha));
+        }
+    }
+}
