@@ -38,7 +38,6 @@ async fn handle_installation(args: &InstallArgs) -> anyhow::Result<()> {
 
 async fn install(targets: &[InstallTarget], force: &bool) -> anyhow::Result<()> {
     let (mut config, config_path) = utils::load_or_create_config()?;
-    add_plugins_to_config(&mut config, &config_path, targets)?;
 
     let (mut lock_file, lock_file_path) = utils::load_or_create_lock_file()?;
 
@@ -49,14 +48,13 @@ async fn install(targets: &[InstallTarget], force: &bool) -> anyhow::Result<()> 
         .collect::<anyhow::Result<Vec<_>>>()?;
     let prepared = clone_plugins(&resolved, *force, lock_file.clone(), &pez_data_dir).await?;
 
-    let new_plugins = sync_plugin_files(prepared, &pez_data_dir)?;
-
-    for plugin in &new_plugins {
-        emit_event(plugin, &utils::Event::Install)?;
-    }
-
-    lock_file.merge_plugins(new_plugins);
-    lock_file.save(&lock_file_path)?;
+    sync_plugin_files(
+        prepared,
+        &pez_data_dir,
+        &mut lock_file,
+        &lock_file_path,
+        || add_plugins_to_config(&mut config, &config_path, targets),
+    )?;
     info!(
         "{}All plugins have been installed successfully!",
         Emoji("✅ ", "")
@@ -150,24 +148,22 @@ impl PreparedInstall {
         )
     }
 
-    fn publish(self, data_dir: &path::Path) -> anyhow::Result<Plugin> {
-        if let Some(checkout) = self.checkout {
-            let path = data_dir.join(self.plugin.repo.as_str());
-            if !self.force && path.try_exists()? {
-                anyhow::bail!("Repository directory already exists at {}", path.display());
-            }
-            let previous = if self.force {
-                Some(utils::stage_dirs_for_removal(std::slice::from_ref(&path))?)
-            } else {
-                None
-            };
-            fs::rename(checkout.path(), &path)
-                .with_context(|| format!("Failed to install checkout at {}", path.display()))?;
-            if let Some(previous) = previous {
-                previous.commit();
-            }
+    fn publish(&self, data_dir: &path::Path) -> anyhow::Result<Option<utils::StagedDirRemovals>> {
+        let Some(checkout) = &self.checkout else {
+            return Ok(None);
+        };
+        let path = data_dir.join(self.plugin.repo.as_str());
+        if !self.force && path.try_exists()? {
+            anyhow::bail!("Repository directory already exists at {}", path.display());
         }
-        Ok(self.plugin)
+        let previous = utils::stage_dirs_for_removal(if self.force {
+            std::slice::from_ref(&path)
+        } else {
+            &[]
+        })?;
+        fs::rename(checkout.path(), &path)
+            .with_context(|| format!("Failed to install checkout at {}", path.display()))?;
+        Ok(Some(previous))
     }
 }
 
@@ -313,115 +309,79 @@ fn prepare_plugin_from_resolved(
     }))
 }
 
-enum CopyStrategy {
-    Dedupe,
-    Direct,
-}
-
-fn copy_prepared_plugin_files(
-    plugin: &mut Plugin,
-    repo_base: &path::Path,
-    fish_config_dir: &path::Path,
-    dest_paths: Option<&mut HashSet<path::PathBuf>>,
-    copy_strategy: CopyStrategy,
-) -> anyhow::Result<()> {
-    match copy_strategy {
-        CopyStrategy::Dedupe => {
-            info!("{}Copying files:", Emoji("📂 ", ""));
-            let outcome =
-                utils::copy_plugin_files(repo_base, fish_config_dir, plugin, dest_paths, true)?;
-            if outcome.skipped_due_to_duplicate {
-                warn!(
-                    "{} Skipping plugin due to duplicate: {}",
-                    Emoji("🚨 ", ""),
-                    plugin.repo
-                );
-                plugin.files.clear();
-            }
-            Ok(())
-        }
-        CopyStrategy::Direct => {
-            utils::copy_plugin_files_from_repo(repo_base, plugin)?;
-            Ok(())
-        }
-    }
-}
-
 fn sync_plugin_files(
-    prepared: Vec<PreparedInstall>,
-    pez_data_dir: &path::Path,
-) -> anyhow::Result<Vec<Plugin>> {
-    let config_dir = utils::load_fish_config_dir()?;
-    let mut dest_paths = HashSet::new();
-    let mut installed = Vec::new();
-    for mut entry in prepared {
-        let source_dir = entry.source_dir().to_owned();
-        copy_prepared_plugin_files(
-            &mut entry.plugin,
-            &source_dir,
-            &config_dir,
-            Some(&mut dest_paths),
-            CopyStrategy::Dedupe,
-        )?;
-        installed.push(entry.publish(pez_data_dir)?);
+    mut prepared: Vec<PreparedInstall>,
+    data_dir: &path::Path,
+    lock_file: &mut LockFile,
+    lock_path: &path::Path,
+    save_config: impl FnOnce() -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    if prepared.is_empty() {
+        return save_config();
     }
-    Ok(installed)
-}
-
-enum InstallOutcome {
-    Installed(Plugin),
-    Skipped,
-}
-
-fn install_resolved_target(
-    plugin_spec: &config::PluginSpec,
-    resolved: &ResolvedInstallTarget,
-    locked_plugin: Option<&Plugin>,
-    force: bool,
-    pez_data_dir: &path::Path,
-    fish_config_dir: &path::Path,
-    dest_paths: &mut HashSet<path::PathBuf>,
-) -> anyhow::Result<InstallOutcome> {
-    let repo_for_id = resolved.plugin_repo.clone();
-    let plugin_name = plugin_spec.get_name()?;
-
-    info!("\n{}Installing plugin: {}", Emoji("🐟 ", ""), &repo_for_id);
-
-    let prepared = prepare_plugin_from_resolved(
-        &plugin_name,
-        resolved,
-        locked_plugin,
-        force,
-        pez_data_dir,
-        ExistingRepoPolicy::InstallAll,
-    )?;
-
-    let Some(mut entry) = prepared else {
-        return Ok(InstallOutcome::Skipped);
-    };
-    let repo_base = entry.source_dir().to_owned();
-
-    if locked_plugin.is_some() {
-        copy_prepared_plugin_files(
-            &mut entry.plugin,
-            &repo_base,
-            fish_config_dir,
-            Some(dest_paths),
-            CopyStrategy::Dedupe,
-        )?;
+    let root = utils::load_fish_config_dir()?;
+    let mut plan = crate::copy::CopyPlan::new(&root, lock_file);
+    let mut repos = HashSet::new();
+    for entry in &mut prepared {
+        let repo = &entry.plugin.repo;
+        if !repos.insert(repo.as_str()) {
+            anyhow::bail!("Multiple installation targets for {repo}");
+        }
+        if let Some(installed) = lock_file.get_plugin_by_repo(repo)
+            && installed.source != entry.plugin.source
+        {
+            if !git::is_local_source(&installed.source)
+                || path::Path::new(&installed.source) != path::Path::new(&entry.plugin.source)
+            {
+                anyhow::bail!("Plugin {repo} is already installed from a different source");
+            }
+            entry.plugin.source.clone_from(&installed.source);
+        }
+        entry.plugin.files = plan.add(entry.source_dir(), &entry.plugin)?;
+    }
+    let mut next = lock_file.clone();
+    next.merge_plugins(prepared.iter().map(|entry| entry.plugin.clone()).collect());
+    let original_lock = if lock_path.try_exists()? {
+        Some(fs::read_to_string(lock_path)?)
     } else {
-        copy_prepared_plugin_files(
-            &mut entry.plugin,
-            &repo_base,
-            fish_config_dir,
-            None,
-            CopyStrategy::Direct,
-        )?;
+        None
+    };
+    let copied = plan.apply()?;
+    let mut published = Vec::new();
+    let result = (|| {
+        for entry in &prepared {
+            if let Some(previous) = entry.publish(data_dir)? {
+                published.push((data_dir.join(entry.plugin.repo.as_str()), previous));
+            }
+        }
+        next.save(lock_path)?;
+        if let Err(err) = save_config() {
+            if let Some(original) = original_lock {
+                utils::save_state_file(lock_path, &original)?;
+            } else {
+                utils::remove_file_if_exists(lock_path)?;
+            }
+            return Err(err);
+        }
+        Ok(())
+    })();
+    if let Err(err) = result {
+        for (path, _) in &published {
+            if let Err(cleanup_err) = utils::remove_dir_all_if_exists(path) {
+                warn!("Failed to clean up {}: {cleanup_err}", path.display());
+            }
+        }
+        return Err(err);
     }
-
-    let plugin = entry.publish(pez_data_dir)?;
-    emit_event(&plugin, &utils::Event::Install)?;
-    Ok(InstallOutcome::Installed(plugin))
+    *lock_file = next;
+    copied.commit();
+    for (_, previous) in published {
+        previous.commit();
+    }
+    for entry in &prepared {
+        emit_event(&entry.plugin, &utils::Event::Install)?;
+    }
+    Ok(())
 }
 
 fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
@@ -430,30 +390,27 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
     let pez_data_dir = utils::load_pez_data_dir()?;
     let fish_config_dir = utils::load_fish_config_dir()?;
 
-    let plugin_specs = config.plugins.as_deref().unwrap_or_default();
-
-    // Track destination paths we've populated to detect duplicates across plugins
-    let mut dest_paths: HashSet<path::PathBuf> = HashSet::new();
-
-    for plugin_spec in plugin_specs.iter() {
-        let resolved = plugin_spec.to_resolved()?;
-        let repo_for_id = resolved.plugin_repo.clone();
-        let outcome = install_resolved_target(
-            plugin_spec,
+    let mut prepared = Vec::new();
+    for spec in config.plugins.iter().flatten() {
+        let resolved = spec.to_resolved()?;
+        if let Some(entry) = prepare_plugin_from_resolved(
+            &spec.get_name()?,
             &resolved,
-            lock_file.get_plugin_by_repo(&repo_for_id),
+            lock_file.get_plugin_by_repo(&resolved.plugin_repo),
             *force,
             &pez_data_dir,
-            &fish_config_dir,
-            &mut dest_paths,
-        )?;
-        if let InstallOutcome::Installed(plugin) = outcome {
-            if let Err(e) = lock_file.upsert_plugin_by_repo(plugin) {
-                warn!("Failed to update lock file entry: {:?}", e);
-            }
-            lock_file.save(&lock_file_path)?;
+            ExistingRepoPolicy::InstallAll,
+        )? {
+            prepared.push(entry);
         }
     }
+    sync_plugin_files(
+        prepared,
+        &pez_data_dir,
+        &mut lock_file,
+        &lock_file_path,
+        || Ok(()),
+    )?;
 
     let ignored_lock_file_plugins = super::prune::find_unused_plugins(&config, &lock_file)?;
 
@@ -934,13 +891,15 @@ mod tests {
                 &test_env.data_dir,
             ))
             .unwrap();
-        let installed_plugins = sync_plugin_files(cloned_plugins, &test_env.data_dir).unwrap();
-        let mut lock_file = LockFile {
-            version: 1,
-            plugins: vec![],
-        };
-        lock_file.merge_plugins(installed_plugins);
-        lock_file.save(&test_env.lock_file_path).unwrap();
+        let mut lock_file = crate::lock_file::init();
+        sync_plugin_files(
+            cloned_plugins,
+            &test_env.data_dir,
+            &mut lock_file,
+            &test_env.lock_file_path,
+            || Ok(()),
+        )
+        .unwrap();
 
         let github_clone = test_env
             .data_dir

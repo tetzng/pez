@@ -5,6 +5,7 @@ use tracing_subscriber::EnvFilter;
 mod cli;
 mod cmd;
 mod config;
+mod copy;
 mod git;
 mod lock_file;
 mod models;

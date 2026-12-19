@@ -37,15 +37,13 @@ Check whether the plugin has a selector in `pez.toml`.
 
 ## How are duplicate files handled?
 
-Explicit CLI installs, and config-driven installs when they copy a plugin
-already tracked in `pez-lock.toml`, check duplicate destinations within the
-current run. If a later plugin would write a claimed path, pez skips that
-plugin's file copies. The plugin can still appear in `pez-lock.toml`; only
-copied files are recorded, so that entry may have an empty `files` list.
+If two plugins want the same path, the install stops before copying either
+plugin. This also protects files that you created or installed with fisher.
+`--force` does not override ownership checks.
 
-Fresh config-driven entries are copied directly.
-
-Use `pez doctor` to inspect duplicate destination issues.
+Use `pez files --all` to inspect tracked paths and `pez doctor` to check
+for earlier conflicts. Back up any local edits before moving a file or
+reinstalling its owner.
 
 ## How do I see what a plugin installed?
 

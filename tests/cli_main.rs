@@ -265,29 +265,217 @@ fn cli_init_creates_config() {
     assert!(config_dir.join("pez.toml").exists());
 }
 
+fn install_local_plugin(root: &Path) -> PathBuf {
+    let plugin = make_local_plugin(root, "plugin");
+    let output = run_pez(
+        &["install", plugin.to_str().unwrap()],
+        root,
+        &root.join("data"),
+        &root.join("fish"),
+    );
+    assert_success(&output, "install");
+    plugin
+}
+
+fn assert_install_rejected(root: &Path, args: &[&str]) {
+    let state = || {
+        ["pez.toml", "pez-lock.toml"]
+            .map(|file| fs::read_to_string(root.join(file)).map_err(|e| e.kind()))
+    };
+    let before = state();
+    let output = run_pez(args, root, &root.join("data"), &root.join("fish"));
+    assert!(
+        !output.status.success(),
+        "{args:?} {}",
+        output_text(&output)
+    );
+    assert_eq!(state(), before, "{args:?}");
+}
+
 #[test]
 fn cli_install_local_plugin_copies_files() {
     let temp = tempdir().unwrap();
-    let config_dir = temp.path().join("config");
-    let data_dir = temp.path().join("data");
-    let target_dir = temp.path().join("fish");
-    let plugin_dir = temp.path().join("plugin");
-    let conf_dir = plugin_dir.join("conf.d");
-    fs::create_dir_all(&conf_dir).unwrap();
-    fs::write(conf_dir.join("plugin.fish"), "echo installed").unwrap();
+    let root = temp.path();
+    let plugin = install_local_plugin(root);
+    let fish = root.join("fish");
+    let installed = fish.join("conf.d/plugin.fish");
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "echo installed\n");
+    assert!(root.join("pez.toml").exists());
+    assert!(root.join("pez-lock.toml").exists());
 
-    let mut cmd = pez_command();
-    apply_test_env(&mut cmd, &config_dir, &data_dir, &target_dir);
-    let output = cmd.arg("install").arg(&plugin_dir).output().unwrap();
+    fs::write(plugin.join("conf.d/plugin.fish"), "updated").unwrap();
+    let output = run_pez(&["install", "--force"], root, &root.join("data"), &fish);
+    assert_success(&output, "reinstall");
+    assert_eq!(fs::read_to_string(installed).unwrap(), "updated");
+}
 
-    assert!(
-        output.status.success(),
-        "install failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+#[test]
+fn cli_install_rejects_unmanaged_files_before_copying_any_plugin() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let first = make_local_plugin(root, "first");
+    let last = make_local_plugin(root, "last");
+    let conf = root.join("fish/conf.d");
+    fs::create_dir_all(&conf).unwrap();
+    let unmanaged = conf.join("last.fish");
+    fs::write(&unmanaged, "personal").unwrap();
+
+    let first = first.to_str().unwrap();
+    let last = last.to_str().unwrap();
+    assert_install_rejected(root, &["install", "--force", first, last]);
+    assert!(!conf.join("first.fish").exists());
+    assert_eq!(fs::read_to_string(unmanaged).unwrap(), "personal");
+}
+
+#[test]
+fn cli_install_rejects_two_plugins_claiming_the_same_file() {
+    for from_config in [false, true] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let first = make_local_plugin(root, "first");
+        let last = make_local_plugin(root, "last");
+        fs::write(last.join("conf.d/first.fish"), "conflict").unwrap();
+        let first = first.to_str().unwrap();
+        let last = last.to_str().unwrap();
+        if from_config {
+            let config = format!("[[plugins]]\npath = '{first}'\n[[plugins]]\npath = '{last}'\n");
+            fs::write(root.join("pez.toml"), config).unwrap();
+            assert_install_rejected(root, &["install"]);
+        } else {
+            assert_install_rejected(root, &["install", first, last]);
+        }
+        assert!(!root.join("fish/conf.d/first.fish").exists());
+        assert!(!root.join("fish/conf.d/last.fish").exists());
+    }
+}
+
+#[test]
+fn cli_install_respects_lock_ownership_of_missing_files() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    install_local_plugin(root);
+    let other = make_local_plugin(root, "other");
+    let conf = root.join("fish/conf.d");
+    fs::remove_file(conf.join("plugin.fish")).unwrap();
+    fs::write(other.join("conf.d/plugin.fish"), "conflict").unwrap();
+
+    assert_install_rejected(root, &["install", other.to_str().unwrap()]);
+    assert!(!conf.join("plugin.fish").exists());
+    assert!(!conf.join("other.fish").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_install_force_rejects_symlinks_even_for_owned_paths() {
+    for name in ["conf.d", "conf.d/plugin.fish"] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let plugin = install_local_plugin(root);
+        let fish = root.join("fish");
+        let link = fish.join(name);
+        let outside = root.join("outside");
+        fs::rename(&link, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        fs::write(plugin.join("conf.d/plugin.fish"), "changed").unwrap();
+
+        assert_install_rejected(root, &["install", "--force"]);
+        assert_eq!(fs::read_link(link).unwrap(), outside);
+        assert_eq!(
+            fs::read_to_string(fish.join("conf.d/plugin.fish")).unwrap(),
+            "echo installed\n"
+        );
+    }
+}
+
+#[test]
+fn cli_reinstall_restores_files_if_the_lock_cannot_be_saved() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let plugin = install_local_plugin(root);
+    let lock = root.join("pez-lock.toml");
+    let original = fs::metadata(&lock).unwrap().permissions();
+    let mut permissions = original.clone();
+    permissions.set_readonly(true);
+    fs::set_permissions(&lock, permissions).unwrap();
+    fs::write(plugin.join("conf.d/plugin.fish"), "changed").unwrap();
+    fs::write(plugin.join("conf.d/new.fish"), "new").unwrap();
+    assert_install_rejected(root, &["install", "--force"]);
+    fs::set_permissions(&lock, original).unwrap();
+    assert_eq!(
+        fs::read_to_string(root.join("fish/conf.d/plugin.fish")).unwrap(),
+        "echo installed\n"
     );
-    assert!(target_dir.join("conf.d").join("plugin.fish").exists());
-    assert!(config_dir.join("pez.toml").exists());
-    assert!(config_dir.join("pez-lock.toml").exists());
+    assert!(!root.join("fish/conf.d/new.fish").exists());
+}
+
+#[test]
+fn cli_reinstall_accepts_equivalent_local_paths() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let plugin = install_local_plugin(root);
+    fs::write(plugin.join("conf.d/plugin.fish"), "updated").unwrap();
+    let other = root.join("./plugin");
+    let out = run_pez(
+        &["install", "--force", other.to_str().unwrap()],
+        root,
+        &root.join("data"),
+        &root.join("fish"),
+    );
+    assert_success(&out, "equivalent source");
+    assert_eq!(read_plugins(&root.join("pez-lock.toml")).len(), 1);
+    assert_eq!(
+        fs::read_to_string(root.join("fish/conf.d/plugin.fish")).unwrap(),
+        "updated"
+    );
+    let unrelated = make_local_plugin(&root.join("other"), "plugin");
+    assert_install_rejected(root, &["install", "--force", unrelated.to_str().unwrap()]);
+}
+
+#[test]
+fn cli_reinstall_can_stage_long_filenames() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let plugin = make_local_plugin(root, "plugin");
+    let name = format!("functions/{}.fish", "x".repeat(236));
+    fs::create_dir_all(plugin.join("functions")).unwrap();
+    for bytes in ["one", "two"] {
+        fs::write(plugin.join(&name), bytes).unwrap();
+        let out = run_pez(
+            &["install", "--force", plugin.to_str().unwrap()],
+            root,
+            &root.join("data"),
+            &root.join("fish"),
+        );
+        assert_success(&out, "long filename");
+        assert_eq!(
+            fs::read_to_string(root.join("fish").join(&name)).unwrap(),
+            bytes
+        );
+    }
+}
+
+#[test]
+fn cli_install_restores_the_exact_lock_if_config_save_fails() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let plugin = make_local_plugin(root, "plugin");
+    let config = root.join("pez.toml");
+    fs::write(&config, "plugins = []\n").unwrap();
+    fs::write(root.join("pez-lock.toml"), "version = 1\nplugins = []\n").unwrap();
+    let original = fs::metadata(&config).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&config, readonly).unwrap();
+    assert_install_rejected(root, &["install", plugin.to_str().unwrap()]);
+    fs::set_permissions(&config, original).unwrap();
+    assert!(!root.join("fish/conf.d/plugin.fish").exists());
+}
+
+#[test]
+fn cli_install_rejects_missing_local_sources() {
+    let temp = tempdir().unwrap();
+    let missing = temp.path().join("missing");
+    assert_install_rejected(temp.path(), &["install", missing.to_str().unwrap()]);
 }
 
 #[test]

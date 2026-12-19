@@ -200,21 +200,15 @@ fn apply_upgrade(
                 updated.commit_sha, updated.repo
             )
         })?;
-        utils::copy_plugin_files_from_repo(repo_path, &mut updated)?;
+        let mut plan = crate::copy::CopyPlan::new(&config_dir, lock_file);
+        updated.files = plan.add(repo_path, &updated)?;
         next.upsert_plugin_by_repo(updated.clone())?;
-        next.save(lock_path)
+        let copied = plan.apply()?;
+        next.save(lock_path)?;
+        copied.commit();
+        Ok::<_, anyhow::Error>(())
     })();
     if let Err(err) = result {
-        for file in &updated.files {
-            let path = file.get_path(&config_dir);
-            if let Err(cleanup_err) = utils::remove_file_if_exists(&path) {
-                warn!(
-                    "Failed to clean copied file {} after failed upgrade: {:?}",
-                    path.display(),
-                    cleanup_err
-                );
-            }
-        }
         if let Err(restore_err) = git::checkout_commit(&repo, &installed.commit_sha) {
             warn!(
                 "Failed to restore repo checkout for {} to {} after failed upgrade: {:?}",
