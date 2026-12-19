@@ -349,15 +349,16 @@ fn sync_plugin_files(
         if !repos.insert(repo.as_str()) {
             anyhow::bail!("Multiple installation targets for {repo}");
         }
-        if let Some(installed) = lock_file.get_plugin_by_repo(repo)
-            && installed.source != entry.plugin.source
-        {
-            if !git::is_local_source(&installed.source)
-                || path::Path::new(&installed.source) != path::Path::new(&entry.plugin.source)
-            {
-                anyhow::bail!("Plugin {repo} is already installed from a different source");
+        if let Some(installed) = lock_file.get_plugin_by_repo(repo) {
+            if installed.source != entry.plugin.source {
+                if !git::is_local_source(&installed.source)
+                    || path::Path::new(&installed.source) != path::Path::new(&entry.plugin.source)
+                {
+                    anyhow::bail!("Plugin {repo} is already installed from a different source");
+                }
+                entry.plugin.source.clone_from(&installed.source);
             }
-            entry.plugin.source.clone_from(&installed.source);
+            lock_file.check_files_before_change(installed, &root)?;
         }
         entry.plugin.files = plan.add(entry.source_dir(), &entry.plugin)?;
     }
@@ -447,11 +448,7 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
     if !ignored_lock_file_plugins.is_empty() {
         if *prune {
             super::prune::confirm_if_empty(&config, false, super::prune::confirm_removal)?;
-            for plugin in &ignored_lock_file_plugins {
-                lock_file.check_removal(plugin, &fish_config_dir)?;
-                lock_file.check_cache_path(&plugin.repo)?;
-                utils::check_managed_path(&pez_data_dir, &pez_data_dir.join(plugin.repo.as_str()))?;
-            }
+            lock_file.check_prune(&ignored_lock_file_plugins, &fish_config_dir, &pez_data_dir)?;
             for plugin in ignored_lock_file_plugins {
                 info!("{}Removing plugin: {}", Emoji("🐟 ", ""), &plugin.name);
                 let repo_path = pez_data_dir.join(plugin.repo.as_str());
@@ -1662,7 +1659,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".to_string(),
                 }],
@@ -1739,7 +1736,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".to_string(),
                 }],

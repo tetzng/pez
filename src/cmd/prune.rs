@@ -132,11 +132,8 @@ where
     let fish_config_dir = ctx.fish_config_dir.to_path_buf();
     let data_dir = ctx.data_dir.to_path_buf();
 
-    for plugin in &remove_plugins {
-        ctx.lock_file.check_removal(plugin, &fish_config_dir)?;
-        ctx.lock_file.check_cache_path(&plugin.repo)?;
-        utils::check_managed_path(&data_dir, &data_dir.join(plugin.repo.as_str()))?;
-    }
+    ctx.lock_file
+        .check_prune(&remove_plugins, &fish_config_dir, &data_dir)?;
     let tasks = stream::iter(remove_plugins.iter())
         .map(|plugin| {
             let plugin = plugin.clone();
@@ -238,6 +235,8 @@ fn dry_run(force: bool, ctx: &mut PruneContext) -> anyhow::Result<()> {
         warn_if_empty(ctx.config);
     }
 
+    ctx.lock_file
+        .check_prune(&remove_plugins, ctx.fish_config_dir, ctx.data_dir)?;
     info!("{}Plugins that would be removed:", Emoji("🐟 ", ""));
     remove_plugins.iter().for_each(|plugin| {
         info!("  - {}", &plugin.repo);
@@ -418,7 +417,7 @@ mod tests {
                     source: "https://example.com/owner/used-repo".to_string(),
                     commit_sha: "sha".to_string(),
                     files: vec![PluginFile {
-                        sha256: None,
+                        sha256: Some(crate::tests_support::env::checksum(b"")),
                         dir: TargetDir::Functions,
                         name: "used.fish".to_string(),
                     }],
@@ -433,7 +432,7 @@ mod tests {
                     source: "https://example.com/owner/unused-repo".to_string(),
                     commit_sha: "sha".to_string(),
                     files: vec![PluginFile {
-                        sha256: None,
+                        sha256: Some(crate::tests_support::env::checksum(b"")),
                         dir: TargetDir::Functions,
                         name: "unused.fish".to_string(),
                     }],
@@ -708,7 +707,9 @@ mod tests {
     #[tokio::test]
     async fn prune_preserves_repo_when_plugin_file_removal_fails() {
         let mut test_env = TestEnvironmentSetup::new();
-        let test_data = TestDataBuilder::new().build();
+        let mut test_data = TestDataBuilder::new().build();
+        test_data.unused_plugin.files[0].sha256 =
+            Some(crate::tests_support::env::checksum(b"echo blocked\n"));
         let unused_repo = test_data.unused_plugin.repo.clone();
         test_env.setup_config(config::Config {
             plugins: Some(vec![test_data.used_plugin_spec]),
@@ -861,7 +862,9 @@ mod tests {
     async fn prune_parallel_preserves_lock_when_plugin_file_removal_fails() {
         let _jobs = JobsGuard::set(1);
         let mut test_env = TestEnvironmentSetup::new();
-        let test_data = TestDataBuilder::new().build();
+        let mut test_data = TestDataBuilder::new().build();
+        test_data.unused_plugin.files[0].sha256 =
+            Some(crate::tests_support::env::checksum(b"echo blocked\n"));
         let unused_repo = test_data.unused_plugin.repo.clone();
         test_env.setup_config(config::Config {
             plugins: Some(vec![test_data.used_plugin_spec]),

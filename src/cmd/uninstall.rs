@@ -152,7 +152,7 @@ fn stage_uninstall(
         anyhow::bail!("Plugin is not installed: {}", plugin_repo);
     };
     let root = utils::load_fish_config_dir()?;
-    lock_file.check_removal(plugin, &root)?;
+    lock_file.check_files_before_change(plugin, &root)?;
     let file_paths = plugin.resolve_paths(&root, None);
     let data_dir = utils::load_pez_data_dir()?;
     let repo_path = data_dir.join(plugin_repo.as_str());
@@ -371,7 +371,7 @@ owner/plugin-a
             source: repo.default_remote_source(),
             commit_sha: "abc1234".into(),
             files: vec![PluginFile {
-                sha256: None,
+                sha256: Some(crate::tests_support::env::checksum(b"")),
                 dir: TargetDir::Functions,
                 name: "hello.fish".into(),
             }],
@@ -475,7 +475,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"echo hi")),
                     dir: TargetDir::Functions,
                     name: "alt.fish".into(),
                 }],
@@ -649,7 +649,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -738,7 +738,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -824,7 +824,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -908,7 +908,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -1018,12 +1018,12 @@ owner/plugin-a
                 commit_sha: "abc1234".into(),
                 files: vec![
                     PluginFile {
-                        sha256: None,
+                        sha256: Some(crate::tests_support::env::checksum(b"")),
                         dir: TargetDir::ConfD,
                         name: "alpha.fish".into(),
                     },
                     PluginFile {
-                        sha256: None,
+                        sha256: Some(crate::tests_support::env::checksum(b"")),
                         dir: TargetDir::Functions,
                         name: "beta.fish".into(),
                     },
@@ -1108,7 +1108,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::Functions,
                     name: "stdin.fish".into(),
                 }],
@@ -1180,7 +1180,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
-                    sha256: None,
+                    sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::Functions,
                     name: "args.fish".into(),
                 }],

@@ -3,6 +3,10 @@ use crate::models::PluginRepo;
 use crate::{config, lock_file::LockFile};
 use std::{fs, path};
 
+pub(crate) fn checksum(bytes: &[u8]) -> String {
+    crate::lock_file::copy_and_hash(bytes, std::io::sink()).unwrap()
+}
+
 pub(crate) struct TestEnvironmentSetup {
     pub(crate) _temp_dir: tempfile::TempDir,
     pub(crate) fish_config_dir: path::PathBuf,

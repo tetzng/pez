@@ -183,7 +183,7 @@ fn apply_upgrade(
     let repo_path = repo
         .workdir()
         .context("Plugin repository has no working directory")?;
-    lock_file.check_removal(installed, &config_dir)?;
+    lock_file.check_files_before_change(installed, &config_dir)?;
     let staged = utils::stage_files_for_removal(&installed.resolve_paths(&config_dir, None))?;
     for path in staged.removed_paths() {
         info!("   - {}", path.display());
@@ -458,12 +458,12 @@ mod tests {
                     commit_sha: first.clone(),
                     files: vec![
                         PluginFile {
-                            sha256: None,
+                            sha256: Some(crate::tests_support::env::checksum(b"")),
                             dir: TargetDir::ConfD,
                             name: "alpha.fish".into(),
                         },
                         PluginFile {
-                            sha256: None,
+                            sha256: Some(crate::tests_support::env::checksum(b"")),
                             dir: TargetDir::Functions,
                             name: "beta.fish".into(),
                         },
