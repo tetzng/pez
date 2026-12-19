@@ -342,54 +342,32 @@ fn prepare_plugin_from_resolved(
     };
 
     let prepared = (|| -> anyhow::Result<PreparedInstall> {
-        let commit_sha = if let Some(locked) = locked_plugin {
-            if force {
-                if let Some(repo) = &repo {
-                    resolve_install_commit(repo, &ref_kind, &source_base)?
-                } else {
-                    "local".to_string()
-                }
+        let commit_sha = if let Some(repo) = &repo {
+            let (sha, kind) = if let Some(locked) = locked_plugin.filter(|_| !force) {
+                info!(
+                    "{}Using pinned commit: {}",
+                    Emoji("🔄 ", ""),
+                    locked.commit_sha
+                );
+                (locked.commit_sha.clone(), "pinned commit")
             } else {
-                if let Some(repo) = &repo {
-                    info!(
-                        "{}Using pinned commit: {}",
-                        Emoji("🔄 ", ""),
-                        &locked.commit_sha
-                    );
-                    git::checkout_commit(repo, &locked.commit_sha).with_context(|| {
-                        format!(
-                            "failed to checkout pinned commit {} for repository {}",
-                            locked.commit_sha, source_base
-                        )
-                    })?;
-                }
-                locked.commit_sha.clone()
-            }
-        } else if is_local_source {
+                (
+                    resolve_install_commit(repo, &ref_kind, &source_base)?,
+                    "commit",
+                )
+            };
+            git::checkout_commit(repo, &sha).with_context(|| {
+                format!("failed to checkout {kind} {sha} for repository {source_base}")
+            })?;
+            sha
+        } else {
             info!(
                 "{}Installing from local path: {}",
                 Emoji("📁 ", ""),
-                &source_base
+                source_base
             );
             "local".to_string()
-        } else {
-            let repo = repo
-                .as_ref()
-                .ok_or_else(|| anyhow::anyhow!("expected cloned repository for remote source"))?;
-            let commit_sha = resolve_install_commit(repo, &ref_kind, &source_base)?;
-            if let Err(e) = git::checkout_commit(repo, &commit_sha) {
-                warn!("Failed to detach HEAD to {}: {:?}", &commit_sha, e);
-            }
-            commit_sha
         };
-
-        if locked_plugin.is_some()
-            && force
-            && let Some(repo) = &repo
-            && let Err(e) = git::checkout_commit(repo, &commit_sha)
-        {
-            warn!("Failed to detach HEAD to {}: {:?}", &commit_sha, e);
-        }
 
         debug!(
             repo = %repo_for_id,
@@ -1171,6 +1149,55 @@ mod tests {
         assert_eq!(plugins.len(), 1);
         assert_eq!(plugins[0].commit_sha, first);
         assert_ne!(plugins[0].commit_sha, second);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn clone_plugins_rejects_a_resolved_commit_that_cannot_be_checked_out() {
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = tmp.path().join("owner/repo");
+        let head = init_remote_repo(&remote);
+        let repo = git2::Repository::open(&remote).unwrap();
+        let mut builder = repo.treebuilder(None).unwrap();
+        let blob = repo.blob(b"content").unwrap();
+        builder.insert("x".repeat(300), blob, 0o100644).unwrap();
+        let tree = repo.find_tree(builder.write().unwrap()).unwrap();
+        let sig = git2::Signature::now("pez", "pez@example.com").unwrap();
+        let commit = repo
+            .commit(
+                Some("refs/heads/too-long"),
+                &sig,
+                &sig,
+                "long filename",
+                &tree,
+                &[],
+            )
+            .unwrap();
+        let mut target = InstallTarget::from_raw(format!("file://{}", remote.display()))
+            .resolve()
+            .unwrap();
+        target.ref_kind = resolver::RefKind::Commit(commit.to_string());
+        let data = tmp.path().join("data");
+        let installed = Plugin {
+            name: target.plugin_repo.repo.clone(),
+            repo: target.plugin_repo.clone(),
+            source: target.source.clone(),
+            commit_sha: head,
+            files: vec![],
+        };
+        for (force, plugins) in [(false, vec![]), (true, vec![installed])] {
+            let lock = LockFile {
+                version: 1,
+                plugins,
+            };
+            let err = clone_plugins(std::slice::from_ref(&target), force, lock, &data)
+                .await
+                .unwrap_err();
+            assert!(
+                format!("{err:#}").contains(&format!("failed to checkout commit {commit}")),
+                "{err:#}"
+            );
+            assert!(!data.join(target.plugin_repo.as_str()).exists());
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]
