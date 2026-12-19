@@ -71,11 +71,9 @@ fn parse_config(content: &str) -> anyhow::Result<Config> {
 }
 
 impl Config {
-    pub(crate) fn save(&self, path: &path::PathBuf) -> anyhow::Result<()> {
+    pub(crate) fn save(&self, path: &path::Path) -> anyhow::Result<()> {
         let contents = toml::to_string(self)?;
-        fs::write(path, contents)?;
-
-        Ok(())
+        crate::utils::save_state_file(path, &contents)
     }
 
     pub(crate) fn validate(&self) -> anyhow::Result<()> {

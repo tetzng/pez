@@ -33,10 +33,10 @@ walkdir = "2.5.0"
 semver = "1.0.28"
 url = "2.5.9"
 schemars = { version = "1.2.1", optional = true }
+tempfile = "3.27.0"
 
 [dev-dependencies]
 libc = "0.2"
-tempfile = "3.27.0"
 
 [features]
 schema-gen = ["schemars"]

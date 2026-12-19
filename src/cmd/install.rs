@@ -154,7 +154,7 @@ fn add_plugins_to_config(
     }
 
     if changed {
-        config.save(&config_path.to_path_buf())?;
+        config.save(config_path)?;
     }
 
     Ok(())
