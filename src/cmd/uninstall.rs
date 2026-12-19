@@ -153,7 +153,7 @@ fn stage_uninstall(
     };
     let root = utils::load_fish_config_dir()?;
     lock_file.check_files_before_change(plugin, &root)?;
-    let file_paths = plugin.resolve_paths(&root, None);
+    let file_paths = plugin.resolve_paths(&root);
     let data_dir = utils::load_pez_data_dir()?;
     let repo_path = data_dir.join(plugin_repo.as_str());
     utils::check_managed_path(&data_dir, &repo_path)?;

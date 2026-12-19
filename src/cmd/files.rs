@@ -83,7 +83,8 @@ fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
         anyhow::bail!("No plugins are installed.");
     }
 
-    let mut paths = lock_file.paths_for_repos(&repos, &config_dir, dir_filter.as_ref())?;
+    let mut paths =
+        lock_file.paths_for_repos(&repos, &config_dir, dir_filter.as_ref(), args.verified_only)?;
     paths.sort();
     paths.dedup();
     Ok(paths)
@@ -277,6 +278,7 @@ mod tests {
         std::fs::write(confd.join("b.fish"), "").unwrap();
 
         let args = FilesArgs {
+            verified_only: false,
             plugins: Some(vec!["owner/pkg@v1".into()]),
             all: false,
             dir: FilesDir::ConfD,
@@ -306,6 +308,7 @@ mod tests {
             plugins: vec![],
         });
         let args = FilesArgs {
+            verified_only: false,
             plugins: None,
             all: false,
             dir: FilesDir::All,
@@ -347,6 +350,7 @@ mod tests {
         std::fs::write(confd.join("a.fish"), "").unwrap();
 
         let args = FilesArgs {
+            verified_only: false,
             plugins: None,
             all: false,
             dir: FilesDir::ConfD,
@@ -390,6 +394,7 @@ mod tests {
         std::fs::write(confd.join("a.fish"), "").unwrap();
 
         let args = FilesArgs {
+            verified_only: false,
             plugins: None,
             all: false,
             dir: FilesDir::ConfD,
@@ -505,6 +510,7 @@ mod tests {
         std::fs::write(confd.join("a.fish"), "").unwrap();
 
         let args = FilesArgs {
+            verified_only: false,
             plugins: Some(vec!["owner/pkg".into()]),
             all: false,
             dir: FilesDir::ConfD,

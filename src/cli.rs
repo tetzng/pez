@@ -188,6 +188,10 @@ pub(crate) struct FilesArgs {
     #[arg(long)]
     pub(crate) all: bool,
 
+    /// Only list regular files that match a recorded checksum
+    #[arg(long)]
+    pub(crate) verified_only: bool,
+
     /// Filter by destination directory (conf.d or all)
     #[arg(long, value_enum, default_value = "all")]
     pub(crate) dir: FilesDir,

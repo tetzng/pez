@@ -38,7 +38,7 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
         set -l subcmd $argv[1]
         set -l globals $args
         set -e globals[-(count $argv)..-1]
-        set -l lookup $globals files --format null --dir conf.d --from $subcmd -- $argv[2..-1]
+        set -l lookup $globals files --verified-only --format null --dir conf.d --from $subcmd -- $argv[2..-1]
 
         if test "$subcmd" = uninstall
             set -l input /dev/null
