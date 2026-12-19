@@ -111,10 +111,7 @@ fn should_update_existing(existing: &PluginSpec, incoming: &PluginSpec) -> bool 
                 return false;
             }
             let existing_is_path = matches!(existing.source, PluginSource::Path { .. });
-            if existing_is_path && !matches!(incoming.source, PluginSource::Path { .. }) {
-                return false;
-            }
-            true
+            !existing_is_path || matches!(incoming.source, PluginSource::Path { .. })
         }
     }
 }

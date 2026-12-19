@@ -332,7 +332,7 @@ fn prepare_plugin_from_resolved(
                 return Err(err).with_context(|| {
                     format!(
                         "failed to clone {} into {}",
-                        &source_base,
+                        source_base,
                         repo_path.display()
                     )
                 });
@@ -359,7 +359,7 @@ fn prepare_plugin_from_resolved(
                     git::checkout_commit(repo, &locked.commit_sha).with_context(|| {
                         format!(
                             "failed to checkout pinned commit {} for repository {}",
-                            &locked.commit_sha, &source_base
+                            locked.commit_sha, source_base
                         )
                     })?;
                 }
