@@ -105,15 +105,14 @@ jobs:
           sudo usermod --append --groups nix-users "$USER"
           nix --version
       - name: Check flake outputs and package homepages on all systems
-        shell: sg nix-users -c "bash -eo pipefail {0}"
+        shell: bash
         run: |
-          nix flake check --no-update-lock-file --all-systems --no-build
+          sg nix-users -c 'nix flake check --no-update-lock-file --all-systems --no-build'
           repository=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["repository"])')
-          nix eval --no-update-lock-file --json .#packages \
-            --apply 'builtins.mapAttrs (_: pkgs: pkgs.default.meta.homepage)' \
+          sg nix-users -c 'nix eval --no-update-lock-file --json .#packages \
+            --apply "builtins.mapAttrs (_: pkgs: pkgs.default.meta.homepage)"' \
             | jq -e --arg repository "$repository" 'length > 0 and all(.[]; . == $repository)'
       - name: Build and run the Linux package
-        shell: sg nix-users -c "bash -eo pipefail {0}"
         run: |
-          nix build --no-update-lock-file .#
+          sg nix-users -c 'nix build --no-update-lock-file .#'
           ./result/bin/pez --version
