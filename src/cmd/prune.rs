@@ -45,11 +45,8 @@ pub(crate) async fn run(args: &PruneArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn confirm_removal() -> anyhow::Result<bool> {
-    warn!(
-        "{}Are you sure you want to continue? [y/N]",
-        Emoji("🚧 ", "")
-    );
+pub(super) fn confirm_removal() -> anyhow::Result<bool> {
+    eprintln!("Remove all plugins listed in pez-lock.toml? [y/N]");
     let mut input = String::new();
     #[cfg(test)]
     if let Some(forced) = take_confirm_input_for_tests() {
@@ -64,117 +61,44 @@ fn confirm_removal() -> anyhow::Result<bool> {
     Ok(input.trim().to_lowercase() == "y")
 }
 
-fn find_unused_plugins(
+pub(super) fn find_unused_plugins(
     config: &config::Config,
     lock_file: &LockFile,
 ) -> anyhow::Result<Vec<Plugin>> {
-    if config.plugins.is_none() {
-        return Ok(lock_file.plugins.clone());
-    }
-
+    let configured = config
+        .plugins
+        .iter()
+        .flatten()
+        .map(config::PluginSpec::get_plugin_repo)
+        .collect::<anyhow::Result<Vec<_>>>()?;
     Ok(lock_file
         .plugins
         .iter()
-        .filter(|plugin| {
-            !config
-                .plugins
-                .as_ref()
-                .unwrap()
-                .iter()
-                .any(|p| p.get_plugin_repo().is_ok_and(|r| r == plugin.repo))
-        })
+        .filter(|plugin| !configured.contains(&plugin.repo))
         .cloned()
         .collect())
 }
 
-#[allow(dead_code)]
-fn prune<F>(
-    force: bool,
+fn warn_if_empty(config: &config::Config) -> bool {
+    if config
+        .plugins
+        .as_ref()
+        .is_some_and(|plugins| !plugins.is_empty())
+    {
+        return false;
+    }
+    warn!("No plugins are defined in pez.toml. Pruning targets all plugins in pez-lock.toml.");
+    true
+}
+
+pub(super) fn confirm_if_empty(
+    config: &config::Config,
     yes: bool,
-    confirm_removal: F,
-    ctx: &mut PruneContext,
-) -> anyhow::Result<()>
-where
-    F: Fn() -> anyhow::Result<bool>,
-{
-    info!("{}Checking for unused plugins...", Emoji("🔍 ", ""));
-
-    let remove_plugins: Vec<_> = find_unused_plugins(ctx.config, ctx.lock_file)?;
-    if remove_plugins.is_empty() {
-        info!(
-            "{}No unused plugins found. Your environment is clean!",
-            Emoji("🎉 ", "")
-        );
-        return Ok(());
+    confirm: impl FnOnce() -> anyhow::Result<bool>,
+) -> anyhow::Result<()> {
+    if warn_if_empty(config) && !yes && !confirm()? {
+        anyhow::bail!("{}Prune process aborted.", Emoji("🚧 ", ""));
     }
-
-    if ctx.config.plugins.is_none() {
-        warn!(
-            "{} {} No plugins are defined in pez.toml.",
-            Emoji("🚧 ", ""),
-            crate::utils::label_warning()
-        );
-        warn!(
-            "{}All plugins defined in pez-lock.toml will be removed.",
-            Emoji("🚧 ", "")
-        );
-
-        if !yes && !confirm_removal()? {
-            anyhow::bail!("{}Prune process aborted.", Emoji("🚧 ", ""));
-        }
-    }
-
-    for plugin in remove_plugins {
-        let repo_path = ctx.data_dir.join(plugin.repo.as_str());
-        let file_paths: Vec<_> = plugin
-            .files
-            .iter()
-            .map(|file| file.get_path(ctx.fish_config_dir))
-            .collect();
-        if !repo_path.exists() {
-            let path_display = repo_path.display();
-            warn!(
-                "{} {} Repository directory at {} does not exist.",
-                Emoji("🚧 ", ""),
-                crate::utils::label_warning(),
-                path_display
-            );
-
-            if !force {
-                info!(
-                    "{}Detected plugin files based on pez-lock.toml:",
-                    Emoji("📄 ", ""),
-                );
-
-                file_paths
-                    .iter()
-                    .for_each(|dest_path| info!("   - {}", dest_path.display()));
-                info!("If you want to remove these files, use the --force flag.");
-                continue;
-            }
-        }
-
-        let staged_file_removals = utils::stage_files_for_removal(&file_paths)?;
-        let staged_repo_removals = utils::stage_dirs_for_removal(std::slice::from_ref(&repo_path))?;
-
-        info!(
-            "{}Removing plugin files based on pez-lock.toml:",
-            Emoji("🗑️  ", ""),
-        );
-        for dest_path in staged_file_removals.removed_paths() {
-            info!("   - {}", dest_path.display());
-        }
-
-        ctx.lock_file.remove_plugin(&plugin.source);
-        ctx.lock_file.save(ctx.lock_file_path)?;
-        staged_file_removals.commit();
-        staged_repo_removals.commit();
-    }
-    info!(
-        "\n{}All uninstalled plugins have been pruned successfully!",
-        Emoji("🎉 ", "")
-    );
-
     Ok(())
 }
 
@@ -202,21 +126,7 @@ where
         return Ok(());
     }
 
-    if ctx.config.plugins.is_none() {
-        warn!(
-            "{} {} No plugins are defined in pez.toml.",
-            Emoji("🚧 ", ""),
-            crate::utils::label_warning()
-        );
-        warn!(
-            "{}All plugins defined in pez-lock.toml will be removed.",
-            Emoji("🚧 ", "")
-        );
-
-        if !yes && !confirm_removal()? {
-            anyhow::bail!("{}Prune process aborted.", Emoji("🚧 ", ""));
-        }
-    }
+    confirm_if_empty(ctx.config, yes, confirm_removal)?;
 
     let jobs = utils::load_jobs().max(1);
     let fish_config_dir = ctx.fish_config_dir.to_path_buf();
@@ -318,35 +228,10 @@ where
 }
 
 fn dry_run(force: bool, ctx: &mut PruneContext) -> anyhow::Result<()> {
-    if ctx.config.plugins.is_none() {
-        warn!(
-            "{} {} No plugins are defined in pez.toml.",
-            Emoji("🚧 ", ""),
-            crate::utils::label_warning()
-        );
-        warn!(
-            "{}All plugins defined in pez-lock.toml will be removed.",
-            Emoji("🚧 ", "")
-        );
+    let remove_plugins = find_unused_plugins(ctx.config, ctx.lock_file)?;
+    if !remove_plugins.is_empty() {
+        warn_if_empty(ctx.config);
     }
-
-    let remove_plugins: Vec<_> = if ctx.config.plugins.is_none() {
-        ctx.lock_file.plugins.clone()
-    } else {
-        ctx.lock_file
-            .plugins
-            .iter()
-            .filter(|plugin| {
-                !ctx.config
-                    .plugins
-                    .as_ref()
-                    .unwrap()
-                    .iter()
-                    .any(|p| p.get_plugin_repo().is_ok_and(|r| r == plugin.repo))
-            })
-            .cloned()
-            .collect()
-    };
 
     info!("{}Plugins that would be removed:", Emoji("🐟 ", ""));
     remove_plugins.iter().for_each(|plugin| {
@@ -408,13 +293,13 @@ fn take_confirm_input_for_tests() -> Option<String> {
 }
 
 #[cfg(test)]
-struct ConfirmInputGuard {
+pub(super) struct ConfirmInputGuard {
     prev: Option<String>,
 }
 
 #[cfg(test)]
 impl ConfirmInputGuard {
-    fn new(value: Option<String>) -> Self {
+    pub(super) fn new(value: Option<String>) -> Self {
         let store = confirm_input_store();
         let mut guard = store.lock().unwrap();
         let prev = guard.take();
@@ -631,8 +516,8 @@ mod tests {
         assert!(!confirm_removal().unwrap());
     }
 
-    #[test]
-    fn test_prune() {
+    #[tokio::test]
+    async fn test_prune() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config {
@@ -646,7 +531,7 @@ mod tests {
 
         let mut ctx = test_env.create_context();
 
-        let result = prune(false, false, || Ok(false), &mut ctx);
+        let result = prune_parallel_with_confirm(false, false, &mut ctx, || Ok(false)).await;
         assert!(result.is_ok());
 
         let saved_lock_file = lock_file::load(ctx.lock_file_path).unwrap();
@@ -670,8 +555,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_empty_remove_plugins() {
+    #[tokio::test]
+    async fn test_prune_empty_remove_plugins() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config {
@@ -686,7 +571,7 @@ mod tests {
         let mut ctx = test_env.create_context();
         let prev_plugins_len = ctx.lock_file.plugins.len();
 
-        let result = prune(false, false, || Ok(false), &mut ctx);
+        let result = prune_parallel_with_confirm(false, false, &mut ctx, || Ok(false)).await;
         assert!(result.is_ok());
 
         let saved_lock_file = lock_file::load(ctx.lock_file_path).unwrap();
@@ -701,8 +586,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_empty_config_without_yes_and_confirm_removal_true() {
+    #[tokio::test]
+    async fn test_prune_empty_config_without_yes_and_confirm_removal_true() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config { plugins: None });
@@ -714,7 +599,7 @@ mod tests {
 
         let mut ctx = test_env.create_context();
 
-        let result = prune(false, false, || Ok(true), &mut ctx);
+        let result = prune_parallel_with_confirm(false, false, &mut ctx, || Ok(true)).await;
         assert!(result.is_ok());
 
         let lock_file = lock_file::load(ctx.lock_file_path).unwrap();
@@ -725,8 +610,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_empty_config_without_yes_and_confirm_removal_false() {
+    #[tokio::test]
+    async fn test_prune_empty_config_without_yes_and_confirm_removal_false() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config { plugins: None });
@@ -739,7 +624,7 @@ mod tests {
         let mut ctx = test_env.create_context();
         let prev_plugins_len = ctx.lock_file.plugins.len();
 
-        let result = prune(false, false, || Ok(false), &mut ctx);
+        let result = prune_parallel_with_confirm(false, false, &mut ctx, || Ok(false)).await;
         assert!(result.is_err_and(|e| e.to_string().contains("Prune process aborted.")));
 
         let lock_file = lock_file::load(ctx.lock_file_path).unwrap();
@@ -754,8 +639,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_empty_config_with_yes() {
+    #[tokio::test]
+    async fn test_prune_empty_config_with_yes() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config { plugins: None });
@@ -767,7 +652,7 @@ mod tests {
 
         let mut ctx = test_env.create_context();
 
-        let result = prune(false, true, || Ok(false), &mut ctx);
+        let result = prune_parallel_with_confirm(false, true, &mut ctx, || Ok(false)).await;
         assert!(result.is_ok());
 
         let lock_file = lock_file::load(ctx.lock_file_path).unwrap();
@@ -778,8 +663,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_empty_config_missing_data_dir_with_force() {
+    #[tokio::test]
+    async fn test_prune_empty_config_missing_data_dir_with_force() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config {
@@ -797,7 +682,7 @@ mod tests {
 
         let mut ctx = test_env.create_context();
 
-        let result = prune(true, false, || Ok(false), &mut ctx);
+        let result = prune_parallel_with_confirm(true, false, &mut ctx, || Ok(false)).await;
         assert!(result.is_ok());
 
         let lock_file = lock_file::load(ctx.lock_file_path).unwrap();
@@ -813,8 +698,8 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn prune_preserves_repo_when_plugin_file_removal_fails() {
+    #[tokio::test]
+    async fn prune_preserves_repo_when_plugin_file_removal_fails() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         let unused_repo = test_data.unused_plugin.repo.clone();
@@ -841,7 +726,8 @@ mod tests {
 
         let mut ctx = test_env.create_context();
 
-        let err = prune(true, false, || Ok(false), &mut ctx)
+        let err = prune_parallel_with_confirm(true, false, &mut ctx, || Ok(false))
+            .await
             .expect_err("file removal failure should abort prune");
         std::fs::set_permissions(functions_dir, original_perms).unwrap();
         let err_text = format!("{:#}", err);
@@ -857,8 +743,8 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[test]
-    fn prune_preserves_repo_when_lock_save_fails() {
+    #[tokio::test]
+    async fn prune_preserves_repo_when_lock_save_fails() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         let unused_repo = test_data.unused_plugin.repo.clone();
@@ -883,7 +769,8 @@ mod tests {
         read_only_perms.set_mode(0o400);
         std::fs::set_permissions(ctx.lock_file_path, read_only_perms).unwrap();
 
-        let err = prune(true, false, || Ok(false), &mut ctx)
+        let err = prune_parallel_with_confirm(true, false, &mut ctx, || Ok(false))
+            .await
             .expect_err("lock save failure should abort prune");
         std::fs::set_permissions(ctx.lock_file_path, original_perms).unwrap();
         let err_text = format!("{:#}", err);
@@ -901,8 +788,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_empty_config_missing_data_dir_without_force() {
+    #[tokio::test]
+    async fn test_prune_empty_config_missing_data_dir_without_force() {
         let mut test_env = TestEnvironmentSetup::new();
         let test_data = TestDataBuilder::new().build();
         test_env.setup_config(config::Config {
@@ -916,7 +803,7 @@ mod tests {
 
         let mut ctx = test_env.create_context();
 
-        let result = prune(false, false, || Ok(false), &mut ctx);
+        let result = prune_parallel_with_confirm(false, false, &mut ctx, || Ok(false)).await;
         assert!(result.is_ok());
 
         let lock_file = lock_file::load(ctx.lock_file_path).unwrap();
