@@ -27,6 +27,8 @@ jobs:
           cache: false
           install_args: --locked
       - run: cargo audit --deny warnings
+      - run: cargo deny --locked --workspace --all-features check --hide-inclusion-graph bans licenses sources
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: actionlint
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: zizmor --strict-collection .

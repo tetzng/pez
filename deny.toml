@@ -1,0 +1,13 @@
+[licenses]
+allow = ["MIT", "Unicode-3.0"]
+include-dev = true
+# Skip the unpublished xtask crate's own license, but check its dependencies.
+private = { ignore = true }
+
+[bans]
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -118,6 +118,7 @@ Linux x86-64 and macOS on Apple silicon.
 ```sh
 MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
   cargo audit --deny warnings
+  cargo deny --locked --workspace --all-features check --hide-inclusion-graph bans licenses sources
   actionlint
   zizmor --strict-collection .
   python3 -B -m unittest discover -s .github/release
@@ -126,6 +127,11 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
 
 Set `GH_TOKEN` for zizmor's online checks. Run `pinact run` with the workflow's
 path to pin new actions to full commit SHAs.
+
+`cargo audit` checks advisories. `cargo deny` rejects registry dependencies
+with a bare `*` requirement, registries other than crates.io, and Git sources.
+Its [license list](../deny.toml) covers the current workspace dependencies.
+Review any new license requirements before expanding the list.
 
 Run the [Release workflow](../.github/workflows/release.yml) manually on
 `main` to test all seven [build targets](../.github/release/release.py)
