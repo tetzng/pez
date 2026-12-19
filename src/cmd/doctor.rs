@@ -1,4 +1,9 @@
-use crate::{cli, git, lock_file::LockFile, models::TargetDir, utils};
+use crate::{
+    cli, git,
+    lock_file::{FileStatus, LockFile},
+    models::TargetDir,
+    utils,
+};
 use serde_derive::Serialize;
 use serde_json::json;
 use std::{collections::HashSet, fs, path};
@@ -15,7 +20,7 @@ pub(crate) fn run(args: &cli::DoctorArgs) -> anyhow::Result<Vec<DoctorCheck>> {
     let checks = collect_checks()?;
 
     match args.format {
-        Some(cli::DoctorFormat::Json) => {
+        Some(cli::ReportFormat::Json) => {
             println!("{}", serde_json::to_string_pretty(&json!(checks))?);
         }
         None => {
@@ -128,7 +133,7 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
         let mut duplicates = vec![];
         for p in &lock_file.plugins {
             for f in &p.files {
-                let dest = fish_config_dir.join(f.dir.as_str()).join(&f.name);
+                let dest = f.get_path(&fish_config_dir);
                 if !dest.exists() {
                     missing_files.push(dest.display().to_string());
                 }
@@ -150,6 +155,7 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
                 format!("missing: {}", missing_files.join(", "))
             },
         });
+        checks.push(check_file_integrity(&lock_file, &fish_config_dir));
         checks.push(DoctorCheck {
             name: "duplicates",
             status: if duplicates.is_empty() { "ok" } else { "error" },
@@ -163,6 +169,42 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     }
 
     Ok(checks)
+}
+
+fn check_file_integrity(lock: &LockFile, root: &path::Path) -> DoctorCheck {
+    let mut issues = Vec::new();
+    let mut has_error = false;
+    for file in lock.plugins.iter().flat_map(|plugin| &plugin.files) {
+        let problem = match file.status(root) {
+            Ok(FileStatus::Verified) => continue,
+            Ok(FileStatus::Missing) => "missing",
+            Ok(FileStatus::Unverified(_)) => "unverified",
+            Ok(FileStatus::Modified) => {
+                has_error = true;
+                "modified"
+            }
+            Err(_) => {
+                has_error = true;
+                "unsafe"
+            }
+        };
+        issues.push(format!("{problem}: {}", file.get_path(root).display()));
+    }
+    DoctorCheck {
+        name: "file_integrity",
+        status: if has_error {
+            "error"
+        } else if !issues.is_empty() {
+            "warn"
+        } else {
+            "ok"
+        },
+        details: if issues.is_empty() {
+            "all tracked files verified".into()
+        } else {
+            format!("{} (run `pez verify` for details)", issues.join(", "))
+        },
+    }
 }
 
 fn check_activate_configured(fish_config_dir: &path::Path) -> DoctorCheck {

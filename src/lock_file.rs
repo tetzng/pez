@@ -241,7 +241,40 @@ impl Plugin {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum FileStatus {
+    Verified,
+    Missing,
+    Modified,
+    Unverified(String),
+}
+
 impl PluginFile {
+    pub(crate) fn status(&self, root: &path::Path) -> anyhow::Result<FileStatus> {
+        use anyhow::Context;
+        let dest = self.get_path(root);
+        crate::utils::check_managed_path(root, &dest)?;
+        match fs::symlink_metadata(&dest) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(FileStatus::Missing),
+            Err(err) => {
+                return Err(err).with_context(|| format!("Cannot inspect {}", dest.display()));
+            }
+            Ok(meta) if !meta.is_file() => {
+                anyhow::bail!("Expected a regular file at {}", dest.display())
+            }
+            Ok(_) => {}
+        }
+        let file =
+            fs::File::open(&dest).with_context(|| format!("Cannot open {}", dest.display()))?;
+        let hash = copy_and_hash(file, io::sink())
+            .with_context(|| format!("Cannot read {}", dest.display()))?;
+        Ok(match &self.sha256 {
+            Some(expected) if hash == *expected => FileStatus::Verified,
+            Some(_) => FileStatus::Modified,
+            None => FileStatus::Unverified(hash),
+        })
+    }
+
     pub(crate) fn get_path(&self, config_dir: &path::Path) -> path::PathBuf {
         config_dir.join(self.dir.as_str()).join(&self.name)
     }

@@ -176,6 +176,44 @@ When `plugins` is missing or set to `[]`, both `pez prune` and
 Use `pez prune --dry-run` to preview or `pez prune --yes` to confirm
 in a script.
 
+## verify
+
+```sh
+pez verify [--format json] [--record-unverified]
+```
+
+Compares each installed file with its SHA-256 hash in `pez-lock.toml`.
+The check runs locally and leaves files unchanged by default. Trust the
+lockfile before you rely on the result. A matching hash cannot establish
+who wrote the plugin or whether its code is safe to run.
+
+The default report shows the status, repository, and path of each file.
+`--format json` writes an array of objects with `status`, `repo`, and `path`
+to standard output. The `unsafe` status also includes `details`.
+
+| Status | Meaning |
+| --- | --- |
+| `verified` | The file matches its recorded hash. |
+| `unverified` | The file exists, but the lockfile has no hash for it. |
+| `modified` | The contents differ from the recorded hash. |
+| `missing` | The tracked file is absent. |
+| `unsafe` | pez cannot safely read the file. This includes symlinks within the target directory and non-regular files. |
+| `recorded` | This run saved the first hash for the file. |
+
+Both formats exit with a nonzero status if any file remains unverified,
+modified, missing, or unsafe. A missing or invalid lockfile also fails the
+command.
+
+Back up local edits outside the install directory. Restore changed or missing
+files from a trusted copy of the recorded revision. Resolve unsafe paths
+before you run `pez verify` again.
+
+For older lockfiles, compare **every** unverified file with a trusted copy
+first. Only then run `pez verify --record-unverified`. This trusts the current
+bytes and lets pez replace or remove those files later. The command adds
+only missing hashes. If any file is modified, missing, or unsafe, it leaves
+the entire lockfile unchanged.
+
 ## doctor
 
 ```sh
@@ -188,6 +226,9 @@ For both `pez.toml` and `pez-lock.toml`, a missing file triggers a warning.
 An unreadable or invalid file triggers an error. Other checks cover fish
 directories, activation, install layout, missing target files, duplicate
 destinations, and theme assets. Only remote plugins require cached repositories.
+The `file_integrity` check warns about missing or unverified files and reports
+modified or unsafe files as errors. Use [`pez verify`](#verify) for a report
+on each file.
 
 Use `--format json` to write an array of checks to standard output. Each check
 has a `name`, a `status` (`ok`, `warn`, or `error`), and `details`.
