@@ -4,15 +4,14 @@ use crate::{
     config, git,
     lock_file::{LockFile, Plugin},
     models::TargetDir,
-    models::{InstallTarget, PluginRepo, ResolvedInstallTarget},
+    models::{InstallTarget, ResolvedInstallTarget},
     utils,
 };
 
 use anyhow::Context;
 use console::Emoji;
 use futures::{StreamExt, stream};
-use std::{collections::HashSet, fs, path, sync::Arc};
-use tokio::sync::Mutex;
+use std::{collections::HashSet, fs, path};
 use tracing::{debug, info, warn};
 
 pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
@@ -48,10 +47,9 @@ async fn install(targets: &[InstallTarget], force: &bool) -> anyhow::Result<()> 
         .iter()
         .map(|t| t.resolve())
         .collect::<anyhow::Result<Vec<_>>>()?;
-    let mut new_plugins =
-        clone_plugins(&resolved, *force, lock_file.clone(), &pez_data_dir).await?;
+    let prepared = clone_plugins(&resolved, *force, lock_file.clone(), &pez_data_dir).await?;
 
-    let new_plugins = sync_plugin_files(&mut new_plugins, &pez_data_dir).await?;
+    let new_plugins = sync_plugin_files(prepared, &pez_data_dir)?;
 
     for plugin in &new_plugins {
         emit_event(plugin, &utils::Event::Install)?;
@@ -90,34 +88,6 @@ fn ensure_repo_parent(repo_path: &path::Path) -> anyhow::Result<()> {
         })?;
     }
     Ok(())
-}
-
-fn cleanup_failed_repo(repo_path: &path::Path) {
-    if !repo_path.exists() {
-        return;
-    }
-
-    if let Err(err) = fs::remove_dir_all(repo_path) {
-        warn!(
-            repo_path = %repo_path.display(),
-            error = ?err,
-            "Failed to clean up cloned repository after install preparation failure"
-        );
-    }
-}
-
-fn cleanup_prepared_remote_repos(plugins: &[Plugin], pez_data_dir: &path::Path) {
-    let mut cleaned_paths = HashSet::new();
-    for plugin in plugins {
-        if git::is_local_source(&plugin.source) {
-            continue;
-        }
-
-        let repo_path = pez_data_dir.join(plugin.repo.as_str());
-        if cleaned_paths.insert(repo_path.clone()) {
-            cleanup_failed_repo(&repo_path);
-        }
-    }
 }
 
 fn resolve_install_commit(
@@ -165,12 +135,40 @@ enum ExistingRepoPolicy {
     InstallAll,
 }
 
-enum PreparedInstall {
-    Prepared {
-        plugin: Plugin,
-        repo_base: path::PathBuf,
-    },
-    Skipped,
+#[derive(Debug)]
+struct PreparedInstall {
+    plugin: Plugin,
+    checkout: Option<tempfile::TempDir>,
+    force: bool,
+}
+
+impl PreparedInstall {
+    fn source_dir(&self) -> &path::Path {
+        self.checkout.as_ref().map_or_else(
+            || path::Path::new(&self.plugin.source),
+            tempfile::TempDir::path,
+        )
+    }
+
+    fn publish(self, data_dir: &path::Path) -> anyhow::Result<Plugin> {
+        if let Some(checkout) = self.checkout {
+            let path = data_dir.join(self.plugin.repo.as_str());
+            if !self.force && path.try_exists()? {
+                anyhow::bail!("Repository directory already exists at {}", path.display());
+            }
+            let previous = if self.force {
+                Some(utils::stage_dirs_for_removal(std::slice::from_ref(&path))?)
+            } else {
+                None
+            };
+            fs::rename(checkout.path(), &path)
+                .with_context(|| format!("Failed to install checkout at {}", path.display()))?;
+            if let Some(previous) = previous {
+                previous.commit();
+            }
+        }
+        Ok(self.plugin)
+    }
 }
 
 async fn clone_plugins(
@@ -178,83 +176,48 @@ async fn clone_plugins(
     force: bool,
     lock_file: LockFile,
     pez_data_dir: &path::Path,
-) -> anyhow::Result<Vec<Plugin>> {
-    let lock_file = Arc::new(Mutex::new(lock_file));
-
-    let jobs = utils::load_jobs().max(1);
-    let prepare_results = stream::iter(resolved_targets.iter().cloned())
+) -> anyhow::Result<Vec<PreparedInstall>> {
+    let mut seen = std::collections::HashMap::new();
+    let mut unique = Vec::new();
+    for target in resolved_targets {
+        if let Some(previous) = seen.insert(target.plugin_repo.as_str(), target) {
+            if previous != target {
+                anyhow::bail!(
+                    "Conflicting installation targets for {}",
+                    target.plugin_repo
+                );
+            }
+            continue;
+        }
+        unique.push(target.clone());
+    }
+    let results = stream::iter(unique)
         .map(|resolved| {
-            let lock_file = Arc::clone(&lock_file);
-            let pez_data_dir = pez_data_dir.to_path_buf();
-            async move {
-                let plugin_repo = resolved.plugin_repo.clone();
-                let locked_opt = lock_file
-                    .lock()
-                    .await
-                    .get_plugin_by_repo(&plugin_repo)
-                    .cloned();
-                let plugin_name = plugin_repo.repo.clone();
-
-                let prepared = prepare_plugin_from_resolved(
-                    &plugin_name,
+            let locked = lock_file.get_plugin_by_repo(&resolved.plugin_repo).cloned();
+            let data = pez_data_dir.to_owned();
+            tokio::task::spawn_blocking(move || {
+                prepare_plugin_from_resolved(
+                    &resolved.plugin_repo.repo,
                     &resolved,
-                    locked_opt.as_ref(),
+                    locked.as_ref(),
                     force,
-                    &pez_data_dir,
+                    &data,
                     ExistingRepoPolicy::CliInstall,
                 )
-                .with_context(|| format!("failed to prepare plugin {}", plugin_repo))?;
-
-                match prepared {
-                    PreparedInstall::Prepared { plugin, .. } => {
-                        Ok::<Option<Plugin>, anyhow::Error>(Some(plugin))
-                    }
-                    PreparedInstall::Skipped => Ok::<Option<Plugin>, anyhow::Error>(None),
-                }
-            }
+                .with_context(|| format!("failed to prepare plugin {}", resolved.plugin_repo))
+            })
         })
-        .buffer_unordered(jobs)
+        .buffered(utils::load_jobs().max(1))
         .collect::<Vec<_>>()
         .await;
 
-    let mut prepared_plugins = Vec::new();
-    let mut first_err = None;
-    for result in prepare_results {
-        match result {
-            Ok(Some(plugin)) => prepared_plugins.push(plugin),
-            Ok(None) => {}
-            Err(err) => {
-                if first_err.is_none() {
-                    first_err = Some(err);
-                }
-            }
+    let mut prepared = Vec::new();
+    for result in results {
+        if let Some(plugin) = result?? {
+            prepared.push(plugin);
         }
     }
-
-    if let Some(err) = first_err {
-        cleanup_prepared_remote_repos(&prepared_plugins, pez_data_dir);
-        return Err(err);
-    }
-
-    Ok(prepared_plugins)
-}
-
-fn handle_existing_repository(
-    force: &bool,
-    repo: &PluginRepo,
-    repo_path: &path::Path,
-) -> anyhow::Result<()> {
-    if *force {
-        fs::remove_dir_all(repo_path)?;
-    } else {
-        anyhow::bail!(
-            "{} {} Plugin already exists: {}. Use --force to reinstall",
-            Emoji("❌ ", ""),
-            crate::utils::label_error(),
-            repo.as_str()
-        );
-    }
-    Ok(())
+    Ok(prepared)
 }
 
 fn prepare_plugin_from_resolved(
@@ -264,140 +227,90 @@ fn prepare_plugin_from_resolved(
     force: bool,
     pez_data_dir: &path::Path,
     existing_repo_policy: ExistingRepoPolicy,
-) -> anyhow::Result<PreparedInstall> {
+) -> anyhow::Result<Option<PreparedInstall>> {
     let repo_for_id = resolved.plugin_repo.clone();
     let source_base = resolved.source.clone();
     let ref_kind = resolved.ref_kind.clone();
     let repo_path = pez_data_dir.join(repo_for_id.as_str());
     let is_local_source = git::is_local_source(&source_base);
 
-    match existing_repo_policy {
-        ExistingRepoPolicy::CliInstall => {
-            if repo_path.exists() {
-                if force {
-                    handle_existing_repository(&force, &repo_for_id, &repo_path)?;
-                } else {
-                    warn!(
-                        "{}Skipped: {} is already installed. Use --force to reinstall",
-                        Emoji("⚠ ", ""),
-                        repo_for_id
-                    );
-                    return Ok(PreparedInstall::Skipped);
-                }
-            }
+    if !is_local_source && !force && repo_path.try_exists()? {
+        if locked_plugin.is_none() && matches!(existing_repo_policy, ExistingRepoPolicy::InstallAll)
+        {
+            anyhow::bail!(
+                "{} Plugin already exists: {} (path: {}). Use --force to reinstall",
+                utils::label_error(),
+                repo_for_id,
+                repo_path.display()
+            );
         }
-        ExistingRepoPolicy::InstallAll => {
-            if let Some(_locked) = locked_plugin
-                && repo_path.exists()
-                && !force
-            {
-                info!(
-                    "{}Skipped: {} is already installed.",
-                    Emoji("⏭️  ", ""),
-                    repo_for_id
-                );
-                return Ok(PreparedInstall::Skipped);
-            }
-
-            if repo_path.exists() && !is_local_source {
-                if force {
-                    fs::remove_dir_all(&repo_path).with_context(|| {
-                        format!("failed to remove existing repo at {}", repo_path.display())
-                    })?;
-                } else if locked_plugin.is_none() {
-                    anyhow::bail!(
-                        "Plugin already exists: {} (path: {}). Use --force to reinstall",
-                        repo_for_id,
-                        repo_path.display()
-                    );
-                }
-            }
-        }
+        info!(
+            "Skipped: {} is already installed. Use --force to reinstall",
+            repo_for_id
+        );
+        return Ok(None);
     }
 
-    let repo = if is_local_source {
+    let checkout = if is_local_source {
         None
     } else {
-        info!(
-            "{}Cloning repository from {} to {}",
-            Emoji("🔗 ", ""),
-            &source_base,
-            repo_path.display()
-        );
+        if force && repo_path.try_exists()? && !fs::symlink_metadata(&repo_path)?.is_dir() {
+            anyhow::bail!("Expected a cache directory at {}", repo_path.display());
+        }
         ensure_repo_parent(&repo_path)?;
-        let cloned_repo = match git::clone_repository(&source_base, &repo_path) {
-            Ok(repo) => repo,
-            Err(err) => {
-                cleanup_failed_repo(&repo_path);
-                return Err(err).with_context(|| {
-                    format!(
-                        "failed to clone {} into {}",
-                        source_base,
-                        repo_path.display()
-                    )
-                });
-            }
+        let parent = repo_path.parent().context("Missing repository directory")?;
+        Some(tempfile::tempdir_in(parent)?)
+    };
+    let commit_sha = if let Some(dir) = &checkout {
+        info!("{}Cloning repository for {}", Emoji("🔗 ", ""), repo_for_id);
+        let repo = git::clone_repository(&source_base, dir.path())
+            .with_context(|| format!("failed to clone repository {}", repo_for_id))?;
+        let (sha, kind) = if let Some(locked) = locked_plugin.filter(|_| !force) {
+            info!(
+                "{}Using pinned commit: {}",
+                Emoji("🔄 ", ""),
+                locked.commit_sha
+            );
+            (locked.commit_sha.clone(), "pinned commit")
+        } else {
+            (
+                resolve_install_commit(&repo, &ref_kind, &source_base)?,
+                "commit",
+            )
         };
-        Some(cloned_repo)
+        git::checkout_commit(&repo, &sha).with_context(|| {
+            format!("failed to checkout {kind} {sha} for repository {source_base}")
+        })?;
+        sha
+    } else {
+        info!(
+            "{}Installing from local path: {}",
+            Emoji("📁 ", ""),
+            source_base
+        );
+        "local".to_string()
     };
 
-    let prepared = (|| -> anyhow::Result<PreparedInstall> {
-        let commit_sha = if let Some(repo) = &repo {
-            let (sha, kind) = if let Some(locked) = locked_plugin.filter(|_| !force) {
-                info!(
-                    "{}Using pinned commit: {}",
-                    Emoji("🔄 ", ""),
-                    locked.commit_sha
-                );
-                (locked.commit_sha.clone(), "pinned commit")
-            } else {
-                (
-                    resolve_install_commit(repo, &ref_kind, &source_base)?,
-                    "commit",
-                )
-            };
-            git::checkout_commit(repo, &sha).with_context(|| {
-                format!("failed to checkout {kind} {sha} for repository {source_base}")
-            })?;
-            sha
-        } else {
-            info!(
-                "{}Installing from local path: {}",
-                Emoji("📁 ", ""),
-                source_base
-            );
-            "local".to_string()
-        };
+    debug!(
+        repo = %repo_for_id,
+        source = %source_base,
+        commit = %commit_sha,
+        "Install resolved commit"
+    );
 
-        debug!(
-            repo = %repo_for_id,
-            source = %source_base,
-            commit = %commit_sha,
-            "Install resolved commit"
-        );
+    let plugin = Plugin {
+        name: plugin_name.to_string(),
+        repo: repo_for_id,
+        source: source_base.clone(),
+        commit_sha,
+        files: vec![],
+    };
 
-        let plugin = Plugin {
-            name: plugin_name.to_string(),
-            repo: repo_for_id,
-            source: source_base.clone(),
-            commit_sha,
-            files: vec![],
-        };
-
-        let repo_base = if is_local_source {
-            path::PathBuf::from(&source_base)
-        } else {
-            repo_path.clone()
-        };
-
-        Ok(PreparedInstall::Prepared { plugin, repo_base })
-    })();
-
-    if prepared.is_err() && repo.is_some() {
-        cleanup_failed_repo(&repo_path);
-    }
-
-    prepared
+    Ok(Some(PreparedInstall {
+        plugin,
+        checkout,
+        force,
+    }))
 }
 
 enum CopyStrategy {
@@ -434,34 +347,25 @@ fn copy_prepared_plugin_files(
     }
 }
 
-async fn sync_plugin_files(
-    new_plugins: &mut [Plugin],
+fn sync_plugin_files(
+    prepared: Vec<PreparedInstall>,
     pez_data_dir: &path::Path,
 ) -> anyhow::Result<Vec<Plugin>> {
-    info!(
-        "\n{}Copying plugin files to fish config directory...",
-        Emoji("🐟 ", "")
-    );
     let config_dir = utils::load_fish_config_dir()?;
-    let mut dest_paths: HashSet<path::PathBuf> = HashSet::new();
-
-    for plugin in new_plugins.iter_mut() {
-        let repo_path = if git::is_local_source(&plugin.source) {
-            path::PathBuf::from(&plugin.source)
-        } else {
-            pez_data_dir.join(plugin.repo.as_str())
-        };
-
+    let mut dest_paths = HashSet::new();
+    let mut installed = Vec::new();
+    for mut entry in prepared {
+        let source_dir = entry.source_dir().to_owned();
         copy_prepared_plugin_files(
-            plugin,
-            &repo_path,
+            &mut entry.plugin,
+            &source_dir,
             &config_dir,
             Some(&mut dest_paths),
             CopyStrategy::Dedupe,
         )?;
+        installed.push(entry.publish(pez_data_dir)?);
     }
-
-    Ok(new_plugins.to_vec())
+    Ok(installed)
 }
 
 enum InstallOutcome {
@@ -492,14 +396,14 @@ fn install_resolved_target(
         ExistingRepoPolicy::InstallAll,
     )?;
 
-    let (mut plugin, repo_base) = match prepared {
-        PreparedInstall::Prepared { plugin, repo_base } => (plugin, repo_base),
-        PreparedInstall::Skipped => return Ok(InstallOutcome::Skipped),
+    let Some(mut entry) = prepared else {
+        return Ok(InstallOutcome::Skipped);
     };
+    let repo_base = entry.source_dir().to_owned();
 
     if locked_plugin.is_some() {
         copy_prepared_plugin_files(
-            &mut plugin,
+            &mut entry.plugin,
             &repo_base,
             fish_config_dir,
             Some(dest_paths),
@@ -507,7 +411,7 @@ fn install_resolved_target(
         )?;
     } else {
         copy_prepared_plugin_files(
-            &mut plugin,
+            &mut entry.plugin,
             &repo_base,
             fish_config_dir,
             None,
@@ -515,6 +419,7 @@ fn install_resolved_target(
         )?;
     }
 
+    let plugin = entry.publish(pez_data_dir)?;
     emit_event(&plugin, &utils::Event::Install)?;
     Ok(InstallOutcome::Installed(plugin))
 }
@@ -628,6 +533,7 @@ mod tests {
 
     use super::*;
     use crate::lock_file::PluginFile;
+    use crate::models::PluginRepo;
     use crate::tests_support::env::TestEnvironmentSetup;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
@@ -879,38 +785,6 @@ mod tests {
         }));
     }
 
-    #[test]
-    fn test_handle_existing_repository_with_force() {
-        let test_env = TestEnvironmentSetup::new();
-        let repo = PluginRepo {
-            host: None,
-            owner: "owner".to_string(),
-            repo: "repo".to_string(),
-        };
-        test_env.setup_data_repo(vec![repo.clone()]);
-        let repo_path = test_env.data_dir.join(repo.as_str());
-
-        let result = handle_existing_repository(&true, &repo, &repo_path);
-        assert!(result.is_ok());
-        assert!(!repo_path.exists());
-    }
-
-    #[test]
-    fn test_repository_handling_without_force() {
-        let test_env = TestEnvironmentSetup::new();
-        let repo = PluginRepo {
-            host: None,
-            owner: "owner".to_string(),
-            repo: "repo".to_string(),
-        };
-        test_env.setup_data_repo(vec![repo.clone()]);
-        let repo_path = test_env.data_dir.join(repo.as_str());
-
-        let result = handle_existing_repository(&false, &repo, &repo_path);
-        assert!(result.is_err());
-        assert!(repo_path.exists());
-    }
-
     #[tokio::test(flavor = "multi_thread")]
     async fn run_installs_local_plugin_and_updates_lock() {
         let _env_lock = crate::tests_support::log::env_lock().lock().unwrap();
@@ -1049,7 +923,7 @@ mod tests {
         gitlab_target.source = format!("file://{}", gitlab_repo_path.display());
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut cloned_plugins = rt
+        let cloned_plugins = rt
             .block_on(clone_plugins(
                 &[github_target, gitlab_target],
                 false,
@@ -1060,9 +934,7 @@ mod tests {
                 &test_env.data_dir,
             ))
             .unwrap();
-        let installed_plugins = rt
-            .block_on(sync_plugin_files(&mut cloned_plugins, &test_env.data_dir))
-            .unwrap();
+        let installed_plugins = sync_plugin_files(cloned_plugins, &test_env.data_dir).unwrap();
         let mut lock_file = LockFile {
             version: 1,
             plugins: vec![],
@@ -1133,8 +1005,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(plugins.len(), 1);
-        assert_eq!(plugins[0].commit_sha, first);
-        assert_ne!(plugins[0].commit_sha, second);
+        assert_eq!(plugins[0].plugin.commit_sha, first);
+        assert_ne!(plugins[0].plugin.commit_sha, second);
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -2063,12 +1935,20 @@ mod tests {
             std::env::set_var("PEZ_SUPPRESS_EMIT", "1");
         }
 
+        let cached = test_env.data_dir.join(plugin_repo.as_str());
+        std::fs::create_dir_all(&cached).unwrap();
+        std::fs::write(cached.join("previous"), "cached content").unwrap();
+
         let force = true;
         let prune = false;
         let result = install_all(&force, &prune);
         let err_text = format!("{:#}", result.unwrap_err());
         assert!(err_text.contains("missing-branch"), "{err_text}");
 
+        assert_eq!(
+            std::fs::read_to_string(cached.join("previous")).unwrap(),
+            "cached content"
+        );
         let saved_lock = crate::lock_file::load(&test_env.lock_file_path).unwrap();
         let locked_plugin = saved_lock.get_plugin_by_repo(&plugin_repo).unwrap();
         assert_eq!(locked_plugin.commit_sha, first_commit);

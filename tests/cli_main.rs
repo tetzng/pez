@@ -577,6 +577,58 @@ fn verify_upgrade(named: bool) {
 }
 
 #[test]
+fn cli_repeated_targets_publish_one_checkout() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = root.join("owner/first");
+    let commit = commit_plugin(&source, "one");
+    let url = url::Url::from_file_path(source).unwrap();
+    let out = run_pez(
+        &["install", url.as_str(), url.as_str()],
+        root,
+        &root.join("data"),
+        &root.join("fish"),
+    );
+    assert_success(&out, "repeated install");
+    let lock = read_plugins(&root.join("pez-lock.toml"));
+    assert_eq!(lock.len(), 1);
+    assert_eq!(lock[0]["commit_sha"].as_str(), Some(commit.as_str()));
+    assert_eq!(
+        fs::read_to_string(root.join("fish/functions/first.fish")).unwrap(),
+        "one"
+    );
+}
+
+#[test]
+fn cli_force_refuses_a_non_directory_cache_before_copying() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = root.join("owner/first");
+    let url = url::Url::from_file_path(&source).unwrap();
+    commit_plugin(&source, "one");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let lock = root.join("pez-lock.toml");
+    assert_success(
+        &run_pez(&["install", url.as_str()], root, &data, &fish),
+        "first install",
+    );
+    let installed = fs::read(&lock).unwrap();
+    let cache = data.join(read_plugins(&lock)[0]["repo"].as_str().unwrap());
+    fs::rename(&cache, root.join("previous")).unwrap();
+    fs::write(&cache, "unrelated").unwrap();
+    commit_plugin(&source, "two");
+    let out = run_pez(&["install", "--force", url.as_str()], root, &data, &fish);
+    assert!(!out.status.success());
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/first.fish")).unwrap(),
+        "one"
+    );
+    assert_eq!(fs::read_to_string(cache).unwrap(), "unrelated");
+    assert_eq!(fs::read(lock).unwrap(), installed);
+}
+
+#[test]
 fn cli_batch_upgrade_named() {
     verify_upgrade(true);
 }
