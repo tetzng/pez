@@ -116,7 +116,10 @@ Rules:
   respected.
 - Plugins without selectors update to the latest commit on the remote default
   branch.
-- Work is bounded by `--jobs` or `PEZ_JOBS`.
+- pez resolves remote revisions in parallel, up to the job limit. It applies
+  file and lockfile changes one plugin at a time.
+- If an upgrade fails, pez keeps successful upgrades and exits with an error
+  after processing the other plugins.
 
 ## list
 

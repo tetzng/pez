@@ -1,7 +1,8 @@
 use crate::{
     cli::UpgradeArgs,
+    config::Config,
     git,
-    lock_file::Plugin,
+    lock_file::{LockFile, Plugin},
     models::{PluginRepo, TargetDir},
     resolver, utils,
 };
@@ -9,78 +10,73 @@ use crate::{
 use anyhow::Context;
 use console::Emoji;
 use futures::{StreamExt, stream};
+use std::{collections::HashSet, path::Path};
 use tracing::{error, info, warn};
 
 pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
     info!("{}Starting upgrade process...", Emoji("🔍 ", ""));
+    let (mut config, config_path) = utils::load_or_create_config()?;
+    let mut first_error = None;
+    let mut repos = Vec::new();
     if let Some(plugins) = &args.plugins {
-        let jobs = utils::load_jobs().max(1);
-        let tasks = stream::iter(plugins.iter())
-            .map(|plugin| {
-                let plugin = plugin.clone();
-                tokio::task::spawn_blocking(move || {
-                    info!("{}Upgrading plugin: {}", Emoji("✨ ", ""), &plugin);
-                    let res = upgrade(&plugin);
-                    if res.is_ok() {
-                        info!(
-                            "{}Successfully upgraded plugin: {}",
-                            Emoji("✅ ", ""),
-                            &plugin
-                        );
-                    }
-                    res
-                })
-            })
-            .buffer_unordered(jobs);
-        let results: Vec<_> = tasks.collect().await;
-        for r in results {
-            r??;
+        let mut added = HashSet::new();
+        for plugin in plugins {
+            if config.ensure_plugin_for_repo(plugin) {
+                added.insert(plugin.as_str());
+            }
+        }
+        repos.extend_from_slice(plugins);
+        if !added.is_empty()
+            && let Err(err) = config.save(&config_path)
+        {
+            error!("Failed to save newly requested plugins: {err:#}");
+            first_error = Some(err);
+            repos.retain(|repo| !added.contains(&repo.as_str()));
         }
     } else {
-        upgrade_all().await?;
+        for spec in config.plugins.iter().flatten() {
+            match spec.get_plugin_repo() {
+                Ok(repo) => repos.push(repo),
+                Err(err) => {
+                    error!("Failed to identify a configured plugin: {err:#}");
+                    first_error.get_or_insert(err);
+                }
+            }
+        }
+    }
+    let mut seen = HashSet::new();
+    repos.retain(|repo| seen.insert(repo.as_str()));
+
+    let (installed, lock_path) = utils::load_or_create_lock_file()?;
+    let mut lock_file = installed.clone();
+    let mut tasks = stream::iter(&repos)
+        .map(|repo| {
+            info!("{}Upgrading plugin: {}", Emoji("✨ ", ""), repo);
+            let result = prepare_upgrade(repo, &config, &installed);
+            async move { (repo, result.await) }
+        })
+        .buffered(utils::load_jobs().max(1));
+
+    while let Some((repo, result)) = tasks.next().await {
+        let result = result.and_then(|upgrade| match upgrade {
+            Some(upgrade) => apply_upgrade(upgrade, &mut lock_file, &lock_path),
+            None => Ok(()),
+        });
+        match result {
+            Ok(()) => info!("{}Successfully upgraded plugin: {}", Emoji("✅ ", ""), repo),
+            Err(err) => {
+                error!("Failed to upgrade {repo}: {err:#}");
+                first_error.get_or_insert(err);
+            }
+        }
+    }
+    if let Some(err) = first_error {
+        return Err(err);
     }
     info!(
         "{}All specified plugins have been upgraded successfully!",
         Emoji("🎉 ", "")
     );
-
-    Ok(())
-}
-
-fn upgrade(plugin: &PluginRepo) -> anyhow::Result<()> {
-    let (mut config, config_path) = utils::load_or_create_config()?;
-
-    if config.ensure_plugin_for_repo(plugin) {
-        config.save(&config_path)?;
-    }
-
-    upgrade_plugin(plugin)?;
-
-    Ok(())
-}
-
-async fn upgrade_all() -> anyhow::Result<()> {
-    let (config, _) = utils::load_or_create_config()?;
-    if let Some(plugins) = &config.plugins {
-        let repos: Vec<PluginRepo> = plugins
-            .iter()
-            .filter_map(|p| p.get_plugin_repo().ok())
-            .collect();
-        let jobs = utils::load_jobs().max(1);
-        let tasks = stream::iter(repos)
-            .map(|repo| {
-                tokio::task::spawn_blocking(move || {
-                    info!("{}Upgrading plugin: {}", Emoji("✨ ", ""), &repo);
-                    upgrade_plugin(&repo)
-                })
-            })
-            .buffer_unordered(jobs);
-        let results: Vec<_> = tasks.collect().await;
-        for r in results {
-            r??;
-        }
-    }
-
     Ok(())
 }
 
@@ -104,147 +100,137 @@ fn resolve_upgrade_commit(
     }
 }
 
-fn upgrade_plugin(plugin_repo: &PluginRepo) -> anyhow::Result<()> {
-    let (mut lock_file, lock_file_path) = utils::load_or_create_lock_file()?;
-    let (config, _) = utils::load_or_create_config()?;
-    let config_dir = utils::load_fish_config_dir()?;
+struct Upgrade<'a> {
+    installed: &'a Plugin,
+    repo: git2::Repository,
+    commit: String,
+}
 
-    match lock_file.get_plugin_by_repo(plugin_repo) {
-        Some(lock_file_plugin) => {
-            let repo_path = utils::load_pez_data_dir()?.join(lock_file_plugin.repo.as_str());
-            if git::is_local_source(&lock_file_plugin.source) {
-                info!(
-                    "{} {} Plugin {} is a local source; skipping upgrade.",
-                    Emoji("🚧 ", ""),
-                    crate::utils::label_info(),
-                    plugin_repo
-                );
-                return Ok(());
-            }
-            if repo_path.exists() {
-                let repo = git2::Repository::open(&repo_path)?;
-                // Determine desired selection from config (if present); fall back to default head
-                let ref_kind = config
-                    .plugins
-                    .as_ref()
-                    .and_then(|ps| {
-                        ps.iter()
-                            .find(|p| p.get_plugin_repo().ok().as_ref() == Some(plugin_repo))
-                            .and_then(|p| p.to_resolved().ok())
-                    })
-                    .map(|r| r.ref_kind)
-                    .unwrap_or(crate::resolver::RefKind::None);
-
-                let latest_remote_commit = resolve_upgrade_commit(&repo, plugin_repo, &ref_kind)?;
-                if latest_remote_commit == lock_file_plugin.commit_sha {
-                    info!(
-                        "{} {} Plugin {} is already up to date.",
-                        Emoji("🚀 ", ""),
-                        crate::utils::label_info(),
-                        plugin_repo
-                    );
-                    return Ok(());
-                }
-
-                let original_commit = lock_file_plugin.commit_sha.clone();
-                let old_file_paths: Vec<_> = lock_file_plugin
-                    .files
-                    .iter()
-                    .map(|file| file.get_path(&config_dir))
-                    .collect();
-                let staged_removals = utils::stage_files_for_removal(&old_file_paths)?;
-
-                for dest_path in staged_removals.removed_paths() {
-                    info!("   - {}", dest_path.display());
-                }
-                git::checkout_commit(&repo, &latest_remote_commit)?;
-                let mut updated_plugin = Plugin {
-                    name: lock_file_plugin.name.to_string(),
-                    repo: plugin_repo.clone(),
-                    source: lock_file_plugin.source.clone(),
-                    commit_sha: latest_remote_commit,
-                    files: vec![],
-                };
-                info!("{:?}", updated_plugin);
-
-                if let Err(err) =
-                    utils::copy_plugin_files_from_repo(&repo_path, &mut updated_plugin)
-                {
-                    for file in &updated_plugin.files {
-                        let path = file.get_path(&config_dir);
-                        if let Err(cleanup_err) = utils::remove_file_if_exists(&path) {
-                            warn!(
-                                "Failed to clean copied file {} after failed upgrade: {:?}",
-                                path.display(),
-                                cleanup_err
-                            );
-                        }
-                    }
-                    if let Err(restore_err) = git::checkout_commit(&repo, &original_commit) {
-                        warn!(
-                            "Failed to restore repo checkout for {} to {} after failed upgrade: {:?}",
-                            plugin_repo, original_commit, restore_err
-                        );
-                    }
-                    return Err(err);
-                }
-
-                let copied_file_paths: Vec<_> = updated_plugin
-                    .files
-                    .iter()
-                    .map(|file| file.get_path(&config_dir))
-                    .collect();
-                let update_event_names: Vec<_> = updated_plugin
-                    .files
-                    .iter()
-                    .filter(|f| f.dir == TargetDir::ConfD)
-                    .map(|f| f.name.clone())
-                    .collect();
-
-                if let Err(err) = lock_file
-                    .upsert_plugin_by_repo(updated_plugin)
-                    .and_then(|()| lock_file.save(&lock_file_path))
-                {
-                    for path in &copied_file_paths {
-                        if let Err(cleanup_err) = utils::remove_file_if_exists(path) {
-                            warn!(
-                                "Failed to clean copied file {} after failed upgrade: {:?}",
-                                path.display(),
-                                cleanup_err
-                            );
-                        }
-                    }
-                    if let Err(restore_err) = git::checkout_commit(&repo, &original_commit) {
-                        warn!(
-                            "Failed to restore repo checkout for {} to {} after failed upgrade: {:?}",
-                            plugin_repo, original_commit, restore_err
-                        );
-                    }
-                    return Err(err);
-                }
-                staged_removals.commit();
-
-                for name in update_event_names {
-                    if let Err(e) = utils::emit_event(&name, &utils::Event::Update) {
-                        error!("Failed to emit event for {}: {:?}", name, e);
-                    }
-                }
-            } else {
-                let path_display = repo_path.display();
-                warn!(
-                    "{} {} Repository directory at {} does not exist.",
-                    Emoji("🚧 ", ""),
-                    crate::utils::label_warning(),
-                    path_display
-                );
-                warn!("{}You need to install the plugin first.", Emoji("🚧 ", ""),);
-            }
-        }
-        None => {
-            anyhow::bail!("Plugin is not installed: {}", plugin_repo);
-        }
+async fn prepare_upgrade<'a>(
+    plugin_repo: &PluginRepo,
+    config: &Config,
+    lock_file: &'a LockFile,
+) -> anyhow::Result<Option<Upgrade<'a>>> {
+    let installed = lock_file
+        .get_plugin_by_repo(plugin_repo)
+        .with_context(|| format!("Plugin is not installed: {plugin_repo}"))?;
+    if git::is_local_source(&installed.source) {
+        info!(
+            "{} {} Plugin {} is a local source; skipping upgrade.",
+            Emoji("🚧 ", ""),
+            utils::label_info(),
+            plugin_repo
+        );
+        return Ok(None);
+    }
+    let path = utils::load_pez_data_dir()?.join(plugin_repo.as_str());
+    if !path.exists() {
+        warn!(
+            "{} {} Repository directory at {} does not exist.",
+            Emoji("🚧 ", ""),
+            utils::label_warning(),
+            path.display()
+        );
+        warn!("{}You need to install the plugin first.", Emoji("🚧 ", ""));
+        return Ok(None);
     }
 
+    let ref_kind = config
+        .plugins
+        .iter()
+        .flatten()
+        .find(|p| p.get_plugin_repo().as_ref().ok() == Some(plugin_repo))
+        .map(|p| p.to_resolved())
+        .transpose()?
+        .map_or(resolver::RefKind::None, |r| r.ref_kind);
+    let id = plugin_repo.clone();
+    let (repo, commit) = tokio::task::spawn_blocking(move || {
+        let repo = git2::Repository::open(path)?;
+        let commit = resolve_upgrade_commit(&repo, &id, &ref_kind)?;
+        Ok::<_, anyhow::Error>((repo, commit))
+    })
+    .await??;
+    if commit == installed.commit_sha {
+        info!(
+            "{} {} Plugin {} is already up to date.",
+            Emoji("🚀 ", ""),
+            utils::label_info(),
+            plugin_repo
+        );
+        return Ok(None);
+    }
+    Ok(Some(Upgrade {
+        installed,
+        repo,
+        commit,
+    }))
+}
+
+fn apply_upgrade(
+    upgrade: Upgrade<'_>,
+    lock_file: &mut LockFile,
+    lock_path: &Path,
+) -> anyhow::Result<()> {
+    let Upgrade {
+        installed,
+        repo,
+        commit,
+    } = upgrade;
+    let config_dir = utils::load_fish_config_dir()?;
+    let repo_path = repo
+        .workdir()
+        .context("Plugin repository has no working directory")?;
+    let staged = utils::stage_files_for_removal(&installed.resolve_paths(&config_dir, None))?;
+    for path in staged.removed_paths() {
+        info!("   - {}", path.display());
+    }
+
+    let mut updated = Plugin {
+        name: installed.name.clone(),
+        repo: installed.repo.clone(),
+        source: installed.source.clone(),
+        commit_sha: commit,
+        files: vec![],
+    };
+    let mut next = lock_file.clone();
+    let result = (|| {
+        git::checkout_commit(&repo, &updated.commit_sha).with_context(|| {
+            format!(
+                "Failed to check out {} for {}",
+                updated.commit_sha, updated.repo
+            )
+        })?;
+        utils::copy_plugin_files_from_repo(repo_path, &mut updated)?;
+        next.upsert_plugin_by_repo(updated.clone())?;
+        next.save(lock_path)
+    })();
+    if let Err(err) = result {
+        for file in &updated.files {
+            let path = file.get_path(&config_dir);
+            if let Err(cleanup_err) = utils::remove_file_if_exists(&path) {
+                warn!(
+                    "Failed to clean copied file {} after failed upgrade: {:?}",
+                    path.display(),
+                    cleanup_err
+                );
+            }
+        }
+        if let Err(restore_err) = git::checkout_commit(&repo, &installed.commit_sha) {
+            warn!(
+                "Failed to restore repo checkout for {} to {} after failed upgrade: {:?}",
+                installed.repo, installed.commit_sha, restore_err
+            );
+        }
+        return Err(err);
+    }
+
+    *lock_file = next;
+    staged.commit();
+    for file in updated.files.iter().filter(|f| f.dir == TargetDir::ConfD) {
+        if let Err(e) = utils::emit_event(&file.name, &utils::Event::Update) {
+            error!("Failed to emit event for {}: {:?}", file.name, e);
+        }
+    }
     Ok(())
 }
 
@@ -258,6 +244,14 @@ mod tests {
     use std::ffi::OsString;
     use std::os::unix::fs::PermissionsExt;
     use std::path::{Path, PathBuf};
+
+    fn upgrade_plugin(repo: &PluginRepo) -> anyhow::Result<()> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(run(&UpgradeArgs {
+                plugins: Some(vec![repo.clone()]),
+            }))
+    }
 
     struct EnvOverride {
         keys: Vec<&'static str>,
