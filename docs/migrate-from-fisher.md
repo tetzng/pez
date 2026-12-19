@@ -34,6 +34,19 @@ pez doctor
 
 6. Remove or disable fisher only after verification.
 
+## If a file already exists
+
+An active fisher installation may already own some of the same paths. pez
+stops before copying plugin files when it finds a conflict. An import with
+`--install` may already have written the plugin list to `pez.toml`.
+
+Compare the reported path with your backup and inspect `pez files --all`
+if you have a lockfile. Keep personal files in place and remove conflicting
+entries from `pez.toml`. For a file you intend to transfer from fisher, move
+the backed-up file out of the active fish directory before retrying
+`pez install`. Avoid running fisher updates while verifying the migration.
+Run `pez list --format table` and `pez doctor` before retiring fisher.
+
 ## Faster Flow
 
 Use `--install` when `pez migrate --dry-run` shows entries that do not need

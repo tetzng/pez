@@ -1,9 +1,11 @@
 # Configuration and Lockfile
 
-pez has two primary state files:
+Edit `pez.toml` to choose plugins. pez records the installed state in
+`pez-lock.toml`.
 
-- `pez.toml`: the plugin list you edit.
-- `pez-lock.toml`: the installed state that pez writes.
+pez replaces each state file atomically. For a symlink to a writable regular
+file, it replaces the target and leaves the link intact. A dangling link or
+read-only file stops the save. The two files are saved separately.
 
 ## Locations
 
@@ -126,13 +128,14 @@ pez copies only supported fish assets from top-level plugin directories:
 | `conf.d` | `.fish` files |
 | `themes` | `.theme` files |
 
-Subdirectories are preserved. Explicit CLI installs, and config-driven installs
-when they copy a plugin already tracked in `pez-lock.toml`, use run-level
-duplicate destination checks: if a later plugin would write a path already
-claimed earlier in the same run, pez skips that plugin's file copies. The plugin
-entry can still appear in `pez-lock.toml`, but copied files are not recorded for
-that plugin. Fresh config-driven entries are copied directly; use `pez doctor`
-after install to inspect duplicate destination issues.
+Subdirectories are preserved. The lockfile records the owner of each
+destination, even if the file is currently missing. A fresh install needs a
+free path. A reinstall can replace a regular file owned by that same plugin.
+Keep a backup of any manual edits to managed files.
+
+Both install modes check all selected plugins before copying. They stop on
+conflicts, unreadable source trees, or a symlink in the destination path
+below the configured fish directory.
 
 ## Hooks and Activation
 

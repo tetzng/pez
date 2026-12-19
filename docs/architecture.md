@@ -14,6 +14,7 @@ and dispatches commands through `src/cmd/`.
 | `src/lock_file.rs` | Load, validate, and save `pez-lock.toml`; resolve installed files. |
 | `src/models.rs` | Shared types such as `PluginRepo`, `InstallTarget`, and `TargetDir`. |
 | `src/resolver.rs` | Convert refs into selection semantics such as latest, version, branch, tag, and commit. |
+| `src/copy.rs` | Check fish destinations and stage file replacements. |
 | `src/git.rs` | Clone repositories, fetch refs, resolve selections, and checkout commits. |
 | `src/utils.rs` | Path resolution, file copying, hook emitting, staged cleanup, and shared helpers. |
 | `src/tests_support/` | Isolated test environment and log helpers. |
@@ -26,16 +27,15 @@ and dispatches commands through `src/cmd/`.
    sources skip cloning.
 4. Resolve and check out the selected revision. A failed clone or checkout
    leaves the previous cache available, including with `--force`.
-5. Copy supported fish assets into the target fish config directory.
-6. Apply run-level duplicate destination checks on dedupe-enabled install paths.
-7. For raw commands, emit out-of-process hook events for eligible `conf.d`
-   files unless `PEZ_SUPPRESS_EMIT=1` is set.
-8. Write installed state and copied file records to `pez-lock.toml`.
+5. Build one copy plan for the batch. Check destinations against the lockfile,
+   the filesystem, and other plugins in the same request.
+6. Stage existing files, copy the new files, and publish the prepared checkouts.
+7. Save the lockfile and any config additions. Roll back staged files on error.
+8. Emit eligible raw install hooks.
 
-Explicit CLI installs clone concurrently and then copy files sequentially.
-Config-driven installs are sequential. Fresh config-driven entries use direct
-copying; explicit CLI installs and config-driven entries that copy an already
-tracked plugin use dedupe-enabled copying.
+Explicit CLI installs prepare remote targets concurrently within the job limit.
+Config-driven installs prepare them sequentially. Both apply the same file
+ownership checks.
 
 ## Upgrade Flow
 
@@ -69,9 +69,7 @@ Environment overrides are documented in [configuration](configuration.md).
 
 pez has two hook paths:
 
-- Raw commands emit eligible events out of process. Raw `install` emits before
-  the lockfile write; raw `upgrade` and `uninstall` emit after state updates
-  succeed.
+- Raw commands emit eligible events out of process after saving state.
 - `pez activate fish | source` installs a fish wrapper so hooks run in the
   current shell.
 
