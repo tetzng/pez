@@ -103,7 +103,7 @@ pub(crate) struct UpgradeArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct ListArgs {
-    /// List format
+    /// Output format. JSON returns an array, including [] when no plugins match
     #[arg(long, value_enum)]
     pub(crate) format: Option<ListFormat>,
 
@@ -210,9 +210,13 @@ pub(crate) struct ActivateArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct DoctorArgs {
-    /// Output format
+    /// Output format. JSON includes each check's name, status, and details
     #[arg(long, value_enum)]
     pub(crate) format: Option<DoctorFormat>,
+
+    /// Exit with a nonzero status after reporting any warnings or errors
+    #[arg(long)]
+    pub(crate) strict: bool,
 }
 
 #[derive(clap::ValueEnum, Clone, Debug)]

@@ -35,21 +35,9 @@ pub(crate) fn run(args: &cli::ListArgs) -> anyhow::Result<String> {
 }
 
 fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Result<String> {
-    let result = utils::load_lock_file();
-    if result.is_err() {
-        info!("No plugins installed!");
-        return Ok(String::new());
-    }
-
-    let config_opt = utils::load_config().ok().map(|(c, _)| c);
-    let (lock_file, _) = match result {
-        Ok(v) => v,
-        Err(_) => {
-            info!("No plugins installed!");
-            return Ok(String::new());
-        }
-    };
-    let mut plugins = lock_file.plugins.clone();
+    let (lock_file, _) = utils::load_optional_lock_file()?;
+    let mut plugins = lock_file.map(|lock| lock.plugins).unwrap_or_default();
+    let installed = !plugins.is_empty();
     if let Some(filter) = &args.filter {
         match filter {
             cli::ListFilter::All => {}
@@ -57,30 +45,31 @@ fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Re
             cli::ListFilter::Remote => plugins.retain(|p| !git::is_local_source(&p.source)),
         }
     }
-    let plugins = &plugins;
-    if plugins.is_empty() {
-        info!("No plugins installed!");
-        return Ok(String::new());
-    }
-
-    let output = if args.outdated {
-        match args.format.clone().unwrap_or(cli::ListFormat::Plain) {
-            cli::ListFormat::Table => list_outdated_table(plugins, config_opt.as_ref())?,
-            cli::ListFormat::Json => list_outdated_json(plugins, config_opt.as_ref())?,
-            cli::ListFormat::Plain => list_outdated(plugins, config_opt.as_ref())?,
+    let format = args.format.as_ref().unwrap_or(&cli::ListFormat::Plain);
+    let output = if plugins.is_empty() {
+        if matches!(format, cli::ListFormat::Json) {
+            "[]".to_string()
+        } else {
+            if installed {
+                info!("No plugins match the filter.");
+            } else {
+                info!("No plugins installed!");
+            }
+            return Ok(String::new());
         }
     } else {
-        match args.format.clone().unwrap_or(cli::ListFormat::Plain) {
-            cli::ListFormat::Table => list_table(plugins, config_opt.as_ref()),
-            cli::ListFormat::Json => list_json(plugins, config_opt.as_ref())?,
-            cli::ListFormat::Plain => list(plugins),
+        let config = utils::load_config().ok().map(|(c, _)| c);
+        match (args.outdated, format) {
+            (true, cli::ListFormat::Table) => list_outdated_table(&plugins, config.as_ref())?,
+            (true, cli::ListFormat::Json) => list_outdated_json(&plugins, config.as_ref())?,
+            (true, cli::ListFormat::Plain) => list_outdated(&plugins, config.as_ref())?,
+            (false, cli::ListFormat::Table) => list_table(&plugins, config.as_ref()),
+            (false, cli::ListFormat::Json) => list_json(&plugins, config.as_ref())?,
+            (false, cli::ListFormat::Plain) => list(&plugins),
         }
     };
 
-    if !output.is_empty() {
-        writer.write_all(output.as_bytes())?;
-    }
-
+    writer.write_all(output.as_bytes())?;
     Ok(output)
 }
 
@@ -356,10 +345,6 @@ fn list_outdated_json(
     config: Option<&config::Config>,
 ) -> anyhow::Result<String> {
     let outdated_plugins = get_outdated_plugins(plugins, config)?;
-    if outdated_plugins.is_empty() {
-        info!("{}All plugins are up to date!", Emoji("🎉 ", ""));
-        return Ok(String::new());
-    }
     let value = json!(
         outdated_plugins
             .iter()

@@ -37,6 +37,7 @@ pub async fn run() -> anyhow::Result<()> {
         .unwrap_or_else(|| level.as_str().to_lowercase());
 
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .compact()
         .with_level(false)
         .with_target(false)
