@@ -22,8 +22,10 @@ and dispatches commands through `src/cmd/`.
 
 1. Load or create `pez.toml` and `pez-lock.toml`.
 2. Resolve CLI targets or config entries into `ResolvedInstallTarget` values.
-3. Clone remote repos into the pez data directory. Local path sources skip clone.
-4. Resolve the selected revision.
+3. Clone each remote into a temporary directory next to its cache. Local path
+   sources skip cloning.
+4. Resolve and check out the selected revision. A failed clone or checkout
+   leaves the previous cache available, including with `--force`.
 5. Copy supported fish assets into the target fish config directory.
 6. Apply run-level duplicate destination checks on dedupe-enabled install paths.
 7. For raw commands, emit out-of-process hook events for eligible `conf.d`
