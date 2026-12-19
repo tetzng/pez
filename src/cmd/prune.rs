@@ -418,6 +418,7 @@ mod tests {
                     source: "https://example.com/owner/used-repo".to_string(),
                     commit_sha: "sha".to_string(),
                     files: vec![PluginFile {
+                        sha256: None,
                         dir: TargetDir::Functions,
                         name: "used.fish".to_string(),
                     }],
@@ -432,6 +433,7 @@ mod tests {
                     source: "https://example.com/owner/unused-repo".to_string(),
                     commit_sha: "sha".to_string(),
                     files: vec![PluginFile {
+                        sha256: None,
                         dir: TargetDir::Functions,
                         name: "unused.fish".to_string(),
                     }],

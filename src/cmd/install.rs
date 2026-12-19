@@ -361,14 +361,17 @@ fn sync_plugin_files(
         }
         entry.plugin.files = plan.add(entry.source_dir(), &entry.plugin)?;
     }
-    let mut next = lock_file.clone();
-    next.merge_plugins(prepared.iter().map(|entry| entry.plugin.clone()).collect());
     let original_lock = if lock_path.try_exists()? {
         Some(fs::read_to_string(lock_path)?)
     } else {
         None
     };
     let copied = plan.apply()?;
+    for entry in &mut prepared {
+        copied.record(&root, &mut entry.plugin)?;
+    }
+    let mut next = lock_file.clone();
+    next.merge_plugins(prepared.iter().map(|entry| entry.plugin.clone()).collect());
     let mut published = Vec::new();
     let result = (|| {
         for entry in &prepared {
@@ -1237,10 +1240,12 @@ mod tests {
             commit_sha: "sha".to_string(),
             files: vec![
                 PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "alpha.fish".to_string(),
                 },
                 PluginFile {
+                    sha256: None,
                     dir: TargetDir::Functions,
                     name: "beta.fish".to_string(),
                 },
@@ -1657,6 +1662,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".to_string(),
                 }],
@@ -1733,6 +1739,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".to_string(),
                 }],

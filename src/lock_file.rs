@@ -2,7 +2,8 @@ use crate::{models::PluginRepo, models::TargetDir};
 
 use anyhow::anyhow;
 use serde_derive::{Deserialize, Serialize};
-use std::{fs, path};
+use sha2::{Digest, Sha256};
+use std::{fs, io, path};
 use tracing::error;
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -13,7 +14,7 @@ pub(crate) struct LockFile {
 
 pub(crate) fn init() -> LockFile {
     LockFile {
-        version: 1,
+        version: 2,
         plugins: vec![],
     }
 }
@@ -30,17 +31,27 @@ impl LockFile {
     pub(crate) fn save(&self, path: &path::Path) -> anyhow::Result<()> {
         self.validate()?;
 
-        let contents = toml::to_string(self)?;
+        let mut current = self.clone();
+        current.version = 2;
+        let contents = toml::to_string(&current)?;
         crate::utils::save_state_file(path, &format!("{AUTO_GENERATED_COMMENT}{contents}"))
     }
 
     fn validate(&self) -> anyhow::Result<()> {
-        if self.version != 1 {
+        if !matches!(self.version, 1 | 2) {
             anyhow::bail!("Unsupported lockfile version {}", self.version);
         }
         for plugin in &self.plugins {
             for file in &plugin.files {
                 file.validate_name()?;
+                if let Some(hash) = &file.sha256
+                    && (hash.len() != 64
+                        || !hash
+                            .bytes()
+                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+                {
+                    anyhow::bail!("Invalid SHA-256 for {}", file.name);
+                }
             }
         }
 
@@ -178,6 +189,33 @@ pub(crate) struct Plugin {
 pub(crate) struct PluginFile {
     pub(crate) dir: TargetDir,
     pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) sha256: Option<String>,
+}
+
+pub(crate) fn copy_and_hash(
+    mut input: impl io::Read,
+    mut output: impl io::Write,
+) -> anyhow::Result<String> {
+    use std::fmt::Write;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match input.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => {
+                output.write_all(&buf[..n])?;
+                hasher.update(&buf[..n]);
+            }
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+            Err(err) => return Err(err.into()),
+        }
+    }
+    let mut hex = String::with_capacity(64);
+    for byte in hasher.finalize() {
+        write!(hex, "{byte:02x}")?;
+    }
+    Ok(hex)
 }
 
 impl Plugin {
@@ -256,6 +294,7 @@ mod tests {
     fn removal_refuses_a_path_shared_by_two_plugins() {
         let mut first = plugin_with("https://example.com/owner/repo", "first");
         first.files.push(PluginFile {
+            sha256: None,
             dir: TargetDir::ConfD,
             name: "shared.fish".into(),
         });
@@ -399,6 +438,50 @@ mod tests {
             files: vec![],
         };
         assert_eq!(unnamed.get_name(), "repo");
+    }
+
+    #[test]
+    fn loading_a_legacy_lock_leaves_files_unverified_after_save() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("pez-lock.toml");
+        let legacy = r#"version = 1
+[[plugins]]
+name = "repo"
+repo = "owner/repo"
+source = "https://example.com/owner/repo"
+commit_sha = "deadbeef"
+files = [{ dir = "functions", name = "foo.fish" }]
+"#;
+        fs::write(&path, legacy).unwrap();
+        let lock = load(&path).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), legacy);
+        lock.save(&path).unwrap();
+        let saved = load(&path).unwrap();
+        assert_eq!(saved.version, 2);
+        assert_eq!(saved.plugins[0].files[0].sha256, None);
+    }
+
+    #[test]
+    fn load_rejects_malformed_checksums() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("pez-lock.toml");
+        for version in [1, 2] {
+            for hash in ["0".repeat(63), "G".repeat(64), "A".repeat(64)] {
+                let mut plugin = plugin_with("https://example.com/owner/repo", "repo");
+                plugin.files.push(PluginFile {
+                    dir: TargetDir::Functions,
+                    name: "foo.fish".into(),
+                    sha256: Some(hash),
+                });
+                let lock = LockFile {
+                    version,
+                    plugins: vec![plugin],
+                };
+                fs::write(&path, toml::to_string(&lock).unwrap()).unwrap();
+                let err = load(&path).unwrap_err();
+                assert!(err.to_string().contains("Invalid SHA-256 for foo.fish"));
+            }
+        }
     }
 
     #[test]

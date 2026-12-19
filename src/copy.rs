@@ -62,6 +62,7 @@ impl<'a> CopyPlan<'a> {
                 }
                 let relative = entry.path().strip_prefix(&base)?;
                 let file = PluginFile {
+                    sha256: None,
                     dir: dir.clone(),
                     name: relative
                         .to_str()
@@ -156,7 +157,7 @@ impl<'a> CopyPlan<'a> {
         }
         let mut files = CopiedFiles {
             previous: Some(utils::stage_files_for_removal(&self.replacements)?),
-            created: Vec::new(),
+            created: HashMap::new(),
         };
         for (src, dest) in self.copies {
             info!("   - {}", dest.display());
@@ -164,7 +165,7 @@ impl<'a> CopyPlan<'a> {
                 fs::File::open(&src).with_context(|| format!("Cannot read {}", src.display()))?;
             let mut output =
                 tempfile::NamedTempFile::new_in(dest.parent().context("Missing parent")?)?;
-            io::copy(&mut input, &mut output)
+            let hash = crate::lock_file::copy_and_hash(&mut input, &mut output)
                 .with_context(|| format!("Failed to copy {}", src.display()))?;
             output
                 .as_file()
@@ -172,7 +173,7 @@ impl<'a> CopyPlan<'a> {
             output
                 .persist_noclobber(&dest)
                 .with_context(|| format!("Cannot create {}", dest.display()))?;
-            files.created.push(dest);
+            files.created.insert(dest, hash);
         }
         Ok(files)
     }
@@ -188,10 +189,23 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
 
 pub(crate) struct CopiedFiles {
     previous: Option<utils::StagedFileRemovals>,
-    created: Vec<PathBuf>,
+    created: HashMap<PathBuf, String>,
 }
 
 impl CopiedFiles {
+    pub(crate) fn record(&self, root: &Path, plugin: &mut Plugin) -> Result<()> {
+        for file in &mut plugin.files {
+            let path = file.get_path(root);
+            file.sha256 = Some(
+                self.created
+                    .get(&path)
+                    .with_context(|| format!("Missing checksum for {}", path.display()))?
+                    .clone(),
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn commit(mut self) {
         self.created.clear();
         if let Some(previous) = self.previous.take() {
@@ -202,7 +216,7 @@ impl CopiedFiles {
 
 impl Drop for CopiedFiles {
     fn drop(&mut self) {
-        for path in &self.created {
+        for path in self.created.keys() {
             if let Err(err) = utils::remove_file_if_exists(path) {
                 warn!("Failed to remove {} during rollback: {err}", path.display());
             }

@@ -206,8 +206,9 @@ fn apply_upgrade(
         })?;
         let mut plan = crate::copy::CopyPlan::new(&config_dir, lock_file);
         updated.files = plan.add(repo_path, &updated)?;
-        next.upsert_plugin_by_repo(updated.clone())?;
         let copied = plan.apply()?;
+        copied.record(&config_dir, &mut updated)?;
+        next.upsert_plugin_by_repo(updated.clone())?;
         next.save(lock_path)?;
         copied.commit();
         Ok::<_, anyhow::Error>(())
@@ -457,10 +458,12 @@ mod tests {
                     commit_sha: first.clone(),
                     files: vec![
                         PluginFile {
+                            sha256: None,
                             dir: TargetDir::ConfD,
                             name: "alpha.fish".into(),
                         },
                         PluginFile {
+                            sha256: None,
                             dir: TargetDir::Functions,
                             name: "beta.fish".into(),
                         },
@@ -542,6 +545,7 @@ mod tests {
                 source: "https://example.com/owner/pkg".into(),
                 commit_sha: commit_oid.to_string(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::Functions,
                     name: "hello.fish".into(),
                 }],
