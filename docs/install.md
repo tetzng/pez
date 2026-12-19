@@ -80,6 +80,12 @@ nix develop .#
 The Nix shell provides the Rust toolchain, `rustfmt`, `clippy`, and fish from
 the pinned flake input. Outside Nix, use your normal Rust toolchain.
 
+With fish on your `PATH`, run the activation test that CI runs on Linux and macOS.
+
+```sh
+cargo test --locked --all-features --test activation -- --ignored
+```
+
 ## Shell Files
 
 Install completions:

@@ -162,6 +162,7 @@ pub(crate) enum FilesDir {
 pub(crate) enum FilesFormat {
     #[value(name = "paths")]
     Paths,
+    Null,
     #[value(name = "json")]
     Json,
 }
@@ -188,7 +189,7 @@ pub(crate) struct FilesArgs {
     #[arg(long, value_enum, default_value = "all")]
     pub(crate) dir: FilesDir,
 
-    /// Output format (paths or json)
+    /// Output format. Use null for NUL-terminated paths
     #[arg(long, value_enum, default_value = "paths")]
     pub(crate) format: FilesFormat,
 
