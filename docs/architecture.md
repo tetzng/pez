@@ -29,7 +29,8 @@ and dispatches commands through `src/cmd/`.
    leaves the previous cache available, including with `--force`.
 5. Build one copy plan for the batch. Check destinations against the lockfile,
    the filesystem, and other plugins in the same request.
-6. Stage existing files, copy the new files, and publish the prepared checkouts.
+6. Stage all previously installed files for the selected plugins, including
+   obsolete paths. Copy the new files and publish the prepared checkouts.
 7. Save the lockfile and any config additions. Roll back staged files on error.
 8. Emit eligible raw install hooks.
 

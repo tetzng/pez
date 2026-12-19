@@ -18,7 +18,6 @@ pub(crate) struct CopyPlan<'a> {
     claims: HashMap<PathBuf, String>,
     dirs: HashSet<PathBuf>,
     copies: Vec<(PathBuf, PathBuf)>,
-    replacements: Vec<PathBuf>,
 }
 
 impl<'a> CopyPlan<'a> {
@@ -35,7 +34,6 @@ impl<'a> CopyPlan<'a> {
             claims: HashMap::new(),
             dirs: HashSet::new(),
             copies: Vec::new(),
-            replacements: Vec::new(),
         }
     }
 
@@ -137,15 +135,14 @@ impl<'a> CopyPlan<'a> {
                 owner.repo
             );
         }
-        if let Some(meta) = metadata(dest)? {
-            if !meta.is_file() || owners.is_none() {
-                bail!(
-                    "{} cannot overwrite existing path {}",
-                    plugin.repo,
-                    dest.display()
-                );
-            }
-            self.replacements.push(dest.to_owned());
+        if let Some(meta) = metadata(dest)?
+            && (!meta.is_file() || owners.is_none())
+        {
+            bail!(
+                "{} cannot overwrite existing path {}",
+                plugin.repo,
+                dest.display()
+            );
         }
         Ok(())
     }
@@ -156,7 +153,6 @@ impl<'a> CopyPlan<'a> {
                 .with_context(|| format!("Failed to create {}", dir.display()))?;
         }
         let mut files = CopiedFiles {
-            previous: Some(utils::stage_files_for_removal(&self.replacements)?),
             created: HashMap::new(),
         };
         for (src, dest) in self.copies {
@@ -188,7 +184,6 @@ fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
 }
 
 pub(crate) struct CopiedFiles {
-    previous: Option<utils::StagedFileRemovals>,
     created: HashMap<PathBuf, String>,
 }
 
@@ -208,9 +203,6 @@ impl CopiedFiles {
 
     pub(crate) fn commit(mut self) {
         self.created.clear();
-        if let Some(previous) = self.previous.take() {
-            previous.commit();
-        }
     }
 }
 

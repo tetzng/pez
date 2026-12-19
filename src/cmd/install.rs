@@ -343,6 +343,7 @@ fn sync_plugin_files(
     }
     let root = utils::load_fish_config_dir()?;
     let mut plan = crate::copy::CopyPlan::new(&root, lock_file);
+    let mut previous_files = Vec::new();
     let mut repos = HashSet::new();
     for entry in &mut prepared {
         let repo = &entry.plugin.repo;
@@ -359,6 +360,7 @@ fn sync_plugin_files(
                 entry.plugin.source.clone_from(&installed.source);
             }
             lock_file.check_files_before_change(installed, &root)?;
+            previous_files.extend(installed.resolve_paths(&root));
         }
         entry.plugin.files = plan.add(entry.source_dir(), &entry.plugin)?;
     }
@@ -367,6 +369,7 @@ fn sync_plugin_files(
     } else {
         None
     };
+    let staged = utils::stage_files_for_removal(&previous_files)?;
     let copied = plan.apply()?;
     for entry in &mut prepared {
         copied.record(&root, &mut entry.plugin)?;
@@ -401,6 +404,7 @@ fn sync_plugin_files(
     }
     *lock_file = next;
     copied.commit();
+    staged.commit();
     for (_, previous) in published {
         previous.commit();
     }
