@@ -11,22 +11,24 @@ jobs:
   test:
     name: cargo test
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       matrix:
         rust: [stable, beta, nightly]
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@46268bd060767258de96ed93c1251119784f2ab6 # v1.16.1
         with:
           toolchain: ${{ matrix.rust }}
-      - run: cargo test --workspace --all-features
+      - run: cargo test --locked --workspace --all-features
   formatting:
     name: cargo fmt
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@46268bd060767258de96ed93c1251119784f2ab6 # v1.16.1
@@ -37,8 +39,9 @@ jobs:
   clippy_check:
     name: cargo clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: "Install/Update the Rust version"
@@ -46,20 +49,21 @@ jobs:
         with:
           components: clippy
       - name: clippy "No Default Features"
-        run: cargo clippy -p pez --no-default-features --all-targets
+        run: cargo clippy --locked -p pez --no-default-features --all-targets
       - name: clippy "Default"
-        run: cargo clippy --workspace --all-targets
+        run: cargo clippy --locked --workspace --all-targets
       - name: clippy "All Features"
-        run: cargo clippy --workspace --all-features --all-targets
+        run: cargo clippy --locked --workspace --all-features --all-targets
   schema_check:
     name: config schema
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@46268bd060767258de96ed93c1251119784f2ab6 # v1.16.1
       - name: regenerate schema
-        run: cargo run -p xtask -- gen-config-schema
+        run: cargo run --locked -p xtask -- gen-config-schema
       - name: check schema up to date
         run: git diff --exit-code -- config.schema.json

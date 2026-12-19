@@ -1,0 +1,39 @@
+name: Security
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+jobs:
+  checks:
+    name: security checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        id: setup
+        with:
+          version: '2026.12.7'
+          working_directory: .github
+          cache: false
+          install_args: --locked
+      - run: cargo audit --deny warnings
+      - run: actionlint
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+      - run: zizmor --strict-collection .
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Check release permissions and container pins
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        shell: bash
+        run: dist plan --output-format=json | jq -e -f .github/check-release-plan.jq
