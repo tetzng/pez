@@ -70,9 +70,10 @@ Install behavior:
 - Both install modes check the entire batch before copying files. A conflict
   stops the install and reports the affected path. Resolve the conflict and
   run the same command again.
-- A plugin can replace its own regular files. Even with `--force`, pez refuses
-  to overwrite unmanaged files, paths owned by another plugin, or symlinks
-  within the destination tree.
+- pez records a SHA-256 hash for each copied file. A plugin can replace its
+  own files if their hashes still match. Even with `--force`, pez refuses to
+  overwrite modified or unverified files, unmanaged files, paths owned by
+  another plugin, or symlinks within the destination tree. See [verify](#verify).
 
 ## uninstall
 
@@ -89,6 +90,8 @@ repositories in parallel, up to the job limit. If a plugin fails to uninstall,
 pez keeps its entry and exits with an error after processing the other plugins.
 pez refuses to stage a cache that contains another installed plugin's cache
 or sits inside one.
+Modified or unverified files block removal even with `--force`. Run
+[`pez verify`](#verify) to inspect them.
 
 Options:
 
@@ -122,6 +125,8 @@ Rules:
   branch.
 - pez resolves remote revisions in parallel, up to the job limit. It applies
   file and lockfile changes one plugin at a time.
+- pez refuses to replace or remove modified or unverified files. See
+  [verify](#verify) for recovery.
 - If an upgrade fails, pez keeps successful upgrades and exits with an error
   after processing the other plugins.
 
@@ -173,6 +178,8 @@ When `plugins` is missing or set to `[]`, both `pez prune` and
 `pez install --prune` ask before removing any installed plugins. Enter
 `y` to continue. An empty reply or end of input cancels removal.
 `--force` only allows removal when a cached repository is missing.
+Modified or unverified files still block removal. The preview runs the same
+file and path checks before listing removals. See [verify](#verify).
 Use `pez prune --dry-run` to preview or `pez prune --yes` to confirm
 in a script.
 

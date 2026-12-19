@@ -139,8 +139,14 @@ pez copies only supported fish assets from top-level plugin directories:
 
 Subdirectories are preserved. The lockfile records the owner of each
 destination, even if the file is currently missing. A fresh install needs a
-free path. A reinstall can replace a regular file owned by that same plugin.
-Keep a backup of any manual edits to managed files.
+free path. A reinstall can replace a regular file owned by that same plugin
+if the file matches the recorded checksum.
+
+Before reinstalling, upgrading or removing a plugin, pez checks its tracked
+files. A modified or unverified file stops the change even with `--force`.
+Missing files can be reinstalled or removed from the lockfile. Back up
+edits outside the target directory, then follow the
+[verification steps](commands.md#verify).
 
 Both install modes check all selected plugins before copying. They stop on
 conflicts, unreadable source trees, or a symlink in the destination path

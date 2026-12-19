@@ -45,6 +45,15 @@ Use `pez files --all` to inspect tracked paths and `pez doctor` to check
 for earlier conflicts. Back up any local edits before moving a file or
 reinstalling its owner.
 
+## Why does pez refuse to change a file even with --force?
+
+Run [`pez verify`](commands.md#verify) to find changed or unverified files.
+Save local edits outside the target directory. Restore modified files from
+the installed revision or move them aside before retrying. An older lockfile
+may have no checksums. Only run `pez verify --record-unverified` after
+reviewing every unverified file. Recording makes those copies eligible for
+replacement and removal.
+
 ## How do I see what a plugin installed?
 
 ```sh

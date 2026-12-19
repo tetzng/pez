@@ -444,6 +444,113 @@ fn cli_rejects_unsupported_lock_versions_before_removing_files() {
     assert_eq!(fs::read_to_string(lock).unwrap(), changed);
 }
 
+fn keep_another_plugin(root: &Path) {
+    let kept = root.join("keep");
+    fs::create_dir(&kept).unwrap();
+    let spec = format!("[[plugins]]\npath = '{}'\n", kept.display());
+    fs::write(root.join("pez.toml"), spec).unwrap();
+    let result = run_pez(&["install"], root, &root.join("data"), &root.join("fish"));
+    assert_success(&result, "install kept plugin");
+}
+
+#[test]
+fn cli_protects_local_edits_even_with_force() {
+    for args in [
+        &["install", "--force"][..],
+        &["prune", "--force", "--dry-run"],
+        &["uninstall", "--force", "local/plugin"],
+        &["prune", "--force", "--yes"],
+        &["install", "--prune", "--force"],
+    ] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        install_local_plugin(root);
+        if args.contains(&"--prune") || args[0] == "prune" {
+            keep_another_plugin(root);
+        }
+        let path = root.join("fish/conf.d/plugin.fish");
+        fs::write(&path, "my edits").unwrap();
+        let state = || ["pez-lock.toml", "pez.toml"].map(|name| fs::read(root.join(name)).unwrap());
+        let before = state();
+        let out = run_pez(args, root, &root.join("data"), &root.join("fish"));
+        assert!(!out.status.success(), "{args:?}");
+        let message = output_text(&out);
+        assert!(
+            message.contains("modified") && message.contains("plugin.fish"),
+            "{message}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), "my edits");
+        assert_eq!(state(), before);
+    }
+}
+
+#[test]
+fn cli_requires_explicit_review_of_existing_unverified_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = install_local_plugin(root);
+    let lock = root.join("pez-lock.toml");
+    let old = fs::read_to_string(&lock)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("sha256 ="))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("version = 2", "version = 1");
+    fs::write(&lock, &old).unwrap();
+    let fish = root.join("fish");
+    let installed = fish.join("conf.d/plugin.fish");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    fs::write(plugin.join("conf.d/plugin.fish"), "new").unwrap();
+    for args in [
+        &["install", "--force", plugin.to_str().unwrap()][..],
+        &["uninstall", "--force", "local/plugin"],
+    ] {
+        let out = run(args);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            output_text(&out).contains("pez verify --record-unverified"),
+            "{}",
+            output_text(&out)
+        );
+        assert_eq!(fs::read_to_string(&lock).unwrap(), old);
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "echo installed\n");
+    }
+    assert_success(&run(&["verify", "--record-unverified"]), "record");
+    assert_success(&run(&["install", "--force"]), "reinstall");
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "new");
+    assert_success(&run(&["verify"]), "verify");
+    fs::remove_file(&installed).unwrap();
+    assert_success(
+        &run(&["uninstall", "--force", "local/plugin"]),
+        "remove missing file",
+    );
+}
+
+#[test]
+fn cli_upgrade_preserves_edits_and_the_previous_revision() {
+    let tmp = tempdir().unwrap();
+    let (config, data, fish) = install_batch(tmp.path());
+    let path = fish.join("functions/a.fish");
+    fs::write(&path, "my edits").unwrap();
+    commit_plugin(&tmp.path().join("owner/a"), "upstream");
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let output = run_pez(&["upgrade", "owner/a"], &config, &data, &fish);
+    assert!(!output.status.success());
+    assert!(
+        output_text(&output).contains("modified"),
+        "{}",
+        output_text(&output)
+    );
+    assert_eq!(fs::read_to_string(path).unwrap(), "my edits");
+    assert_eq!(fs::read(lock).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(data.join("owner/a/functions/a.fish")).unwrap(),
+        "original"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn cli_removals_never_follow_a_replaced_parent_directory() {
@@ -456,12 +563,7 @@ fn cli_removals_never_follow_a_replaced_parent_directory() {
         let root = temp.path();
         install_local_plugin(root);
         if args[0] != "uninstall" {
-            let kept = root.join("keep");
-            fs::create_dir(&kept).unwrap();
-            let spec = format!("[[plugins]]\npath = '{}'\n", kept.display());
-            fs::write(root.join("pez.toml"), spec).unwrap();
-            let result = run_pez(&["install"], root, &root.join("data"), &root.join("fish"));
-            assert_success(&result, "install kept plugin");
+            keep_another_plugin(root);
         }
         let dir = root.join("fish/conf.d");
         let outside = root.join("outside");

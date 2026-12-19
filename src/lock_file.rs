@@ -135,10 +135,27 @@ impl LockFile {
         }
     }
 
-    pub(crate) fn check_removal(&self, plugin: &Plugin, root: &path::Path) -> anyhow::Result<()> {
+    pub(crate) fn check_prune(
+        &self,
+        plugins: &[Plugin],
+        fish_dir: &path::Path,
+        data_dir: &path::Path,
+    ) -> anyhow::Result<()> {
+        for plugin in plugins {
+            self.check_files_before_change(plugin, fish_dir)?;
+            self.check_cache_path(&plugin.repo)?;
+            crate::utils::check_managed_path(data_dir, &data_dir.join(plugin.repo.as_str()))?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_files_before_change(
+        &self,
+        plugin: &Plugin,
+        root: &path::Path,
+    ) -> anyhow::Result<()> {
         for file in &plugin.files {
             let path = file.get_path(root);
-            crate::utils::check_managed_path(root, &path)?;
             if let Some(other) = self.plugins.iter().find(|p| {
                 (p.repo != plugin.repo || p.source != plugin.source)
                     && p.files.iter().any(|f| {
@@ -146,11 +163,22 @@ impl LockFile {
                     })
             }) {
                 anyhow::bail!(
-                    "Cannot remove {} shared by {} and {}",
+                    "Cannot change {} shared by {} and {}",
                     path.display(),
                     plugin.repo,
                     other.repo
                 );
+            }
+            match file.status(root)? {
+                FileStatus::Verified | FileStatus::Missing => {}
+                FileStatus::Modified => anyhow::bail!(
+                    "Refusing to change modified file {}. Back up your edits and run `pez verify`",
+                    path.display()
+                ),
+                FileStatus::Unverified(_) => anyhow::bail!(
+                    "Refusing to change unverified file {}. Review all unverified files before running `pez verify --record-unverified`",
+                    path.display()
+                ),
             }
         }
         Ok(())
@@ -339,7 +367,9 @@ mod tests {
         lock.add_plugin(first.clone()).unwrap();
         lock.add_plugin(second).unwrap();
         let tmp = tempfile::tempdir().unwrap();
-        let err = lock.check_removal(&first, tmp.path()).unwrap_err();
+        let err = lock
+            .check_files_before_change(&first, tmp.path())
+            .unwrap_err();
         assert!(err.to_string().contains("shared.fish"));
         assert!(err.to_string().contains("owner/other"));
     }
