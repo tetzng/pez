@@ -4,6 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: daily
+    groups:
+      cargo-patch:
+        applies-to: version-updates
+        patterns:
+          - "*"
+        update-types: ["patch"]
     cooldown:
       default-days: 7
   - package-ecosystem: "github-actions"
@@ -12,7 +18,9 @@ updates:
       interval: daily
     groups:
       github-actions:
+        applies-to: version-updates
         patterns:
           - "*"
+        update-types: ["minor", "patch"]
     cooldown:
       default-days: 7
