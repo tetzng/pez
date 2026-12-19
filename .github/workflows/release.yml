@@ -119,6 +119,7 @@ jobs:
 
   homebrew:
     name: Update Homebrew tap
+    environment: homebrew
     needs: [plan, publish]
     if: needs.publish.result == 'success' && needs.plan.outputs.prerelease == 'false'
     runs-on: ubuntu-24.04

@@ -121,9 +121,9 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
 Set `GH_TOKEN` for zizmor's online checks. Run `pinact run` with the workflow's
 path to pin new actions to full commit SHAs.
 
-Once the [Release workflow](../.github/workflows/release.yml) is on `main`,
-run it manually to test
-all seven [build targets](../.github/release/release.py) without publishing.
+Run the [Release workflow](../.github/workflows/release.yml) manually on
+`main` to test all seven [build targets](../.github/release/release.py)
+without publishing.
 Each runner builds with the locked dependencies and checks `pez --version`.
 Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.
@@ -131,5 +131,9 @@ in the extracted directory to verify the archives and source tarball.
 To publish, tag a trusted commit with `v` followed by the exact version in
 `Cargo.toml`, for example `v0.5.1`. Only the GitHub release job has
 `contents: write`. Stable releases also update `Formula/pez.rb` in
-`tetzng/homebrew-pez`. Scope `HOMEBREW_TAP_TOKEN` to that repository with
-write access to contents. Prereleases skip the tap update.
+`tetzng/homebrew-pez`. Prereleases skip the tap update.
+
+Restrict the `homebrew` environment to tags matching `v*`. Store
+`HOMEBREW_TAP_TOKEN` as a secret in that environment and grant it
+write access to contents only in `tetzng/homebrew-pez`. Remove any
+repository-level copy after migrating the secret.
