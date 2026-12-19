@@ -104,7 +104,12 @@ impl<'a> CopyPlan<'a> {
             dir.push(component);
             self.directory(&dir)?;
         }
-        if self.dirs.contains(dest) {
+        if self.dirs.contains(dest)
+            || self
+                .owners
+                .keys()
+                .any(|path| path != dest && path.starts_with(dest))
+        {
             bail!(
                 "{} conflicts with a plugin directory at {}",
                 plugin.repo,

@@ -35,6 +35,9 @@ impl LockFile {
     }
 
     fn validate(&self) -> anyhow::Result<()> {
+        if self.version != 1 {
+            anyhow::bail!("Unsupported lockfile version {}", self.version);
+        }
         for plugin in &self.plugins {
             for file in &plugin.files {
                 file.validate_name()?;
@@ -119,6 +122,27 @@ impl LockFile {
         } else {
             self.add_plugin(plugin)
         }
+    }
+
+    pub(crate) fn check_removal(&self, plugin: &Plugin, root: &path::Path) -> anyhow::Result<()> {
+        for file in &plugin.files {
+            let path = file.get_path(root);
+            crate::utils::check_managed_path(root, &path)?;
+            if let Some(other) = self.plugins.iter().find(|p| {
+                (p.repo != plugin.repo || p.source != plugin.source)
+                    && p.files.iter().any(|f| {
+                        f.dir == file.dir && path::Path::new(&f.name) == path::Path::new(&file.name)
+                    })
+            }) {
+                anyhow::bail!(
+                    "Cannot remove {} shared by {} and {}",
+                    path.display(),
+                    plugin.repo,
+                    other.repo
+                );
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn paths_for_repos(
@@ -226,6 +250,26 @@ mod tests {
             commit_sha: "deadbeef".to_string(),
             files: vec![],
         }
+    }
+
+    #[test]
+    fn removal_refuses_a_path_shared_by_two_plugins() {
+        let mut first = plugin_with("https://example.com/owner/repo", "first");
+        first.files.push(PluginFile {
+            dir: TargetDir::ConfD,
+            name: "shared.fish".into(),
+        });
+        let mut second = first.clone();
+        second.repo = plugin_repo("owner", "other");
+        second.source = "https://example.com/owner/other".into();
+        second.name = "other".into();
+        let mut lock = init();
+        lock.add_plugin(first.clone()).unwrap();
+        lock.add_plugin(second).unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let err = lock.check_removal(&first, tmp.path()).unwrap_err();
+        assert!(err.to_string().contains("shared.fish"));
+        assert!(err.to_string().contains("owner/other"));
     }
 
     #[test]

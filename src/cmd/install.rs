@@ -46,6 +46,7 @@ async fn install(targets: &[InstallTarget], force: &bool) -> anyhow::Result<()> 
         .iter()
         .map(|t| t.resolve())
         .collect::<anyhow::Result<Vec<_>>>()?;
+    check_cache_paths(&lock_file, &resolved)?;
     let prepared = clone_plugins(&resolved, *force, lock_file.clone(), &pez_data_dir).await?;
 
     sync_plugin_files(
@@ -167,6 +168,24 @@ impl PreparedInstall {
     }
 }
 
+fn check_cache_paths(lock: &LockFile, targets: &[ResolvedInstallTarget]) -> anyhow::Result<()> {
+    let mut paths = HashSet::new();
+    for target in targets {
+        lock.check_cache_path(&target.plugin_repo)?;
+        paths.insert(path::PathBuf::from(target.plugin_repo.as_str()));
+    }
+    for path in &paths {
+        if let Some(parent) = path.ancestors().skip(1).find(|p| paths.contains(*p)) {
+            anyhow::bail!(
+                "Cannot install overlapping cache paths {} and {}",
+                parent.display(),
+                path.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 async fn clone_plugins(
     resolved_targets: &[ResolvedInstallTarget],
     force: bool,
@@ -229,6 +248,9 @@ fn prepare_plugin_from_resolved(
     let ref_kind = resolved.ref_kind.clone();
     let repo_path = pez_data_dir.join(repo_for_id.as_str());
     let is_local_source = git::is_local_source(&source_base);
+    if !is_local_source {
+        utils::check_managed_path(pez_data_dir, &repo_path)?;
+    }
 
     if !is_local_source && !force && repo_path.try_exists()? {
         if locked_plugin.is_none() && matches!(existing_repo_policy, ExistingRepoPolicy::InstallAll)
@@ -390,9 +412,14 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
     let pez_data_dir = utils::load_pez_data_dir()?;
     let fish_config_dir = utils::load_fish_config_dir()?;
 
+    let specs = config.plugins.as_deref().unwrap_or_default();
+    let targets = specs
+        .iter()
+        .map(|spec| spec.to_resolved())
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    check_cache_paths(&lock_file, &targets)?;
     let mut prepared = Vec::new();
-    for spec in config.plugins.iter().flatten() {
-        let resolved = spec.to_resolved()?;
+    for (spec, resolved) in specs.iter().zip(targets) {
         if let Some(entry) = prepare_plugin_from_resolved(
             &spec.get_name()?,
             &resolved,
@@ -417,6 +444,11 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
     if !ignored_lock_file_plugins.is_empty() {
         if *prune {
             super::prune::confirm_if_empty(&config, false, super::prune::confirm_removal)?;
+            for plugin in &ignored_lock_file_plugins {
+                lock_file.check_removal(plugin, &fish_config_dir)?;
+                lock_file.check_cache_path(&plugin.repo)?;
+                utils::check_managed_path(&pez_data_dir, &pez_data_dir.join(plugin.repo.as_str()))?;
+            }
             for plugin in ignored_lock_file_plugins {
                 info!("{}Removing plugin: {}", Emoji("🐟 ", ""), &plugin.name);
                 let repo_path = pez_data_dir.join(plugin.repo.as_str());
