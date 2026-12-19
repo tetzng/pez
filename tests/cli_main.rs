@@ -388,6 +388,30 @@ fn cli_install_force_rejects_symlinks_even_for_owned_paths() {
 }
 
 #[test]
+fn cli_records_the_digest_of_each_installed_file() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = make_local_plugin(root, "example");
+    fs::write(plugin.join("conf.d/example.fish"), "abc").unwrap();
+    let output = run_pez(
+        &["install", plugin.to_str().unwrap()],
+        root,
+        &root.join("data"),
+        &root.join("fish"),
+    );
+    assert_success(&output, "install");
+    let lock: toml::Table = fs::read_to_string(root.join("pez-lock.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(lock["version"].as_integer(), Some(2));
+    assert_eq!(
+        lock["plugins"][0]["files"][0]["sha256"].as_str(),
+        Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    );
+}
+
+#[test]
 fn cli_rejects_unsupported_lock_versions_before_removing_files() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
@@ -395,7 +419,7 @@ fn cli_rejects_unsupported_lock_versions_before_removing_files() {
     let lock = root.join("pez-lock.toml");
     let changed = fs::read_to_string(&lock)
         .unwrap()
-        .replace("version = 1", "version = 999");
+        .replace("version = 2", "version = 999");
     fs::write(&lock, &changed).unwrap();
     let config = root.join("pez.toml");
     let before = fs::read(&config).unwrap();
@@ -826,6 +850,10 @@ fn verify_upgrade(named: bool) {
                 .join("functions")
                 .join(plugin["files"][0]["name"].as_str().unwrap());
             assert_eq!(fs::read_to_string(path).unwrap(), "updated");
+            assert_eq!(
+                plugin["files"][0]["sha256"].as_str(),
+                Some("27eb5e51506c911f6fc4bb345c0d9db6f60415fceab7c18e1e9b862637415777")
+            );
         }
     }
 }

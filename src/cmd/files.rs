@@ -252,14 +252,17 @@ mod tests {
                 commit_sha: "abc".into(),
                 files: vec![
                     PluginFile {
+                        sha256: None,
                         dir: TargetDir::ConfD,
                         name: "b.fish".into(),
                     },
                     PluginFile {
+                        sha256: None,
                         dir: TargetDir::ConfD,
                         name: "a.fish".into(),
                     },
                     PluginFile {
+                        sha256: None,
                         dir: TargetDir::Functions,
                         name: "noop.fish".into(),
                     },
@@ -333,6 +336,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "a.fish".into(),
                 }],
@@ -375,6 +379,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "a.fish".into(),
                 }],
@@ -422,6 +427,7 @@ mod tests {
                     source: repo.default_remote_source(),
                     commit_sha: "abc".into(),
                     files: vec![PluginFile {
+                        sha256: None,
                         dir: TargetDir::ConfD,
                         name: "a.fish".into(),
                     }],
@@ -488,6 +494,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "a.fish".into(),
                 }],

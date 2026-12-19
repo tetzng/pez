@@ -447,6 +447,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "pkg.fish".into(),
                 }],
@@ -544,6 +545,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::Themes,
                     name: "theme.theme".into(),
                 }],
@@ -627,6 +629,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "pkg.fish".into(),
                 }],

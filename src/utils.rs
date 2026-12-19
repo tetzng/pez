@@ -1116,6 +1116,7 @@ mod tests {
         let test_env = TestEnvironmentSetup::new();
         let mut test_data = TestDataBuilder::new().build();
         let plugin_files = vec![PluginFile {
+            sha256: None,
             dir: TargetDir::Functions,
             name: "file.fish".to_string(),
         }];
@@ -1156,6 +1157,7 @@ mod tests {
         test_env.add_plugin_files_to_repo(
             &repo,
             &[PluginFile {
+                sha256: None,
                 dir: TargetDir::Functions,
                 name: "readme.txt".to_string(),
             }],
@@ -1177,10 +1179,12 @@ mod tests {
 
         let plugin_files = vec![
             PluginFile {
+                sha256: None,
                 dir: TargetDir::Functions,
                 name: "tool.fish".to_string(),
             },
             PluginFile {
+                sha256: None,
                 dir: TargetDir::Themes,
                 name: "dark.theme".to_string(),
             },
@@ -1217,6 +1221,7 @@ mod tests {
         let mut test_data = TestDataBuilder::new().build();
 
         let plugin_files = vec![PluginFile {
+            sha256: None,
             dir: TargetDir::Functions,
             name: "nested/dir/tool.fish".to_string(),
         }];

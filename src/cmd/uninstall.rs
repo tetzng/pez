@@ -371,6 +371,7 @@ owner/plugin-a
             source: repo.default_remote_source(),
             commit_sha: "abc1234".into(),
             files: vec![PluginFile {
+                sha256: None,
                 dir: TargetDir::Functions,
                 name: "hello.fish".into(),
             }],
@@ -474,6 +475,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::Functions,
                     name: "alt.fish".into(),
                 }],
@@ -550,6 +552,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::Functions,
                     name: "hello.fish".into(),
                 }],
@@ -646,6 +649,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -734,6 +738,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -819,6 +824,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -902,6 +908,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::ConfD,
                     name: "blocked.fish".into(),
                 }],
@@ -1011,10 +1018,12 @@ owner/plugin-a
                 commit_sha: "abc1234".into(),
                 files: vec![
                     PluginFile {
+                        sha256: None,
                         dir: TargetDir::ConfD,
                         name: "alpha.fish".into(),
                     },
                     PluginFile {
+                        sha256: None,
                         dir: TargetDir::Functions,
                         name: "beta.fish".into(),
                     },
@@ -1099,6 +1108,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::Functions,
                     name: "stdin.fish".into(),
                 }],
@@ -1170,6 +1180,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 files: vec![PluginFile {
+                    sha256: None,
                     dir: TargetDir::Functions,
                     name: "args.fish".into(),
                 }],
