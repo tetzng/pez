@@ -156,8 +156,12 @@ Options:
 | `--dry-run` | Print what would be removed. |
 | `-y`, `--yes` | Confirm prompts. |
 
-If `pez.toml` has no plugin entries, `prune` asks for confirmation unless
-`--yes` is set.
+When `plugins` is missing or set to `[]`, both `pez prune` and
+`pez install --prune` ask before removing any installed plugins. Enter
+`y` to continue. An empty reply or end of input cancels removal.
+`--force` only allows removal when a cached repository is missing.
+Use `pez prune --dry-run` to preview or `pez prune --yes` to confirm
+in a script.
 
 ## doctor
 

@@ -64,6 +64,38 @@ fn parse_json_stdout(output: &Output) -> Value {
 }
 
 #[test]
+fn pruning_all_plugins_requires_confirmation_even_with_force() {
+    for config in ["", "plugins = []\n"] {
+        let tmp = tempdir().unwrap();
+        let config_dir = tmp.path().join("config");
+        let data_dir = tmp.path().join("data");
+        let target_dir = tmp.path().join("fish");
+        let plugin = make_local_plugin(tmp.path(), "keep");
+        let run = |args: &[&str]| run_pez(args, &config_dir, &data_dir, &target_dir);
+        assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+        fs::write(config_dir.join("pez.toml"), config).unwrap();
+        let lock = config_dir.join("pez-lock.toml");
+        let before = fs::read(&lock).unwrap();
+        let installed = target_dir.join("conf.d/keep.fish");
+
+        assert_success(&run(&["prune", "--dry-run", "--force"]), "preview");
+        for args in [
+            &["prune", "--force"][..],
+            &["install", "--prune", "--force"][..],
+        ] {
+            let output = run(args);
+            assert!(!output.status.success(), "{args:?} with {config:?}");
+            assert!(output_text(&output).contains("Prune process aborted"));
+            assert_eq!(fs::read(&lock).unwrap(), before);
+            assert_eq!(fs::read_to_string(&installed).unwrap(), "echo installed\n");
+        }
+        assert_success(&run(&["prune", "--force", "--yes"]), "confirmed prune");
+        assert!(!installed.exists());
+        assert!(plugin.join("conf.d/keep.fish").exists());
+    }
+}
+
+#[test]
 fn cli_init_creates_config() {
     let temp = tempdir().unwrap();
     let config_dir = temp.path().join("config");

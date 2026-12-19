@@ -525,13 +525,7 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
     let pez_data_dir = utils::load_pez_data_dir()?;
     let fish_config_dir = utils::load_fish_config_dir()?;
 
-    let plugin_specs = match config.plugins {
-        Some(plugins) => plugins,
-        None => {
-            info!("No plugins found in pez.toml");
-            vec![]
-        }
-    };
+    let plugin_specs = config.plugins.as_deref().unwrap_or_default();
 
     // Track destination paths we've populated to detect duplicates across plugins
     let mut dest_paths: HashSet<path::PathBuf> = HashSet::new();
@@ -556,19 +550,11 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
         }
     }
 
-    let ignored_lock_file_plugins = lock_file
-        .plugins
-        .iter()
-        .filter(|p| {
-            !plugin_specs
-                .iter()
-                .any(|spec| spec.get_plugin_repo().is_ok_and(|r| r == p.repo))
-        })
-        .cloned()
-        .collect::<Vec<Plugin>>();
+    let ignored_lock_file_plugins = super::prune::find_unused_plugins(&config, &lock_file)?;
 
     if !ignored_lock_file_plugins.is_empty() {
         if *prune {
+            super::prune::confirm_if_empty(&config, false, super::prune::confirm_removal)?;
             for plugin in ignored_lock_file_plugins {
                 info!("{}Removing plugin: {}", Emoji("🐟 ", ""), &plugin.name);
                 let repo_path = pez_data_dir.join(plugin.repo.as_str());
@@ -1771,6 +1757,7 @@ mod tests {
     #[test]
     fn install_all_prune_preserves_lock_when_plugin_file_removal_fails() {
         let _env_lock = crate::tests_support::log::env_lock().lock().unwrap();
+        let _confirmation = crate::cmd::prune::ConfirmInputGuard::new(Some("y".into()));
         let mut test_env = TestEnvironmentSetup::new();
         let _override = EnvOverride::new(&[
             "PATH",
@@ -1857,6 +1844,7 @@ mod tests {
     #[test]
     fn install_all_prune_preserves_repo_when_lock_save_fails() {
         let _env_lock = crate::tests_support::log::env_lock().lock().unwrap();
+        let _confirmation = crate::cmd::prune::ConfirmInputGuard::new(Some("y".into()));
         let mut test_env = TestEnvironmentSetup::new();
         let _override = EnvOverride::new(&[
             "PEZ_CONFIG_DIR",
