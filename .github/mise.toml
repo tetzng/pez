@@ -1,5 +1,6 @@
 [tools]
 cargo-audit = "0.23.0"
+cargo-deny = "0.22.3"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
 shellcheck = "0.12.0"
