@@ -10,9 +10,21 @@
 
 ## Install a Release Binary
 
-Download the asset for your platform from
-[GitHub Releases](https://github.com/tetzng/pez/releases). Release assets are
-platform archives, so extract the downloaded file first.
+Download the archive for your platform from
+[GitHub Releases](https://github.com/tetzng/pez/releases).
+
+For releases with build attestations, verify the archive with the
+[GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) before you
+extract it. Replace `TAG` with the release tag, including the `v` prefix.
+Use the name of the archive you downloaded.
+
+```sh
+gh attestation verify pez-aarch64-apple-darwin.tar.xz --repo tetzng/pez --signer-workflow tetzng/pez/.github/workflows/release.yml --source-ref refs/tags/TAG
+```
+
+If verification fails, do not run the binary. Older releases may lack
+attestations. Comparing the archive's SHA-256 digest with `sha256.sum` checks
+for corruption but cannot prove which workflow built the archive.
 
 On macOS or Linux, substitute your archive name in this Apple silicon example.
 
@@ -133,16 +145,27 @@ with a bare `*` requirement, registries other than crates.io, and Git sources.
 Its [license list](../deny.toml) covers the current workspace dependencies.
 Review any new license requirements before expanding the list.
 
+The Actions policy allows the exact commit of `actions/attest` pinned in
+the [release workflow](../.github/workflows/release.yml). When upgrading
+that action, verify the new commit and update its allowlist entry before
+merging. Keep full-length SHA pinning enabled.
+
 Run the [Release workflow](../.github/workflows/release.yml) manually on
-`main` to test all seven [build targets](../.github/release/release.py)
-without publishing.
+`main` to test all seven [build targets](../.github/release/release.py).
+Manual runs skip attestation, publication, and the Homebrew update.
 Each runner builds with the locked dependencies and checks `pez --version`.
 Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.
 
 To publish, tag a trusted commit with `v` followed by the exact version in
-`Cargo.toml`, for example `v0.5.1`. Only the GitHub release job has
-`contents: write`. Stable releases also update `Formula/pez.rb` in
+`Cargo.toml`, for example `v0.5.1`. A separate job attests each file in
+`release-assets` before publication. Only that job has `id-token: write`
+and `attestations: write`. The attestation remains in
+[Sigstore's public transparency log](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
+even if publication later fails.
+
+Only the GitHub release job has `contents: write`.
+Stable releases also update `Formula/pez.rb` in
 `tetzng/homebrew-pez`. Prereleases skip the tap update.
 
 Restrict the `homebrew` environment to tags matching `v*`. Store
