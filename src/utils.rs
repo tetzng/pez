@@ -123,6 +123,60 @@ pub(crate) fn load_config() -> anyhow::Result<(config::Config, path::PathBuf)> {
     Ok((config, config_path))
 }
 
+fn stage_state_file(
+    path: &path::Path,
+    contents: &str,
+    permissions: Option<fs::Permissions>,
+) -> anyhow::Result<tempfile::NamedTempFile> {
+    use std::io::Write;
+
+    let parent = path.parent().context("Missing state file directory")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    file.write_all(contents.as_bytes())?;
+    if let Some(permissions) = permissions {
+        file.as_file().set_permissions(permissions)?;
+    }
+    file.as_file().sync_all()?;
+    Ok(file)
+}
+
+pub(crate) fn create_state_file(path: &path::Path, contents: &str) -> anyhow::Result<()> {
+    stage_state_file(path, contents, None)?
+        .persist_noclobber(path)
+        .with_context(|| format!("Failed to create {}", path.display()))?;
+    Ok(())
+}
+
+pub(crate) fn save_state_file(path: &path::Path, contents: &str) -> anyhow::Result<()> {
+    let dest = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_symlink() => path
+            .canonicalize()
+            .with_context(|| format!("Failed to resolve {}", path.display()))?,
+        Ok(_) => path.to_owned(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => {
+            return create_state_file(path, contents);
+        }
+        Err(err) => {
+            return Err(err).with_context(|| format!("Failed to inspect {}", path.display()));
+        }
+    };
+    let metadata = fs::metadata(&dest)?;
+    if !metadata.is_file() {
+        anyhow::bail!("Expected a regular file at {}", dest.display());
+    }
+    if metadata.permissions().readonly() {
+        anyhow::bail!("Permission denied: {} is read-only", dest.display());
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&dest)
+        .with_context(|| format!("Cannot write {}", dest.display()))?;
+    stage_state_file(&dest, contents, Some(metadata.permissions()))?
+        .persist(&dest)
+        .with_context(|| format!("Failed to replace {}", dest.display()))?;
+    Ok(())
+}
+
 pub(crate) fn load_or_create_config() -> anyhow::Result<(config::Config, path::PathBuf)> {
     let config_dir = load_pez_config_dir()?;
     if !config_dir.exists() {
@@ -731,6 +785,58 @@ mod tests {
     use crate::tests_support::env::TestEnvironmentSetup;
     use crate::tests_support::log::{capture_logs, env_lock};
     use std::ffi::OsString;
+
+    #[cfg(unix)]
+    #[test]
+    fn state_saves_replace_complete_files_and_preserve_dotfile_links() {
+        use std::io::Read;
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["pez.toml", "pez-lock.toml"] {
+            let path = tmp.path().join(name);
+            let target = tmp.path().join(format!("tracked-{name}"));
+            fs::write(&target, "previous contents").unwrap();
+            fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+            symlink(target.file_name().unwrap(), &path).unwrap();
+            let mut reader = fs::File::open(&path).unwrap();
+
+            if name == "pez.toml" {
+                config::init().save(&path).unwrap();
+                config::load(&path).unwrap();
+            } else {
+                lock_file::init().save(&path).unwrap();
+                lock_file::load(&path).unwrap();
+            }
+
+            let mut original = String::new();
+            reader.read_to_string(&mut original).unwrap();
+            assert_eq!(original, "previous contents");
+            assert!(path.is_symlink());
+            assert_eq!(
+                fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn state_saves_reject_dangling_links_and_read_only_files() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("pez.toml");
+        let target = tmp.path().join("missing");
+        symlink(&target, &path).unwrap();
+        assert!(config::init().save(&path).is_err());
+        assert!(!target.exists());
+        fs::write(&target, "original").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(config::init().save(&path).is_err());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "original");
+        assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
+    }
 
     struct EnvGuard {
         vars: Vec<(&'static str, Option<OsString>)>,

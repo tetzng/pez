@@ -39,7 +39,7 @@ fn create_config(config_dir: &path::Path) -> anyhow::Result<()> {
 # [[plugins]]
 # path = "~/plugins/local-plugin"
 "#;
-    fs::write(&config_path, contents)?;
+    utils::create_state_file(&config_path, contents)?;
     info!("Created {}", config_path.display());
     Ok(())
 }

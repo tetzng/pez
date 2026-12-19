@@ -31,9 +31,7 @@ impl LockFile {
         self.validate()?;
 
         let contents = toml::to_string(self)?;
-        fs::write(path, AUTO_GENERATED_COMMENT.to_string() + &contents)?;
-
-        Ok(())
+        crate::utils::save_state_file(path, &format!("{AUTO_GENERATED_COMMENT}{contents}"))
     }
 
     fn validate(&self) -> anyhow::Result<()> {
