@@ -2,5 +2,4 @@
 cargo-audit = "0.23.0"
 actionlint = "1.7.12"
 zizmor = "1.33.1"
-cargo-dist = "0.32.0"
 shellcheck = "0.12.0"

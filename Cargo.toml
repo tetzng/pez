@@ -40,8 +40,3 @@ tempfile = "3.27.0"
 
 [features]
 schema-gen = ["schemars"]
-
-# The profile that 'dist' will build with
-[profile.dist]
-inherits = "release"
-lto = "thin"

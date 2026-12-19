@@ -36,23 +36,6 @@ checksum_source = "mise-versions"
 url = "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v0.23.0/cargo-audit-aarch64-apple-darwin-v0.23.0.tgz"
 url_api = "https://api.github.com/repos/rustsec/rustsec/releases/assets/731649369"
 
-[[tools.cargo-dist]]
-version = "0.32.0"
-backend = "aqua:axodotdev/cargo-dist"
-specifiers = ["0.32.0"]
-
-[tools.cargo-dist."platforms.linux-x64"]
-checksum = "sha256:eb52f9fae0d0506774e9f1801c1168f87fa2c87a45e2d64d3ae7c89401929946"
-url = "https://github.com/axodotdev/cargo-dist/releases/download/v0.32.0/cargo-dist-x86_64-unknown-linux-gnu.tar.xz"
-url_api = "https://api.github.com/repos/axodotdev/cargo-dist/releases/assets/426804471"
-provenance = "github-attestations"
-
-[tools.cargo-dist."platforms.macos-arm64"]
-checksum = "sha256:aa343b2ff78ec2981f17a65140250c5ad6062c74072163f68c5c2686d94763a7"
-url = "https://github.com/axodotdev/cargo-dist/releases/download/v0.32.0/cargo-dist-aarch64-apple-darwin.tar.xz"
-url_api = "https://api.github.com/repos/axodotdev/cargo-dist/releases/assets/426804448"
-provenance = "github-attestations"
-
 [[tools.shellcheck]]
 version = "0.12.0"
 backend = "aqua:koalaman/shellcheck"

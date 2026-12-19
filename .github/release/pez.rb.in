@@ -1,0 +1,36 @@
+class Pez < Formula
+  desc "A lockfile-backed plugin manager for fish."
+  homepage "https://github.com/tetzng/pez"
+  version "{version}"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/tetzng/pez/releases/download/v{version}/pez-aarch64-apple-darwin.tar.xz"
+      sha256 "{sha[pez-aarch64-apple-darwin.tar.xz]}"
+    end
+    on_intel do
+      url "https://github.com/tetzng/pez/releases/download/v{version}/pez-x86_64-apple-darwin.tar.xz"
+      sha256 "{sha[pez-x86_64-apple-darwin.tar.xz]}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/tetzng/pez/releases/download/v{version}/pez-aarch64-unknown-linux-gnu.tar.xz"
+      sha256 "{sha[pez-aarch64-unknown-linux-gnu.tar.xz]}"
+    end
+    on_intel do
+      url "https://github.com/tetzng/pez/releases/download/v{version}/pez-x86_64-unknown-linux-gnu.tar.xz"
+      sha256 "{sha[pez-x86_64-unknown-linux-gnu.tar.xz]}"
+    end
+  end
+
+  def install
+    bin.install "pez"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{{bin}}/pez --version")
+  end
+end

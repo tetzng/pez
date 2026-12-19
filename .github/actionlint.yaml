@@ -1,6 +1,0 @@
-paths:
-  .github/workflows/v-release.yml:
-    ignore:
-      - '^shellcheck reported issue in this script: SC2086:info:(3:30|2:29|4:78):'
-      - '^shellcheck reported issue in this script: SC2129:style:(2|5):1:'
-      - '^shellcheck reported issue in this script: SC2001:style:6:10:'
