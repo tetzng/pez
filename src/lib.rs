@@ -69,6 +69,9 @@ pub async fn run() -> anyhow::Result<()> {
         cli::Commands::Doctor(args) => {
             let _ = cmd::doctor::run(args)?;
         }
+        cli::Commands::Verify(args) => {
+            cmd::verify::run(args)?;
+        }
         cli::Commands::Migrate(args) => {
             cmd::migrate::run(args).await?;
         }

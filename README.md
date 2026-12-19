@@ -11,7 +11,8 @@ result with `pez doctor` before removing another plugin manager.
 
 ## Why pez?
 
-- Lockfile state for installed commits and copied files
+- A lockfile with installed commits and SHA-256 hashes of copied files
+- [`pez verify`](docs/commands.md#verify) to find local edits and missing files
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
 - `doctor` checks for missing files, duplicate destinations, and theme assets
 - `doctor`, `files`, `list --outdated`, `upgrade`, and `prune` commands for routine maintenance
@@ -62,6 +63,7 @@ Install and inspect:
 ```fish
 pez install
 pez list --format table
+pez verify
 pez doctor
 ```
 
@@ -116,6 +118,10 @@ pez installs code from third-party repositories into your fish configuration.
 It does not verify signatures or sandbox plugin code. Install plugins you trust,
 review migration changes before removing fisher, and keep `pez doctor` in your
 verification flow.
+
+`pez verify` compares installed files with a trusted `pez-lock.toml`. If an
+older lockfile lacks hashes, [review the files](docs/commands.md#verify)
+before you record their current contents with `pez verify --record-unverified`.
 
 ## License
 

@@ -9,3 +9,4 @@ pub mod migrate;
 pub mod prune;
 pub mod uninstall;
 pub mod upgrade;
+pub mod verify;

@@ -60,6 +60,9 @@ pub(crate) enum Commands {
     /// Diagnose common setup issues
     Doctor(DoctorArgs),
 
+    /// Check installed files against SHA-256 hashes in pez-lock.toml
+    Verify(VerifyArgs),
+
     /// Migrate from fisher (reads fish_plugins)
     Migrate(MigrateArgs),
 
@@ -213,15 +216,26 @@ pub(crate) struct ActivateArgs {
 pub(crate) struct DoctorArgs {
     /// Output format. JSON includes each check's name, status, and details
     #[arg(long, value_enum)]
-    pub(crate) format: Option<DoctorFormat>,
+    pub(crate) format: Option<ReportFormat>,
 
     /// Exit with a nonzero status after reporting any warnings or errors
     #[arg(long)]
     pub(crate) strict: bool,
 }
 
+#[derive(Args, Debug)]
+pub(crate) struct VerifyArgs {
+    /// Output format. JSON includes each file's repo, path, and status
+    #[arg(long, value_enum)]
+    pub(crate) format: Option<ReportFormat>,
+
+    /// Trust and record current contents of all files without hashes. Review them first
+    #[arg(long)]
+    pub(crate) record_unverified: bool,
+}
+
 #[derive(clap::ValueEnum, Clone, Debug)]
-pub(crate) enum DoctorFormat {
+pub(crate) enum ReportFormat {
     Json,
 }
 
