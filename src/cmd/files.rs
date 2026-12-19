@@ -6,7 +6,7 @@ use crate::utils;
 use anyhow::{Context, anyhow};
 use clap::Parser;
 use clap::error::ErrorKind;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 
 pub(crate) fn run(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
@@ -16,6 +16,14 @@ pub(crate) fn run(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
             for line in render_paths(&paths) {
                 println!("{line}");
             }
+        }
+        FilesFormat::Null => {
+            let mut stdout = std::io::stdout().lock();
+            for path in &paths {
+                stdout.write_all(path.as_os_str().as_encoded_bytes())?;
+                stdout.write_all(&[0])?;
+            }
+            stdout.flush()?;
         }
         FilesFormat::Json => {
             println!("{}", render_paths_json(&paths)?);

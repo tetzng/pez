@@ -203,7 +203,7 @@ Options:
 | --- | --- | --- |
 | `--all` | | List files for all installed plugins. |
 | `--dir` | `all`, `conf.d` | Filter by destination directory. Default: `all`. |
-| `--format` | `paths`, `json` | Output format. Default: `paths`. |
+| `--format` | `paths`, `null`, `json` | The default is one path per line. Use `null` for NUL-terminated paths, including names with newlines. |
 | `--from` | `install`, `update`, `upgrade`, `uninstall`, `remove` | Parse plugin targets from another command's argv. |
 
 Examples:
@@ -232,18 +232,21 @@ pez activate fish | source
 Prints a fish wrapper for `pez` so install, upgrade, and uninstall hooks can run
 in the current shell.
 
-When active:
+- After a successful `install` or `upgrade`, the wrapper sources the selected
+  `conf.d` files and emits `<stem>_install` or `<stem>_update`. With no explicit
+  targets, it uses all current lockfile entries.
+- Before `uninstall`, the wrapper sources the selected files and emits
+  `<stem>_uninstall` while the files still exist. For `uninstall --stdin`
+  without explicit targets, hook selection and removal use the same input.
+- The wrapper passes the original arguments to `pez` and uses `pez files --from`
+  to select hooks. Quote paths with spaces, as in
+  `pez --jobs 2 install './my plugins/theme'`.
+- The wrapper sets `PEZ_SUPPRESS_EMIT=1` for the wrapped command to avoid
+  duplicate out-of-process events. It returns the command's exit status.
 
-- `install` and `upgrade` source `conf.d` files selected by
-  `pez files --from ...` and emit `<stem>_install` or `<stem>_update`.
-  With explicit plugin targets, the selection follows those targets. With no
-  targets, it uses the current lockfile entries.
-- `uninstall` emits `<stem>_uninstall` before running the raw uninstall command.
-- The wrapper sets `PEZ_SUPPRESS_EMIT=1` to avoid duplicate out-of-process
-  emits.
-
-Out-of-process hook events are emitted only for safe stems containing only
-`A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`.
+The wrapper and out-of-process hooks emit events only for nonempty file
+stems containing `A-Z`, `a-z`, `0-9`, `_`, `-` or `.`. The wrapper still sources
+files with other names.
 
 ## migrate
 
