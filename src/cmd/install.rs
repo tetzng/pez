@@ -277,34 +277,39 @@ fn prepare_plugin_from_resolved(
         let parent = repo_path.parent().context("Missing repository directory")?;
         Some(tempfile::tempdir_in(parent)?)
     };
-    let commit_sha = if let Some(dir) = &checkout {
+    let (commit_sha, selector) = if let Some(dir) = &checkout {
         info!("{}Cloning repository for {}", Emoji("🔗 ", ""), repo_for_id);
         let repo = git::clone_repository(&source_base, dir.path())
             .with_context(|| format!("failed to clone repository {}", repo_for_id))?;
-        let (sha, kind) = if let Some(locked) = locked_plugin.filter(|_| !force) {
+        let (sha, kind, selector) = if let Some(locked) = locked_plugin.filter(|_| !force) {
             info!(
                 "{}Using pinned commit: {}",
                 Emoji("🔄 ", ""),
                 locked.commit_sha
             );
-            (locked.commit_sha.clone(), "pinned commit")
+            (
+                locked.commit_sha.clone(),
+                "pinned commit",
+                locked.selector.clone(),
+            )
         } else {
             (
                 resolve_install_commit(&repo, &ref_kind, &source_base)?,
                 "commit",
+                Some(ref_kind),
             )
         };
         git::checkout_commit(&repo, &sha).with_context(|| {
             format!("failed to checkout {kind} {sha} for repository {source_base}")
         })?;
-        sha
+        (sha, selector)
     } else {
         info!(
             "{}Installing from local path: {}",
             Emoji("📁 ", ""),
             source_base
         );
-        "local".to_string()
+        ("local".to_string(), None)
     };
 
     debug!(
@@ -319,6 +324,7 @@ fn prepare_plugin_from_resolved(
         repo: repo_for_id,
         source: source_base.clone(),
         commit_sha,
+        selector,
         files: vec![],
     };
 
@@ -991,6 +997,7 @@ mod tests {
             repo: resolved.plugin_repo.clone(),
             source: remote_url.clone(),
             commit_sha: first.clone(),
+            selector: None,
             files: vec![],
         };
         let lock_file = LockFile {
@@ -1039,6 +1046,7 @@ mod tests {
             repo: target.plugin_repo.clone(),
             source: target.source.clone(),
             commit_sha: head,
+            selector: None,
             files: vec![],
         };
         for (force, plugins) in [(false, vec![]), (true, vec![installed])] {
@@ -1074,6 +1082,7 @@ mod tests {
                 repo: resolved.plugin_repo.clone(),
                 source: remote_url,
                 commit_sha: "deadbeef".to_string(),
+                selector: None,
                 files: vec![],
             }],
         };
@@ -1142,6 +1151,7 @@ mod tests {
                 repo: bad_resolved.plugin_repo.clone(),
                 source: bad_remote_url,
                 commit_sha: "deadbeef".to_string(),
+                selector: None,
                 files: vec![],
             }],
         };
@@ -1243,6 +1253,7 @@ mod tests {
             repo,
             source: "source".to_string(),
             commit_sha: "sha".to_string(),
+            selector: None,
             files: vec![
                 PluginFile {
                     sha256: None,
@@ -1306,6 +1317,7 @@ mod tests {
                 repo: repo_for_id.clone(),
                 source: remote_url.clone(),
                 commit_sha: expected_commit.clone(),
+                selector: None,
                 files: vec![],
             }],
         });
@@ -1367,6 +1379,7 @@ mod tests {
                 repo: repo_for_id,
                 source: remote_url,
                 commit_sha: "deadbeef".to_string(),
+                selector: None,
                 files: vec![],
             }],
         });
@@ -1426,6 +1439,7 @@ mod tests {
                 repo: repo_for_id.clone(),
                 source: source_dir.to_string_lossy().to_string(),
                 commit_sha: "local".to_string(),
+                selector: None,
                 files: vec![],
             }],
         });
@@ -1590,6 +1604,7 @@ mod tests {
                     repo: repo_keep.clone(),
                     source: repo_keep.default_remote_source(),
                     commit_sha: "keep-sha".to_string(),
+                    selector: None,
                     files: vec![],
                 },
                 Plugin {
@@ -1597,6 +1612,7 @@ mod tests {
                     repo: repo_extra.clone(),
                     source: repo_extra.default_remote_source(),
                     commit_sha: "extra-sha".to_string(),
+                    selector: None,
                     files: vec![],
                 },
             ],
@@ -1666,6 +1682,7 @@ mod tests {
                 repo: repo.clone(),
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
+                selector: None,
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
@@ -1743,6 +1760,7 @@ mod tests {
                 repo: repo.clone(),
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
+                selector: None,
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
@@ -1830,6 +1848,7 @@ mod tests {
             repo: plugin_repo.clone(),
             source: remote_url.clone(),
             commit_sha: "old-lock-sha".to_string(),
+            selector: None,
             files: vec![],
         };
         test_env.setup_lock_file(crate::lock_file::LockFile {
@@ -1921,6 +1940,7 @@ mod tests {
             repo: plugin_repo.clone(),
             source: remote_url.clone(),
             commit_sha: first_commit.clone(),
+            selector: None,
             files: vec![],
         };
         test_env.setup_lock_file(crate::lock_file::LockFile {

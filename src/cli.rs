@@ -42,6 +42,16 @@ pub(crate) enum Commands {
     #[command(subcommand, about = "Check plugin configuration")]
     Config(ConfigCommand),
 
+    #[command(about = "Check the lockfile against the configured plugins")]
+    Lock {
+        #[arg(
+            long,
+            required = true,
+            help = "Check for drift without writing or fetching"
+        )]
+        check: bool,
+    },
+
     /// Install fish plugin(s)
     Install(InstallArgs),
 

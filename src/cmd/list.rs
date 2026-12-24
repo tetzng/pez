@@ -360,6 +360,7 @@ mod tests {
                 },
                 source: "source".to_string(),
                 commit_sha: "commit_sha".to_string(),
+                selector: None,
                 files: vec![],
             },
             Plugin {
@@ -371,6 +372,7 @@ mod tests {
                 },
                 source: "source2".to_string(),
                 commit_sha: "commit_sha2".to_string(),
+                selector: None,
                 files: vec![],
             },
         ];
@@ -473,6 +475,7 @@ mod tests {
             repo: repo.clone(),
             source: repo.default_remote_source(),
             commit_sha: "abcdefghi".to_string(),
+            selector: None,
             files: vec![],
         }];
 
@@ -566,6 +569,7 @@ mod tests {
                     repo: remote_repo.clone(),
                     source: remote_repo.default_remote_source(),
                     commit_sha: "abcdefghi".to_string(),
+                    selector: None,
                     files: vec![],
                 },
                 Plugin {
@@ -573,6 +577,7 @@ mod tests {
                     repo: local_repo.clone(),
                     source: "/tmp/local".to_string(),
                     commit_sha: "localsha".to_string(),
+                    selector: None,
                     files: vec![],
                 },
             ],
@@ -798,6 +803,7 @@ mod tests {
             repo: repo.clone(),
             source: remote,
             commit_sha: base_commit.clone(),
+            selector: None,
             files: vec![],
         }];
 
@@ -839,6 +845,7 @@ mod tests {
             repo: repo.clone(),
             source: remote,
             commit_sha: base_commit.clone(),
+            selector: None,
             files: vec![],
         }];
 
@@ -881,6 +888,7 @@ mod tests {
             repo: repo.clone(),
             source: remote,
             commit_sha: base_commit.clone(),
+            selector: None,
             files: vec![],
         }];
 
@@ -928,6 +936,7 @@ mod tests {
                 repo: repo.clone(),
                 source: remote.clone(),
                 commit_sha: base_commit.clone(),
+                selector: None,
                 files: vec![],
             }],
         });
@@ -981,6 +990,7 @@ mod tests {
                 repo: repo.clone(),
                 source: remote.clone(),
                 commit_sha: tag_commit.clone(),
+                selector: None,
                 files: vec![],
             }],
         });
@@ -1029,6 +1039,7 @@ mod tests {
                 repo: repo.clone(),
                 source: remote.clone(),
                 commit_sha: v1_commit.clone(),
+                selector: None,
                 files: vec![],
             }],
         });
@@ -1075,6 +1086,7 @@ mod tests {
                 repo: repo.clone(),
                 source: remote,
                 commit_sha: base_commit.clone(),
+                selector: None,
                 files: vec![],
             }],
         });

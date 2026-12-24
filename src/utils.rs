@@ -1024,6 +1024,7 @@ mod tests {
                     },
                     source: "https://example.com/owner/repo".to_string(),
                     commit_sha: "sha".to_string(),
+                    selector: None,
                     files: vec![],
                 },
                 plugin_spec: PluginSpec {
@@ -1101,6 +1102,7 @@ mod tests {
             repo,
             source: "https://example.com/owner/repo".to_string(),
             commit_sha: "sha".to_string(),
+            selector: None,
             files: vec![],
         };
 

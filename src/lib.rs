@@ -73,6 +73,12 @@ pub async fn run() -> anyhow::Result<()> {
             }
             println!("Valid configuration at {}", path.display());
         }
+        cli::Commands::Lock { .. } => {
+            let (config, _) = utils::load_config()?;
+            let (lock, path) = utils::load_lock_file()?;
+            lock.check_config(&config)?;
+            println!("Lockfile matches configuration at {}", path.display());
+        }
         cli::Commands::Install(args) => {
             cmd::install::run(args).await?;
         }

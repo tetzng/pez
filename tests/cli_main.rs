@@ -1246,6 +1246,107 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
 }
 
 #[test]
+fn cli_lock_check_is_read_only_and_checks_both_directions() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("absent-cache");
+    let fish = root.join("absent-fish");
+    let check = || run_pez(&["lock", "--check"], root, &data, &fish);
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let spec = "[[plugins]]\nrepo = 'owner/plugin'\n";
+    let legacy = "version = 1\n[[plugins]]\nname = 'plugin'\nrepo = 'owner/plugin'\nsource = 'https://github.com/owner/plugin'\ncommit_sha = 'abcdef0123456789abcdef0123456789abcdef01'\nfiles = []\n";
+    assert!(!check().status.success());
+    fs::write(&config, spec).unwrap();
+    assert!(!check().status.success());
+    assert!(!lock.exists());
+    fs::write(&lock, legacy).unwrap();
+    assert_success(&check(), "legacy default");
+    fs::write(&config, format!("{spec}commit = 'ABCDEF0'\n")).unwrap();
+    assert_success(&check(), "matching commit");
+    for change in [
+        "plugins = []\n".to_string(),
+        format!("{spec}[[plugins]]\nrepo = 'owner/missing'\n"),
+        format!("{spec}branch = 'main'\n"),
+        format!("{spec}commit = '0123456'\n"),
+        format!("{spec}name = 'different'\n"),
+    ] {
+        fs::write(&config, &change).unwrap();
+        assert!(!check().status.success(), "{change}");
+        assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+        assert_eq!(fs::read_to_string(&config).unwrap(), change);
+    }
+    fs::write(&config, spec).unwrap();
+    for invalid in [
+        legacy.replace("version = 1", "version = 99"),
+        legacy.replace("abcdef0123456789abcdef0123456789abcdef01", "abcdef0"),
+        legacy.replace("https://", "https://private-marker@"),
+        format!("{legacy}{}", &legacy[legacy.find("[[plugins]]").unwrap()..]),
+    ] {
+        fs::write(&lock, &invalid).unwrap();
+        let out = check();
+        assert!(!out.status.success());
+        assert!(!output_text(&out).contains("private-marker"));
+        assert_eq!(fs::read_to_string(&lock).unwrap(), invalid);
+    }
+    assert!(!data.exists() && !fish.exists());
+}
+
+#[test]
+fn cli_lock_check_tracks_the_resolved_selector_across_reinstalls_and_upgrades() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("owner/plugin");
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let config = root.join("pez.toml");
+    let original = commit_plugin(&path, "first");
+    let url = url::Url::from_file_path(&path).unwrap();
+    let spec = format!("[[plugins]]\nurl = '{url}'\nbranch = 'main'\n");
+    fs::write(&config, &spec).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let check = || run(&["lock", "--check"]);
+    assert_success(&run(&["install"]), "install a branch");
+    assert_success(&check(), "matching branch");
+    let changed = spec.replace("branch = 'main'", "version = 'latest'");
+    fs::write(&config, changed).unwrap();
+    assert!(!check().status.success());
+    let installed = fish.join("functions/plugin.fish");
+    fs::write(&installed, "local edit").unwrap();
+    assert_success(&run(&["upgrade"]), "refresh selector at the same commit");
+    assert_success(&check(), "recorded a new selector");
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "local edit");
+    fs::write(&installed, "first").unwrap();
+    for selector in ["tag = 'main'", "version = 'main'", "branch = 'other'", ""] {
+        fs::write(&config, spec.replace("branch = 'main'", selector)).unwrap();
+        assert!(!check().status.success());
+    }
+    let next = commit_plugin(&path, "second");
+    fs::write(
+        &config,
+        spec.replace("branch = 'main'", &format!("commit = '{next}'")),
+    )
+    .unwrap();
+    fs::rename(&data, root.join("old-cache")).unwrap();
+    assert_success(&run(&["install"]), "restore pinned revision");
+    assert!(!check().status.success());
+    assert_eq!(
+        read_plugins(&root.join("pez-lock.toml"))[0]["commit_sha"].as_str(),
+        Some(original.as_str())
+    );
+    assert_success(&run(&["upgrade"]), "upgrade to the configured commit");
+    fs::rename(&path, root.join("unavailable")).unwrap();
+    assert_success(&check(), "matching selector with unreachable remote");
+    let lock = root.join("pez-lock.toml");
+    let edited = fs::read_to_string(&lock).unwrap().replace(
+        &format!("commit_sha = \"{next}\""),
+        &format!("commit_sha = \"{original}\""),
+    );
+    fs::write(&lock, edited).unwrap();
+    assert!(!check().status.success());
+}
+
+#[test]
 fn cli_upgrade_keeps_a_pin_when_a_tag_moves() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

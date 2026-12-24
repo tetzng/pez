@@ -39,6 +39,23 @@ remotes or require local plugin directories to exist.
 A valid configuration alone cannot establish that a revision exists,
 a commit prefix is unique or an install will be free of file conflicts.
 
+## lock
+
+```sh
+pez lock --check
+```
+
+Compare `pez.toml` with `pez-lock.toml` without writing files or accessing
+the network. Both files must exist. Each configured plugin must have one
+matching lock entry with the same name, repository, source and revision
+selector. The check rejects extra entries, duplicate destinations and
+invalid pins. See [older lockfiles](configuration.md#pez-locktoml) for
+entries without a recorded selector.
+
+This check works before installing plugins. It cannot tell whether a
+branch or tag has moved. Use `pez verify` to check installed bytes and
+`pez list --outdated` to compare with upstream.
+
 ## install
 
 ```sh
