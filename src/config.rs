@@ -1,3 +1,5 @@
+mod edit;
+
 use anyhow::Context;
 use serde_derive::{Deserialize, Serialize};
 use std::{collections::HashMap, fs, path};
@@ -6,14 +8,14 @@ use crate::models::{PluginRepo, ResolvedInstallTarget};
 use crate::resolver::{RefKind, ref_kind_to_repo_source, ref_kind_to_url_source};
 
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Config {
     pub(crate) plugins: Option<Vec<PluginSpec>>,
 }
 
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub(crate) struct PluginSpec {
     pub(crate) name: Option<String>,
     #[serde(flatten)]
@@ -90,7 +92,17 @@ impl std::fmt::Display for Duplicate {
 impl Config {
     pub(crate) fn save(&self, path: &path::Path) -> anyhow::Result<()> {
         self.validate()?;
-        let contents = toml::to_string(self)?;
+        let contents = match fs::read_to_string(path) {
+            Ok(original) => {
+                let rendered = edit::render(&original, self)?;
+                if rendered == original {
+                    return Ok(());
+                }
+                rendered
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => toml::to_string(self)?,
+            Err(err) => return Err(err.into()),
+        };
         crate::utils::save_state_file(path, &contents)
     }
 

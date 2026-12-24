@@ -148,6 +148,18 @@ Run [`pez config validate`](commands.md#config-validate) after editing
 the file and before installing or upgrading plugins.
 - `path` sources cannot use selectors.
 
+### Editing existing files
+
+When adding, updating or removing plugins, pez keeps the file header,
+comments on retained entries and the spelling of unchanged values. It
+supports both `[[plugins]]` and arrays of inline tables. Removing a field
+or an entire entry can remove comments attached to it. Review changes
+before using `migrate --force`, which replaces the plugin list.
+
+pez reads the result back and checks it against the requested configuration
+before replacing the file. A failed lockfile save during uninstall restores
+the original configuration text.
+
 ## Selectors
 
 | Field | Meaning |

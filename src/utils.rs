@@ -651,14 +651,14 @@ mod tests {
         for name in ["pez.toml", "pez-lock.toml"] {
             let path = tmp.path().join(name);
             let target = tmp.path().join(format!("tracked-{name}"));
-            fs::write(&target, "previous contents").unwrap();
+            fs::write(&target, "plugins = []\n").unwrap();
             fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
             symlink(target.file_name().unwrap(), &path).unwrap();
             let mut reader = fs::File::open(&path).unwrap();
 
             if name == "pez.toml" {
                 config::init().save(&path).unwrap();
-                config::load(&path).unwrap();
+                assert!(config::load(&path).unwrap().plugins.is_none());
             } else {
                 lock_file::init().save(&path).unwrap();
                 lock_file::load(&path).unwrap();
@@ -666,7 +666,7 @@ mod tests {
 
             let mut original = String::new();
             reader.read_to_string(&mut original).unwrap();
-            assert_eq!(original, "previous contents");
+            assert_eq!(original, "plugins = []\n");
             assert!(path.is_symlink());
             assert_eq!(
                 fs::metadata(&target).unwrap().permissions().mode() & 0o777,
@@ -686,10 +686,10 @@ mod tests {
         symlink(&target, &path).unwrap();
         assert!(config::init().save(&path).is_err());
         assert!(!target.exists());
-        fs::write(&target, "original").unwrap();
+        fs::write(&target, "plugins = []\n").unwrap();
         fs::set_permissions(&target, fs::Permissions::from_mode(0o444)).unwrap();
         assert!(config::init().save(&path).is_err());
-        assert_eq!(fs::read_to_string(&target).unwrap(), "original");
+        assert_eq!(fs::read_to_string(&target).unwrap(), "plugins = []\n");
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 2);
     }
 

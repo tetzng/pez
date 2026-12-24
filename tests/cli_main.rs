@@ -84,6 +84,92 @@ fn cli_checks_git_timeout_before_starting_workers() {
 }
 
 #[test]
+fn cli_preserves_toml_when_adding_and_removing_plugins() {
+    for body in [
+        "[[plugins]]\r\nrepo='owner/keep' # a note\r\n",
+        "[[plugins]]\nrepo='owner/keep' # a note",
+        "[[plugins]] # keep this entry\nrepo  = 'owner/keep'    # a note\n",
+        "plugins = [ {repo='owner/keep'} ] # a note\n",
+        "",
+    ] {
+        let tmp = tempdir().unwrap();
+        let root = tmp.path();
+        let data = root.join("data");
+        let fish = root.join("fish");
+        let local = root.join("added");
+        let file = root.join("pez.toml");
+        let original = format!("# my fish plugins\n\n{body}");
+        fs::write(&file, &original).unwrap();
+        fs::create_dir_all(local.join("functions")).unwrap();
+        fs::write(local.join("functions/extra.fish"), "true").unwrap();
+
+        let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+        assert_success(&run(&["install", local.to_str().unwrap()]), "install");
+        let changed = fs::read_to_string(&file).unwrap();
+        assert!(changed.starts_with("# my fish plugins\n\n"), "{changed}");
+        if !body.is_empty() {
+            assert!(
+                changed.contains("'owner/keep'") && changed.contains("# a note"),
+                "{changed}"
+            );
+        }
+        assert_success(&run(&["config", "validate"]), "validate edit");
+        assert_success(&run(&["uninstall", "--force", "local/added"]), "uninstall");
+        let restored = fs::read_to_string(&file).unwrap();
+        if body.is_empty() {
+            assert!(restored.starts_with(&original));
+        } else {
+            assert_eq!(restored, original);
+        }
+    }
+}
+
+#[test]
+fn cli_restores_config_bytes_if_uninstall_cannot_save_the_lock() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let local = make_local_plugin(root, "sample");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install", local.to_str().unwrap()]), "install");
+    let file = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let before = format!(
+        "# my note\n[[plugins]]\npath   = '{}' # keep\n",
+        local.display()
+    );
+    fs::write(&file, &before).unwrap();
+    let original = fs::metadata(&lock).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&lock, readonly).unwrap();
+    let result = run(&["uninstall", "--force", "local/sample"]);
+    fs::set_permissions(&lock, original).unwrap();
+    assert!(!result.status.success());
+    assert!(output_text(&result).contains("read-only"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+    assert!(fish.join("conf.d/sample.fish").exists());
+}
+
+#[test]
+fn cli_preserves_comments_on_migrated_selectors() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let file = root.join("pez.toml");
+    let before =
+        "# prompt\n[[plugins]]\nrepo = 'owner/prompt'\nversion = \"v1\"  # review on upgrade\n";
+    fs::write(&file, before).unwrap();
+    fs::write(root.join("fish_plugins"), "owner/prompt@v2\n").unwrap();
+    let result = run_pez(&["migrate"], root, &root.join("data"), root);
+    assert_success(&result, "migrate");
+    assert_eq!(
+        fs::read_to_string(&file).unwrap(),
+        before.replace("v1", "v2")
+    );
+}
+
+#[test]
 fn cli_validates_config_without_mutating_or_connecting() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
