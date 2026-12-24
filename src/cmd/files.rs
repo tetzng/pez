@@ -115,6 +115,7 @@ fn repos_from_from_arg_with_reader(
         }
     };
     match parsed.command {
+        Commands::Install(args) if args.locked => Ok(None),
         Commands::Install(install_args) => install_args
             .plugins
             .as_ref()

@@ -1246,6 +1246,114 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
 }
 
 #[test]
+fn cli_locked_install_restores_the_exact_pin_without_changing_state() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("owner/plugin");
+    let original = commit_plugin(&path, "first");
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let file = fish.join("functions/plugin.fish");
+    let url = url::Url::from_file_path(&path).unwrap();
+    fs::write(
+        &config,
+        format!("[[plugins]]\nurl = '{url}'\nbranch = 'main'\n"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let restore = || run(&["install", "--locked"]);
+    assert!(!restore().status.success());
+    assert!(!lock.exists());
+    assert_success(&run(&["install"]), "install");
+    let before = fs::read(&config).unwrap();
+    let pinned = format!("# Keep this header\n{}", fs::read_to_string(&lock).unwrap());
+    fs::write(&lock, &pinned).unwrap();
+    let upstream = commit_plugin(&path, "upstream");
+    fs::rename(&data, root.join("original-cache")).unwrap();
+    fs::remove_file(&file).unwrap();
+    assert_success(&restore(), "restore from origin");
+    let cache = data.join("owner/plugin");
+    let repo = git2::Repository::open(&cache).unwrap();
+    assert_eq!(repo.head().unwrap().target().unwrap().to_string(), original);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "first");
+    fs::rename(&path, root.join("unavailable")).unwrap();
+    fs::remove_file(&file).unwrap();
+    repo.remote_set_url("origin", "file:///other/source")
+        .unwrap();
+    assert!(!restore().status.success());
+    assert!(!file.exists());
+    repo.remote_set_url("origin", url.as_str()).unwrap();
+    repo.set_head_detached(git2::Oid::from_str(&upstream).unwrap())
+        .unwrap();
+    assert!(!restore().status.success());
+    assert!(!file.exists());
+    repo.set_head_detached(git2::Oid::from_str(&original).unwrap())
+        .unwrap();
+    assert_success(&restore(), "restore from cache");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "first");
+    let previous = root.join("same-file");
+    fs::hard_link(&file, &previous).unwrap();
+    assert_success(&restore(), "already verified");
+    fs::write(&previous, "edit").unwrap();
+    assert!(!restore().status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "edit");
+    fs::remove_file(&file).unwrap();
+    fs::write(cache.join("functions/plugin.fish"), "unexpected").unwrap();
+    assert!(!restore().status.success());
+    assert!(!file.exists());
+    assert_eq!(fs::read(&config).unwrap(), before);
+    assert_eq!(fs::read_to_string(&lock).unwrap(), pinned);
+}
+
+#[test]
+fn cli_locked_install_checks_all_sources_before_restoring_missing_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let one = make_local_plugin(root, "one");
+    let two = make_local_plugin(root, "two");
+    assert_success(
+        &run(&["install", one.to_str().unwrap(), two.to_str().unwrap()]),
+        "install",
+    );
+    let lock = root.join("pez-lock.toml");
+    let before = fs::read_to_string(&lock).unwrap();
+    let file = fish.join("conf.d/one.fish");
+    fs::remove_file(&file).unwrap();
+    let extra = two.join("conf.d/new.fish");
+    fs::write(&extra, "extra").unwrap();
+    let restore = || run(&["install", "--locked"]);
+    assert!(!restore().status.success());
+    assert!(!file.exists());
+    fs::remove_file(&extra).unwrap();
+    fs::write(two.join("conf.d/two.fish"), "changed").unwrap();
+    assert!(!restore().status.success());
+    assert!(!file.exists());
+    fs::write(two.join("conf.d/two.fish"), "echo installed\n").unwrap();
+    for arg in ["--prune", "--force", "owner/plugin"] {
+        assert_eq!(run(&["install", "--locked", arg]).status.code(), Some(2));
+    }
+    assert_eq!(fs::read_to_string(&lock).unwrap(), before);
+    let legacy = before
+        .lines()
+        .filter(|s| !s.trim_start().starts_with("sha256"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&lock, &legacy).unwrap();
+    assert!(!restore().status.success());
+    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+    assert!(!file.exists());
+    fs::write(&lock, &before).unwrap();
+    assert_success(&restore(), "restore reviewed local files");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "echo installed\n");
+    assert_eq!(fs::read_to_string(&lock).unwrap(), before);
+}
+
+#[test]
 fn cli_lock_check_is_read_only_and_checks_both_directions() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

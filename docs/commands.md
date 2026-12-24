@@ -77,7 +77,31 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `-f`, `--force` | Reinstall even when the plugin already exists. |
+| `--locked` | Restore missing files at locked revisions. Requires a matching config and lockfile. Incompatible with plugin arguments, `--force` and `--prune`. |
 | `-p`, `--prune` | After a config-driven install, remove lockfile entries no longer listed in `pez.toml`. Cannot be used with explicit plugin targets. |
+
+### Restore from the lockfile
+
+```sh
+pez lock --check
+pez install --locked
+pez verify
+```
+
+Use a trusted lockfile and config. A missing Git cache is cloned at the
+recorded commit. An existing checkout must have the recorded origin and
+commit. Local paths must still be available. Every source must provide
+exactly the recorded fish assets with matching checksums. Older entries
+without checksums require [manual review](upgrading.md).
+
+pez checks all plugins before copying missing files. It leaves verified
+files in place and refuses to overwrite local edits. It never rewrites
+either state file or runs plugin hooks in this mode. The directories
+must be writable for locking, recovery and cache creation. Review
+`conf.d` before starting a new shell. Fish may load those scripts at
+startup.
+
+### Plugin selectors
 
 Selector syntax for shorthand and host-prefixed targets:
 

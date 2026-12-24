@@ -14,6 +14,7 @@ result with `pez doctor` before removing another plugin manager.
 - A lockfile with installed commits and SHA-256 hashes of copied files
 - [`pez config validate`](docs/commands.md#config-validate) to check configuration offline
 - [`pez lock --check`](docs/commands.md#lock) to detect drift between the config and lockfile
+- [`pez install --locked`](docs/commands.md#restore-from-the-lockfile) to restore missing files at pinned revisions
 - [`pez verify`](docs/commands.md#verify) to find local edits and missing files
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
 - `doctor` checks for missing files, duplicate destinations, and theme assets
