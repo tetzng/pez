@@ -1,5 +1,8 @@
 # Install and Build
 
+Already using pez? [Read the upgrade notes](upgrading.md) before changing
+installed plugins.
+
 ## Requirements
 
 - A prebuilt `pez` binary does not require Cargo.
@@ -190,7 +193,7 @@ Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.
 
 To publish, tag a trusted commit with `v` followed by the exact version in
-`Cargo.toml`, for example `v0.5.1`. A separate job attests each file in
+`Cargo.toml`, for example `v0.6.0`. A separate job attests each file in
 `release-assets` before publication. Only that job has `id-token: write`
 and `attestations: write`. The attestation remains in
 [Sigstore's public transparency log](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
