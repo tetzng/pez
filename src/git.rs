@@ -134,9 +134,10 @@ pub(crate) fn get_remote_branch_commit(
 pub(crate) fn get_tag_commit(repo: &git2::Repository, tag: &str) -> anyhow::Result<Option<String>> {
     fetch_all(repo)?;
     let name = format!("refs/tags/{tag}");
-    match repo.revparse_single(&name) {
-        Ok(obj) => Ok(Some(obj.peel_to_commit()?.id().to_string())),
-        Err(_) => Ok(None),
+    match repo.find_reference(&name) {
+        Ok(reference) => Ok(Some(reference.peel_to_commit()?.id().to_string())),
+        Err(err) if err.code() == git2::ErrorCode::NotFound => Ok(None),
+        Err(err) => Err(err.into()),
     }
 }
 
@@ -175,10 +176,14 @@ pub(crate) fn resolve_selection(
             }
         }
         Selection::Commit(sha) => {
-            let obj = repo
-                .revparse_single(sha)
-                .map_err(|e| anyhow::anyhow!("Failed to resolve commit '{sha}': {e}"))?;
-            let id = obj.peel_to_commit()?.id().to_string();
+            if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                anyhow::bail!("Expected a hexadecimal commit ID with at least seven digits");
+            }
+            let id = repo
+                .find_commit_by_prefix(sha)
+                .map_err(|e| anyhow::anyhow!("Failed to resolve commit '{sha}': {e}"))?
+                .id()
+                .to_string();
             tracing::debug!(commit = %id, "Resolved explicit commit");
             Ok(id)
         }
@@ -451,6 +456,20 @@ mod tests {
         let (repo, commit_oid) = init_repo_with_commit(tmp.path());
         let sha = get_latest_commit_sha(&repo).unwrap();
         assert_eq!(sha, commit_oid.to_string());
+    }
+
+    #[test]
+    fn explicit_commits_accept_ids_but_never_expressions() {
+        let tmp = tempdir().unwrap();
+        let (repo, oid) = init_repo_with_commit(tmp.path());
+        let sha = oid.to_string();
+        let resolve = |value: &str| resolve_selection(&repo, &Selection::Commit(value.into()));
+        for id in [&sha[..7], &sha] {
+            assert_eq!(resolve(id).unwrap(), sha);
+        }
+        for value in ["HEAD", "HEAD^{commit}", &sha[..6], &format!("{sha}0")] {
+            assert!(resolve(value).is_err(), "{value}");
+        }
     }
 
     #[test]

@@ -139,13 +139,8 @@ async fn prepare_upgrade<'a>(
     }
 
     let ref_kind = config
-        .plugins
-        .iter()
-        .flatten()
-        .find(|p| p.get_plugin_repo().as_ref().ok() == Some(plugin_repo))
-        .map(|p| p.to_resolved())
-        .transpose()?
-        .map_or(resolver::RefKind::None, |r| r.ref_kind);
+        .target_for(plugin_repo)?
+        .map_or(resolver::RefKind::None, |target| target.ref_kind);
     let id = plugin_repo.clone();
     let (repo, commit) = tokio::task::spawn_blocking(move || {
         let repo = git2::Repository::open(path)?;

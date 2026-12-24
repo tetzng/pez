@@ -28,7 +28,9 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         Commands::List(args) if args.outdated => {
             let cache = utils::load_pez_data_dir()?;
             return if cache.try_exists()? {
-                Ok(vec![lock(&cache)?])
+                let cache_lock = lock(&cache)?;
+                crate::recovery::check()?;
+                Ok(vec![cache_lock])
             } else {
                 Ok(Vec::new())
             };
