@@ -86,18 +86,8 @@ fn resolve_upgrade_commit(
     ref_kind: &resolver::RefKind,
 ) -> anyhow::Result<String> {
     let sel = resolver::selection_from_ref_kind(ref_kind);
-    match git::resolve_selection(repo, &sel) {
-        Ok(c) => Ok(c),
-        Err(e) if resolver::ref_kind_allows_head_fallback(ref_kind) => {
-            warn!(
-                "Failed to resolve selection for {}: {:?}. Falling back to remote HEAD.",
-                plugin_repo, e
-            );
-            git::get_latest_remote_commit(repo)
-        }
-        Err(e) => Err(e)
-            .with_context(|| format!("failed to resolve requested ref for plugin {plugin_repo}")),
-    }
+    git::resolve_selection(repo, &sel)
+        .with_context(|| format!("failed to resolve requested ref for plugin {plugin_repo}"))
 }
 
 struct Upgrade<'a> {
@@ -142,9 +132,17 @@ async fn prepare_upgrade<'a>(
         .target_for(plugin_repo)?
         .map_or(resolver::RefKind::None, |target| target.ref_kind);
     let id = plugin_repo.clone();
+    let locked = installed.commit_sha.clone();
     let (repo, commit) = tokio::task::spawn_blocking(move || {
         let repo = git2::Repository::open(path)?;
         let commit = resolve_upgrade_commit(&repo, &id, &ref_kind)?;
+        if let resolver::RefKind::Tag(tag) = &ref_kind
+            && commit != locked
+        {
+            anyhow::bail!(
+                "Tag {tag} for {id} points to {commit}, which differs from the locked commit {locked}. Review the change and set commit to the trusted ID in pez.toml before upgrading."
+            );
+        }
         Ok::<_, anyhow::Error>((repo, commit))
     })
     .await??;
