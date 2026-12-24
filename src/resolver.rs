@@ -2,7 +2,8 @@ use crate::config::PluginSource;
 
 use crate::models::PluginRepo;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde_derive::Deserialize, serde_derive::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum RefKind {
     None,
     Latest,

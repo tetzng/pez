@@ -495,6 +495,7 @@ mod tests {
                 repo: repo.clone(),
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
+                selector: None,
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,
@@ -593,6 +594,7 @@ mod tests {
                 repo: repo.clone(),
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
+                selector: None,
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::Themes,
@@ -677,6 +679,7 @@ mod tests {
                 repo: repo.clone(),
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
+                selector: None,
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,

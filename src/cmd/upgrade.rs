@@ -94,6 +94,7 @@ struct Upgrade<'a> {
     installed: &'a Plugin,
     repo: git2::Repository,
     commit: String,
+    selector: resolver::RefKind,
 }
 
 async fn prepare_upgrade<'a>(
@@ -133,7 +134,7 @@ async fn prepare_upgrade<'a>(
         .map_or(resolver::RefKind::None, |target| target.ref_kind);
     let id = plugin_repo.clone();
     let locked = installed.commit_sha.clone();
-    let (repo, commit) = tokio::task::spawn_blocking(move || {
+    let (repo, commit, selector) = tokio::task::spawn_blocking(move || {
         let repo = git2::Repository::open(path)?;
         let commit = resolve_upgrade_commit(&repo, &id, &ref_kind)?;
         if let resolver::RefKind::Tag(tag) = &ref_kind
@@ -143,7 +144,7 @@ async fn prepare_upgrade<'a>(
                 "Tag {tag} for {id} points to {commit}, which differs from the locked commit {locked}. Review the change and set commit to the trusted ID in pez.toml before upgrading."
             );
         }
-        Ok::<_, anyhow::Error>((repo, commit))
+        Ok::<_, anyhow::Error>((repo, commit, ref_kind))
     })
     .await??;
     if commit == installed.commit_sha {
@@ -153,12 +154,17 @@ async fn prepare_upgrade<'a>(
             utils::label_info(),
             plugin_repo
         );
-        return Ok(None);
+        if installed.selector.as_ref() == Some(&selector)
+            || (installed.selector.is_none() && selector == resolver::RefKind::None)
+        {
+            return Ok(None);
+        }
     }
     Ok(Some(Upgrade {
         installed,
         repo,
         commit,
+        selector,
     }))
 }
 
@@ -171,7 +177,20 @@ fn apply_upgrade(
         installed,
         repo,
         commit,
+        selector,
     } = upgrade;
+    if commit == installed.commit_sha {
+        let mut next = lock_file.clone();
+        let entry = next
+            .plugins
+            .iter_mut()
+            .find(|p| p.repo == installed.repo)
+            .context("Missing lock entry during selector update")?;
+        entry.selector = Some(selector);
+        next.save(lock_path)?;
+        *lock_file = next;
+        return Ok(());
+    }
     let config_dir = utils::load_fish_config_dir()?;
     let repo_path = repo
         .workdir()
@@ -188,6 +207,7 @@ fn apply_upgrade(
         repo: installed.repo.clone(),
         source: installed.source.clone(),
         commit_sha: commit,
+        selector: Some(selector),
         files: vec![],
     };
     let mut next = lock_file.clone();
@@ -453,6 +473,7 @@ mod tests {
                     repo: repo.clone(),
                     source: "https://example.com/owner/upgrade".into(),
                     commit_sha: first.clone(),
+                    selector: None,
                     files: vec![
                         PluginFile {
                             sha256: Some(crate::tests_support::env::checksum(b"")),
@@ -541,6 +562,7 @@ mod tests {
                 repo: repo.clone(),
                 source: "https://example.com/owner/pkg".into(),
                 commit_sha: commit_oid.to_string(),
+                selector: None,
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::Functions,
@@ -809,6 +831,7 @@ mod tests {
             repo: conflict_repo.clone(),
             source: "https://example.com/owner/conflict".into(),
             commit_sha: fixture.first_commit.clone(),
+            selector: None,
             files: vec![],
         });
         fixture.env.setup_lock_file(lock);

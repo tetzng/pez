@@ -29,6 +29,41 @@ pub(crate) fn load(path: &path::Path) -> anyhow::Result<LockFile> {
 }
 
 impl LockFile {
+    pub(crate) fn check_config(&self, config: &crate::config::Config) -> anyhow::Result<()> {
+        let mut entries = std::collections::HashMap::new();
+        let mut files = std::collections::HashSet::new();
+        for plugin in &self.plugins {
+            let repo = &plugin.repo;
+            anyhow::ensure!(
+                entries.insert(repo.as_str(), plugin).is_none(),
+                "Duplicate lock entry for {repo}"
+            );
+            self.check_cache_path(repo)?;
+            for file in &plugin.files {
+                let path = file.get_path(path::Path::new(""));
+                anyhow::ensure!(
+                    files.insert(path.clone()),
+                    "Duplicate locked file {}",
+                    path.display()
+                );
+            }
+        }
+        for spec in config.plugins.iter().flatten() {
+            let target = spec.to_resolved()?;
+            let repo = &target.plugin_repo;
+            let plugin = entries
+                .remove(&repo.as_str())
+                .ok_or_else(|| anyhow!("Missing lock entry for {repo}"))?;
+            anyhow::ensure!(plugin.name == spec.get_name()?, "Name mismatch for {repo}");
+            anyhow::ensure!(plugin.source == target.source, "Source mismatch for {repo}");
+            plugin.check_pin(&target)?;
+        }
+        if let Some(repo) = entries.keys().min() {
+            anyhow::bail!("Unexpected lock entry for {repo}");
+        }
+        Ok(())
+    }
+
     pub(crate) fn save(&self, path: &path::Path) -> anyhow::Result<()> {
         self.validate()?;
 
@@ -221,6 +256,8 @@ pub(crate) struct Plugin {
     pub(crate) repo: PluginRepo,
     pub(crate) source: String,
     pub(crate) commit_sha: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) selector: Option<crate::resolver::RefKind>,
     pub(crate) files: Vec<PluginFile>,
 }
 
@@ -258,6 +295,43 @@ pub(crate) fn copy_and_hash(
 }
 
 impl Plugin {
+    fn check_pin(&self, target: &crate::models::ResolvedInstallTarget) -> anyhow::Result<()> {
+        use crate::resolver::RefKind;
+        let repo = &self.repo;
+        let sha = &self.commit_sha;
+        if target.is_local {
+            anyhow::ensure!(
+                sha == "local" && self.selector.is_none(),
+                "Invalid local lock entry for {repo}"
+            );
+            return Ok(());
+        }
+        anyhow::ensure!(
+            sha.len() == 40 && git2::Oid::from_str(sha).is_ok_and(|id| !id.is_zero()),
+            "Invalid locked commit for {repo}"
+        );
+        let requested = &target.ref_kind;
+        if let RefKind::Commit(prefix) = requested {
+            anyhow::ensure!(
+                sha.get(..prefix.len())
+                    .is_some_and(|value| value.eq_ignore_ascii_case(prefix)),
+                "Locked commit does not match the configured commit for {repo}"
+            );
+        }
+        match &self.selector {
+            Some(recorded) => {
+                anyhow::ensure!(recorded == requested, "Selector mismatch for {repo}")
+            }
+            None if !matches!(requested, RefKind::None | RefKind::Commit(_)) => {
+                anyhow::bail!(
+                    "No recorded selector for {repo}. Review the locked commit before refreshing the lockfile"
+                )
+            }
+            None => {}
+        }
+        Ok(())
+    }
+
     pub(crate) fn get_name(&self) -> String {
         if self.name.is_empty() {
             self.repo.repo.clone()
@@ -349,6 +423,7 @@ mod tests {
             repo: plugin_repo("owner", "repo"),
             source: source.to_string(),
             commit_sha: "deadbeef".to_string(),
+            selector: None,
             files: vec![],
         }
     }
@@ -416,6 +491,7 @@ mod tests {
                     repo: plugin_repo("owner", "alpha"),
                     source: "https://example.com/owner/alpha".to_string(),
                     commit_sha: "old".to_string(),
+                    selector: None,
                     files: vec![],
                 },
                 Plugin {
@@ -423,6 +499,7 @@ mod tests {
                     repo: plugin_repo("owner", "beta"),
                     source: "https://example.com/owner/beta".to_string(),
                     commit_sha: "stable".to_string(),
+                    selector: None,
                     files: vec![],
                 },
             ],
@@ -433,6 +510,7 @@ mod tests {
             repo: plugin_repo("owner", "alpha"),
             source: "https://example.com/owner/alpha".to_string(),
             commit_sha: "new".to_string(),
+            selector: None,
             files: vec![],
         };
         let new_plugin = Plugin {
@@ -440,6 +518,7 @@ mod tests {
             repo: plugin_repo("owner", "gamma"),
             source: "https://example.com/owner/gamma".to_string(),
             commit_sha: "fresh".to_string(),
+            selector: None,
             files: vec![],
         };
 
@@ -476,6 +555,7 @@ mod tests {
                 repo: plugin_repo("owner", "alpha"),
                 source: "https://example.com/owner/alpha".to_string(),
                 commit_sha: "deadbeef".to_string(),
+                selector: None,
                 files: vec![],
             }],
         };
@@ -491,6 +571,7 @@ mod tests {
             repo: plugin_repo("owner", "repo"),
             source: "https://example.com/owner/repo".to_string(),
             commit_sha: "deadbeef".to_string(),
+            selector: None,
             files: vec![],
         };
         assert_eq!(named.get_name(), "custom");
@@ -500,6 +581,7 @@ mod tests {
             repo: plugin_repo("owner", "repo"),
             source: "https://example.com/owner/repo".to_string(),
             commit_sha: "deadbeef".to_string(),
+            selector: None,
             files: vec![],
         };
         assert_eq!(unnamed.get_name(), "repo");

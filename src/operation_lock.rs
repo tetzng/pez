@@ -36,6 +36,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
             };
         }
         Commands::Config(_)
+        | Commands::Lock { .. }
         | Commands::Verify(_)
         | Commands::List(_)
         | Commands::Files(_)
