@@ -104,6 +104,9 @@ pub(crate) struct InstallArgs {
 
     #[arg(long, conflicts_with_all = ["plugins", "prune", "force"], help = "Restore missing files without changing the lockfile or running hooks")]
     pub(crate) locked: bool,
+
+    #[arg(long, visible_alias = "frozen", conflicts_with_all = ["plugins", "prune", "force"], help = "Restore locked files using only local paths and existing Git caches")]
+    pub(crate) offline: bool,
 }
 
 #[derive(Args, Debug)]

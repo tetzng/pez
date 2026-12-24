@@ -79,6 +79,7 @@ Options:
 | `-f`, `--force` | Reinstall even when the plugin already exists. |
 | `--locked` | Restore missing files at locked revisions. Requires a matching config and lockfile. Incompatible with plugin arguments, `--force` and `--prune`. |
 | `-p`, `--prune` | After a config-driven install, remove lockfile entries no longer listed in `pez.toml`. Cannot be used with explicit plugin targets. |
+| `--offline`, `--frozen` | Restore using local sources and existing Git caches only. Implies `--locked`. |
 
 ### Restore from the lockfile
 
@@ -100,6 +101,16 @@ either state file or runs plugin hooks in this mode. The directories
 must be writable for locking, recovery and cache creation. Review
 `conf.d` before starting a new shell. Fish may load those scripts at
 startup.
+
+For an offline restore, run `pez install --offline`. This mode always
+requires a matching lockfile and skips cloning and fetching. Each Git
+checkout must already be present at its recorded commit. A missing or
+mismatched checkout stops the restore. Local paths must be accessible.
+Use a local filesystem for disconnected operation.
+
+`pez install --frozen` and `pez install --locked --offline` have the same
+behavior. To prepare for a disconnected session, run `pez install --locked`
+while online and retain the cache as well as both state files.
 
 ### Plugin selectors
 
