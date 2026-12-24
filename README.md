@@ -19,6 +19,9 @@ result with `pez doctor` before removing another plugin manager.
 - `doctor`, `files`, `list --outdated`, `upgrade`, and `prune` commands for routine maintenance
 - A guided migration path from fisher
 
+**Upgrading to 0.6.0?** Back up your fish configuration and
+[review files from older lockfiles](docs/upgrading.md) before changing plugins.
+
 ## Install
 
 Use a prebuilt binary from [GitHub Releases](https://github.com/tetzng/pez/releases)
@@ -109,6 +112,7 @@ Details: [docs/migrate-from-fisher.md](docs/migrate-from-fisher.md)
 
 ## Docs
 
+- [Upgrading from an earlier version](docs/upgrading.md)
 - [Getting started](docs/getting-started.md)
 - [Command reference](docs/commands.md)
 - [Configuration and lockfile](docs/configuration.md)

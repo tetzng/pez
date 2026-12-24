@@ -170,6 +170,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.plan.outputs.prerelease }}
           NOTES: >-
+            [Read the upgrade notes](https://github.com/tetzng/pez/blob/${{ github.sha }}/docs/upgrading.md)
+            before changing existing plugins.
+
             Download the archive for your platform and verify it against `sha256.sum`.
             [Verify the build attestation](https://github.com/tetzng/pez/blob/${{ github.sha }}/docs/install.md#install-a-release-binary)
             before extracting the archive.
