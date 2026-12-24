@@ -25,6 +25,20 @@ pez init
 Creates `pez.toml` in the config directory. The command fails if the file
 already exists.
 
+## config validate
+
+```sh
+pez config validate
+```
+
+Check `pez.toml` before installing. The command checks source syntax,
+selectors and duplicate entries. It exits with an error if the file is
+missing or invalid. It does not write files, read the lockfile, contact
+remotes or require local plugin directories to exist.
+
+A valid configuration alone cannot establish that a revision exists,
+a commit prefix is unique or an install will be free of file conflicts.
+
 ## install
 
 ```sh

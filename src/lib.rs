@@ -66,6 +66,13 @@ pub async fn run() -> anyhow::Result<()> {
         cli::Commands::Init => {
             cmd::init::run()?;
         }
+        cli::Commands::Config(cli::ConfigCommand::Validate) => {
+            let (config, path) = utils::load_config()?;
+            for plugin in config.plugins.iter().flatten() {
+                plugin.to_resolved()?;
+            }
+            println!("Valid configuration at {}", path.display());
+        }
         cli::Commands::Install(args) => {
             cmd::install::run(args).await?;
         }
