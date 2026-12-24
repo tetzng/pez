@@ -38,6 +38,10 @@ Explicit CLI installs prepare remote targets concurrently within the job limit.
 Config-driven installs prepare them sequentially. Both apply the same file
 ownership checks.
 
+The CLI sets libgit2 socket timeouts in synchronous `main` before starting
+the Tokio runtime. These settings change process-wide state and must be
+configured before any threads start.
+
 ## Upgrade Flow
 
 1. Read the current lockfile.

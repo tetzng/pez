@@ -10,6 +10,18 @@ static CALLBACKS_CONFIGURED: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 static FETCH_OPTIONS_CONFIGURED: AtomicUsize = AtomicUsize::new(0);
 
+fn retry_timeout<T>(
+    mut transfer: impl FnMut() -> Result<T, git2::Error>,
+) -> Result<T, git2::Error> {
+    match transfer() {
+        Err(err) if err.code() == git2::ErrorCode::Timeout => {
+            tracing::warn!("Git transfer timed out. Retrying once.");
+            transfer()
+        }
+        result => result,
+    }
+}
+
 pub(crate) fn clone_repository(
     repo_url: &str,
     target_path: &path::Path,
@@ -17,13 +29,11 @@ pub(crate) fn clone_repository(
     if repo_url.contains("://") || repo_url.starts_with("git@") {
         crate::models::check_remote_url(repo_url)?;
     }
-    let callbacks = setup_remote_callbacks();
-    let fetch_options = setup_fetch_options(callbacks);
-
-    let mut clone_options = git2::build::RepoBuilder::new();
-    clone_options.fetch_options(fetch_options);
-    let repo = clone_options.clone(repo_url, target_path)?;
-
+    let repo = retry_timeout(|| {
+        let mut options = git2::build::RepoBuilder::new();
+        options.fetch_options(setup_fetch_options(setup_remote_callbacks()));
+        options.clone(repo_url, target_path)
+    })?;
     Ok(repo)
 }
 
@@ -169,24 +179,28 @@ pub(crate) fn resolve_selection(
     {
         return Ok(id);
     }
-    let mut remote = repo.find_remote("origin")?;
-    let url = remote.url()?;
-    if url.contains("://") || url.starts_with("git@") {
-        crate::models::check_remote_url(url)?;
-    }
-    let mut options = FetchOptions::new();
-    options
-        .remote_callbacks(setup_remote_callbacks())
-        .prune(git2::FetchPrune::On)
-        .download_tags(git2::AutotagOption::None);
-    remote.fetch(
-        &[
-            "+refs/heads/*:refs/pez/heads/*",
-            "+refs/tags/*:refs/pez/tags/*",
-        ],
-        Some(&mut options),
-        None,
-    )?;
+    let remote = retry_timeout(|| {
+        let mut remote = repo.find_remote("origin")?;
+        let url = remote.url()?;
+        if url.contains("://") || url.starts_with("git@") {
+            crate::models::check_remote_url(url)
+                .map_err(|err| git2::Error::from_str(&err.to_string()))?;
+        }
+        let mut options = FetchOptions::new();
+        options
+            .remote_callbacks(setup_remote_callbacks())
+            .prune(git2::FetchPrune::On)
+            .download_tags(git2::AutotagOption::None);
+        remote.fetch(
+            &[
+                "+refs/heads/*:refs/pez/heads/*",
+                "+refs/tags/*:refs/pez/tags/*",
+            ],
+            Some(&mut options),
+            None,
+        )?;
+        Ok(remote)
+    })?;
     let refs = RefSet {
         repo,
         branches: "refs/pez/heads/",
@@ -292,6 +306,30 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use tempfile::tempdir;
+
+    #[test]
+    fn retries_a_timeout_once_and_propagates_other_errors() {
+        use git2::ErrorCode::{Auth, Certificate, NotFound, Timeout};
+        for (code, expected) in [(Timeout, 2), (Auth, 1), (Certificate, 1), (NotFound, 1)] {
+            let mut attempts = 0;
+            let result = retry_timeout(|| {
+                attempts += 1;
+                Err::<(), _>(git2::Error::new(code, git2::ErrorClass::Net, "test"))
+            });
+            assert_eq!(result.unwrap_err().code(), code);
+            assert_eq!(attempts, expected);
+        }
+        let mut attempts = 0;
+        let result = retry_timeout(|| {
+            attempts += 1;
+            if attempts == 1 {
+                Err(git2::Error::new(Timeout, git2::ErrorClass::Net, "test"))
+            } else {
+                Ok(42)
+            }
+        });
+        assert_eq!(result.unwrap(), 42);
+    }
 
     #[test]
     fn libgit2_is_built_with_https_support() {

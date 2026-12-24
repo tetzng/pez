@@ -250,6 +250,7 @@ The activation wrapper sets `PEZ_SUPPRESS_EMIT=1` to avoid duplicate events.
 | `PEZ_TARGET_DIR` | Destination fish config directory for copied plugin files. |
 | `PEZ_SUPPRESS_EMIT` | Suppress out-of-process hook emits. Used by activation. |
 | `PEZ_JOBS` | Default parallel job count when `--jobs` is not set. |
+| `PEZ_GIT_TIMEOUT_SECONDS` | Socket connection and I/O timeout in whole seconds. Defaults to 30. |
 | `RUST_LOG` | Log filtering. Takes precedence over `-v`. |
 
 fish and XDG variables also participate in path resolution:
@@ -274,3 +275,14 @@ Modern pez releases keep `pez.toml` and `pez-lock.toml` under the config
 precedence even when `PEZ_TARGET_DIR` is set. If older local state lives only
 under `PEZ_TARGET_DIR`, move it to `PEZ_CONFIG_DIR` or set `PEZ_CONFIG_DIR` to
 that location before running pez.
+
+## Git timeouts
+
+On transports that honor libgit2 socket timeouts, the CLI allows 30 seconds
+for a connection or an individual socket operation. A large transfer can
+take longer while data keeps arriving. DNS and external SSH clients may
+have separate timeouts.
+
+Set `PEZ_GIT_TIMEOUT_SECONDS` to a positive integer to adjust the limit.
+The CLI retries a timed-out clone or fetch once. It does not retry failed
+authentication, certificate validation or missing revisions.
