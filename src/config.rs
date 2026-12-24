@@ -3,7 +3,7 @@ use serde_derive::{Deserialize, Serialize};
 use std::{fs, path};
 
 use crate::models::{PluginRepo, ResolvedInstallTarget};
-use crate::resolver::{ref_kind_to_repo_source, ref_kind_to_url_source};
+use crate::resolver::{RefKind, ref_kind_to_repo_source, ref_kind_to_url_source};
 
 #[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -85,6 +85,18 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    pub(crate) fn target_for(
+        &self,
+        repo: &PluginRepo,
+    ) -> anyhow::Result<Option<ResolvedInstallTarget>> {
+        for spec in self.plugins.iter().flatten() {
+            if spec.get_plugin_repo()? == *repo {
+                return spec.to_resolved().map(Some);
+            }
+        }
+        Ok(None)
     }
 
     /// Ensure that the config contains a plugin entry derived from the provided resolved target.
@@ -212,11 +224,11 @@ impl PluginSpec {
                 commit,
             } => {
                 let src = plugin_repo.default_remote_source();
-                let refspec = pick_single_ref(version, branch, tag, commit)?;
+                let ref_kind = pick_single_ref(version, branch, tag, commit)?;
                 Ok(crate::models::ResolvedInstallTarget {
                     plugin_repo,
                     source: src,
-                    ref_kind: crate::resolver::RefKind::from(refspec),
+                    ref_kind,
                     is_local: false,
                 })
             }
@@ -231,11 +243,11 @@ impl PluginSpec {
                 if !normalized.contains("://") {
                     normalized = format!("https://{normalized}");
                 }
-                let refspec = pick_single_ref(version, branch, tag, commit)?;
+                let ref_kind = pick_single_ref(version, branch, tag, commit)?;
                 Ok(crate::models::ResolvedInstallTarget {
                     plugin_repo,
                     source: normalized,
-                    ref_kind: crate::resolver::RefKind::from(refspec),
+                    ref_kind,
                     is_local: false,
                 })
             }
@@ -297,7 +309,7 @@ mod internal_tests {
         };
         let r = spec.to_resolved().unwrap();
         assert_eq!(r.source, "https://github.com/o/r");
-        matches!(r.ref_kind, crate::resolver::RefKind::Latest);
+        assert_eq!(r.ref_kind, RefKind::Latest);
     }
 
     #[test]
@@ -315,7 +327,7 @@ mod internal_tests {
         };
         let r = spec.to_resolved().unwrap();
         assert_eq!(r.source, "https://gitlab.com/o/r");
-        matches!(r.ref_kind, crate::resolver::RefKind::Version(_));
+        assert_eq!(r.ref_kind, RefKind::Version("v3".into()));
     }
 
     #[test]
@@ -350,6 +362,27 @@ mod internal_tests {
         };
         let err = spec.to_resolved().unwrap_err();
         assert!(err.to_string().contains("Multiple version selectors"));
+    }
+
+    #[test]
+    fn configured_selectors_keep_their_kind() {
+        for source in [r#"repo = "o/r""#, r#"url = "https://example.org/o/r""#] {
+            for (selector, expected) in [
+                ("branch", RefKind::Branch("latest".into())),
+                ("tag", RefKind::Tag("latest".into())),
+                ("version", RefKind::Latest),
+                ("commit", RefKind::Commit("deadbeef".into())),
+            ] {
+                let value = if selector == "commit" {
+                    "deadbeef"
+                } else {
+                    "latest"
+                };
+                let text = format!("[[plugins]]\n{source}\n{selector} = \"{value}\"");
+                let plugin = parse_config(&text).unwrap().plugins.unwrap().remove(0);
+                assert_eq!(plugin.to_resolved().unwrap().ref_kind, expected);
+            }
+        }
     }
 
     #[test]
@@ -502,57 +535,38 @@ fn pick_single_ref(
     branch: &Option<String>,
     tag: &Option<String>,
     commit: &Option<String>,
-) -> anyhow::Result<Option<String>> {
-    let mut vals = vec![];
+) -> anyhow::Result<RefKind> {
+    let mut selected = Vec::new();
     if let Some(v) = version {
-        vals.push(("version", v.clone()));
-    }
-    if let Some(v) = branch {
-        vals.push(("branch", v.clone()));
-    }
-    if let Some(v) = tag {
-        vals.push(("tag", v.clone()));
-    }
-    if let Some(v) = commit {
-        vals.push(("commit", v.clone()));
-    }
-    if vals.len() > 1 {
-        let kinds = vals.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ");
-        anyhow::bail!(format!(
-            "Multiple version selectors set: {kinds}. Please specify only one of version, branch, tag, or commit."
+        selected.push((
+            "version",
+            if v.eq_ignore_ascii_case("latest") {
+                RefKind::Latest
+            } else {
+                RefKind::Version(v.clone())
+            },
         ));
     }
-    Ok(vals.into_iter().next().map(|(_, v)| v))
-}
-
-impl From<Option<String>> for crate::resolver::RefKind {
-    fn from(val: Option<String>) -> Self {
-        match val {
-            None => crate::resolver::RefKind::None,
-            Some(x) => {
-                if x.eq_ignore_ascii_case("latest") {
-                    crate::resolver::RefKind::Latest
-                } else {
-                    crate::resolver::RefKind::Version(x)
-                }
-            }
-        }
+    if let Some(v) = branch {
+        selected.push(("branch", RefKind::Branch(v.clone())));
     }
-}
-
-use crate::resolver::RefKind;
-
-#[allow(dead_code)]
-fn ref_to_kind(val: Option<String>) -> RefKind {
-    match val {
-        None => RefKind::None,
-        Some(x) => {
-            if x.eq_ignore_ascii_case("latest") {
-                return RefKind::Latest;
-            }
-            RefKind::Version(x)
-        }
+    if let Some(v) = tag {
+        selected.push(("tag", RefKind::Tag(v.clone())));
     }
+    if let Some(v) = commit {
+        selected.push(("commit", RefKind::Commit(v.clone())));
+    }
+    if selected.len() > 1 {
+        let kinds = selected
+            .iter()
+            .map(|(k, _)| *k)
+            .collect::<Vec<_>>()
+            .join(", ");
+        anyhow::bail!(
+            "Multiple version selectors set: {kinds}. Please specify only one of version, branch, tag, or commit."
+        );
+    }
+    Ok(selected.pop().map_or(RefKind::None, |(_, kind)| kind))
 }
 
 #[cfg(test)]
@@ -605,7 +619,7 @@ mod tests {
         };
         let r = spec.to_resolved().unwrap();
         assert_eq!(r.source, "https://github.com/o/r");
-        matches!(r.ref_kind, crate::resolver::RefKind::Latest);
+        assert_eq!(r.ref_kind, RefKind::Latest);
     }
 
     #[test]
@@ -623,7 +637,7 @@ mod tests {
         };
         let r = spec.to_resolved().unwrap();
         assert_eq!(r.source, "https://gitlab.com/o/r");
-        matches!(r.ref_kind, crate::resolver::RefKind::Version(_));
+        assert_eq!(r.ref_kind, RefKind::Version("v3".into()));
     }
 
     #[test]

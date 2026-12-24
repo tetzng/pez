@@ -1,10 +1,11 @@
 use crate::{cli, config, git, lock_file::Plugin, resolver, utils};
+use anyhow::Context;
 use std::io::Write;
 
 use console::Emoji;
 use serde_json::json;
 use tabled::{Table, Tabled};
-use tracing::{info, warn};
+use tracing::info;
 
 #[derive(Debug, Tabled)]
 struct PluginRow {
@@ -58,7 +59,11 @@ fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Re
             return Ok(String::new());
         }
     } else {
-        let config = utils::load_config().ok().map(|(c, _)| c);
+        let config = if args.outdated {
+            utils::load_optional_config()?.0
+        } else {
+            utils::load_config().ok().map(|(c, _)| c)
+        };
         match (args.outdated, format) {
             (true, cli::ListFormat::Table) => list_outdated_table(&plugins, config.as_ref())?,
             (true, cli::ListFormat::Json) => list_outdated_json(&plugins, config.as_ref())?,
@@ -176,74 +181,32 @@ fn get_outdated_plugins(
             continue;
         }
 
-        let repo_path = data_dir.join(plugin.repo.as_str());
-        let repo = match git2::Repository::open(&repo_path) {
-            Ok(repo) => repo,
-            Err(err) => {
-                warn!(
-                    "Failed to open repository for {} at {}: {err:?}",
-                    plugin.repo,
-                    repo_path.display()
-                );
-                continue;
-            }
-        };
-
-        let mut selection = resolver::Selection::DefaultHead;
-        let mut selection_desc = describe_selection(&selection);
-        let mut selection_from_config = false;
-
-        if let Some(cfg) = config
-            && let Some(specs) = &cfg.plugins
-            && let Some(spec) = specs
-                .iter()
-                .find(|candidate| candidate.get_plugin_repo().ok().as_ref() == Some(&plugin.repo))
-        {
-            match spec.to_resolved() {
-                Ok(resolved) => {
-                    if resolved.is_local {
-                        // Nothing to compare against for local sources; skip.
-                        continue;
-                    }
-                    selection = resolver::selection_from_ref_kind(&resolved.ref_kind);
-                    selection_desc = describe_selection(&selection);
-                    selection_from_config = true;
-                }
-                Err(err) => {
-                    warn!(
-                        "Failed to interpret selector for {}: {err:?}. Falling back to origin/HEAD.",
-                        plugin.repo
-                    );
-                }
-            }
+        let target = config
+            .map(|cfg| cfg.target_for(&plugin.repo))
+            .transpose()?
+            .flatten();
+        if target.as_ref().is_some_and(|t| t.is_local) {
+            continue;
         }
-
-        let latest = match git::resolve_selection(&repo, &selection) {
-            Ok(commit) => commit,
-            Err(err) => {
-                if selection_from_config {
-                    warn!(
-                        "Unable to resolve {selection_desc} for {}: {err:?}. Falling back to origin/HEAD.",
-                        plugin.repo
-                    );
-                } else {
-                    warn!(
-                        "Unable to resolve remote state for {} using {selection_desc}: {err:?}. Falling back to origin/HEAD.",
-                        plugin.repo
-                    );
-                }
-                match git::get_remote_head_commit(&repo) {
-                    Ok(commit) => commit,
-                    Err(head_err) => {
-                        warn!(
-                            "Failed to determine origin/HEAD for {}: {head_err:?}. Skipping outdated check.",
-                            plugin.repo
-                        );
-                        continue;
-                    }
-                }
-            }
-        };
+        let selection = target.map_or(resolver::Selection::DefaultHead, |t| {
+            resolver::selection_from_ref_kind(&t.ref_kind)
+        });
+        let repo_path = data_dir.join(plugin.repo.as_str());
+        utils::check_managed_path(&data_dir, &repo_path)?;
+        let repo = git2::Repository::open(&repo_path).with_context(|| {
+            format!(
+                "Cannot open cache for {} at {}",
+                plugin.repo,
+                repo_path.display()
+            )
+        })?;
+        let latest = git::resolve_selection(&repo, &selection).with_context(|| {
+            format!(
+                "Cannot resolve {} for {}",
+                describe_selection(&selection),
+                plugin.repo
+            )
+        })?;
 
         if plugin.commit_sha != latest {
             outdated_plugins.push(OutdatedPlugin {
@@ -380,7 +343,7 @@ mod tests {
     use crate::lock_file::{LockFile, Plugin};
     use crate::models::PluginRepo;
     use crate::tests_support::env::TestEnvironmentSetup;
-    use crate::tests_support::log::{capture_logs, env_lock};
+    use crate::tests_support::log::env_lock;
     use git2::Direction;
     use std::path::Path;
 
@@ -978,7 +941,7 @@ mod tests {
     }
 
     #[test]
-    fn list_outdated_skips_tag_pinned_plugin() {
+    fn list_outdated_prefers_an_explicit_tag_over_a_same_named_branch() {
         let _lock = env_lock().lock().unwrap();
         let (tmp, origin_path, tag_commit, head_commit) = init_remote_with_tags();
         let mut env = TestEnvironmentSetup::new();
@@ -989,6 +952,11 @@ mod tests {
             owner: "owner".into(),
             repo: "pkg".into(),
         };
+        let origin = git2::Repository::open_bare(&origin_path).unwrap();
+        let head = origin
+            .find_commit(git2::Oid::from_str(&head_commit).unwrap())
+            .unwrap();
+        origin.branch("v1.0.0", &head, false).unwrap();
         let remote = clone_into_data_dir(&origin_path, &env, &repo);
 
         let config = config::Config {
@@ -1072,7 +1040,7 @@ mod tests {
     }
 
     #[test]
-    fn list_outdated_falls_back_when_selector_missing() {
+    fn list_outdated_reports_the_missing_selector() {
         let _lock = env_lock().lock().unwrap();
         let (tmp, origin_path, base_commit, _) = init_remote_with_branch("feature");
         let mut env = TestEnvironmentSetup::new();
@@ -1111,15 +1079,10 @@ mod tests {
         });
 
         let plugins = env.lock_file.as_ref().unwrap().plugins.clone();
-        let (logs, result) = capture_logs(|| get_outdated_plugins(&plugins, Some(&config)));
-        let outdated = result.unwrap();
-        assert!(outdated.is_empty());
-        assert!(
-            logs.iter()
-                .any(|msg| msg.contains("Falling back to origin/HEAD")),
-            "logs: {:?}",
-            logs
-        );
+        let err = get_outdated_plugins(&plugins, Some(&config)).err().unwrap();
+        let message = format!("{err:#}");
+        assert!(message.contains("branch:missing"), "{message}");
+        assert!(message.contains("owner/pkg"), "{message}");
 
         drop(tmp);
     }

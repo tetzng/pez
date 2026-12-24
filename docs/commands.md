@@ -159,6 +159,11 @@ no plugins match `--filter` or `--outdated`. If pez cannot read or validate
 `pez-lock.toml`, all formats exit with a nonzero status and print the error
 to standard error.
 
+`list --outdated` also exits with an error if the configuration is invalid,
+a required cache is missing or a revision cannot be resolved. It names the
+failed comparison on standard error and leaves standard output empty. It
+never substitutes the default branch for an explicit branch, tag or commit.
+
 ## prune
 
 ```sh

@@ -139,9 +139,12 @@ Rules:
 | `version = "latest"` | Remote default branch. |
 | `branch = "main"` | Named branch. |
 | `tag = "v1.2.3"` | Exact tag. |
-| `commit = "<sha>"` | Exact commit. |
+| `commit = "<sha>"` | Full commit ID or an unambiguous hexadecimal prefix of at least seven digits. |
 
 When no selector is set, install and upgrade use the remote default branch.
+A branch or tag named `latest` is literal when selected with `branch` or `tag`.
+A commit selector does not accept branch names or expressions such as `HEAD~1`.
+Prefer full commit IDs for pins. A short prefix can become ambiguous over time.
 
 ## pez-lock.toml
 

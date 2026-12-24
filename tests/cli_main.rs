@@ -99,8 +99,18 @@ files = []
     )
     .unwrap();
     assert_empty(&["list", "--format", "json", "--filter", "local"]);
-    let outdated = assert_empty(&["list", "--outdated", "--format", "json"]);
-    assert!(String::from_utf8_lossy(&outdated.stderr).contains("owner/test"));
+    for expected in ["owner/test", "pez.toml"] {
+        let output = run_pez(
+            &["list", "--outdated", "--format", "json"],
+            config,
+            &data,
+            &fish,
+        );
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains(expected));
+        fs::write(config.join("pez.toml"), "plugins = false").unwrap();
+    }
 }
 
 #[test]
