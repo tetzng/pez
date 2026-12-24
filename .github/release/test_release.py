@@ -1,9 +1,12 @@
+import base64
 import hashlib
+import json
 import tarfile
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 import release
 
@@ -15,6 +18,45 @@ class TagTests(unittest.TestCase):
         for ref in ("refs/tags/v1.2.4", "refs/tags/v1.2.3-extra", "refs/heads/v1.2.3"):
             with self.assertRaises(ValueError):
                 release.plan("1.2.3", "push", ref)
+
+
+class TapTests(unittest.TestCase):
+    @staticmethod
+    def formula(version):
+        return f'class Pez < Formula\n  version "{version}"\nend\n'.encode()
+
+    def update(self, current, candidate, tag):
+        response = json.dumps({"sha": "current-sha", "content": base64.b64encode(current).decode()})
+        with (
+            patch("release.subprocess.check_output", return_value=response),
+            patch("release.subprocess.run") as write,
+        ):
+            release.update_tap(candidate, tag)
+            return write
+
+    def test_stable_upgrade_uses_the_compared_revision(self):
+        candidate = self.formula("1.10.0")
+        write = self.update(self.formula("1.9.0"), candidate, "v1.10.0")
+        write.assert_called_once()
+        payload = json.loads(write.call_args.kwargs["input"])
+        self.assertEqual(payload["sha"], "current-sha")
+        self.assertEqual(base64.b64decode(payload["content"]), candidate)
+
+    def test_retries_never_republish_or_downgrade(self):
+        current = self.formula("1.10.0")
+        self.update(current, current, "v1.10.0").assert_not_called()
+        self.update(current, self.formula("1.9.9"), "v1.9.9").assert_not_called()
+
+    def test_reject_ambiguous_or_unexpected_versions(self):
+        for current, version, tag in [
+            (b"no version", "1.1.0", "v1.1.0"),
+            (self.formula("1.0.0") * 2, "1.1.0", "v1.1.0"),
+            (self.formula("1.0.0"), "1.1.0-rc.1", "v1.1.0-rc.1"),
+            (self.formula("1.0.0"), "1.1.0", "v1.2.0"),
+            (self.formula("1.0.0") + b"\n", "1.0.0", "v1.0.0"),
+        ]:
+            with self.subTest(tag=tag, current=current), self.assertRaises(ValueError):
+                self.update(current, self.formula(version), tag)
 
 
 class PackageTests(unittest.TestCase):
@@ -40,6 +82,7 @@ class PackageTests(unittest.TestCase):
         release.package(self.root, "1.2.3")
         formula = (self.assets / "pez.rb").read_text()
         self.assertIn('version "1.2.3"', formula)
+        self.assertIn('generate_completions_from_executable(bin/"pez", "completions", shells: [:fish])', formula)
         sums = (self.assets / "sha256.sum").read_text().splitlines()
         self.assertEqual(len(sums), 8)
         for line in sums:

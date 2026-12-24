@@ -8,6 +8,20 @@
   activation code.
 - Nix is optional.
 
+## Install with Homebrew
+
+The [tap](https://github.com/tetzng/homebrew-pez) installs the stable binary
+and its fish completions on Apple silicon and Intel Macs, and on Arm64 and
+x86-64 Linux.
+
+```sh
+brew install tetzng/pez/pez
+brew test tetzng/pez/pez
+```
+
+Open a new fish session to load the completions. To check the build
+attestation yourself, follow the manual installation steps below.
+
 ## Install a Release Binary
 
 Download the archive for your platform from
@@ -167,6 +181,13 @@ even if publication later fails.
 Only the GitHub release job has `contents: write`.
 Stable releases also update `Formula/pez.rb` in
 `tetzng/homebrew-pez`. Prereleases skip the tap update.
+Updates to the tap run one at a time. Retrying an older release or the
+identical formula leaves the tap unchanged. If the same version has
+different contents, compare the published checksums and the tap in a PR
+before making a correction. A concurrent edit causes the write to fail.
+Review the current formula before retrying the failed job.
+When multiple releases overlap, check the newest stable release against
+the tap. GitHub can replace a pending update with a later request.
 
 Restrict the `homebrew` environment to tags matching `v*`. Store
 `HOMEBREW_TAP_TOKEN` as a secret in that environment and grant it

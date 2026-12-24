@@ -23,6 +23,12 @@ result with `pez doctor` before removing another plugin manager.
 Use a prebuilt binary from [GitHub Releases](https://github.com/tetzng/pez/releases)
 when one is available.
 
+On macOS or Linux, install the binary and fish completions with Homebrew.
+
+```sh
+brew install tetzng/pez/pez
+```
+
 With Cargo:
 
 ```sh
