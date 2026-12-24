@@ -1,0 +1,85 @@
+use crate::{cli::Commands, utils};
+use anyhow::{Context, Result, bail};
+use std::{
+    collections::BTreeSet,
+    fs::{self, File, TryLockError},
+    path::{Path, PathBuf},
+};
+
+pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
+    let mut roots = match command {
+        Commands::Init => vec![utils::load_pez_config_dir()?],
+        Commands::Migrate(args) if args.dry_run => return Ok(Vec::new()),
+        Commands::Migrate(args) if !args.install => vec![utils::load_pez_config_dir()?],
+        Commands::Prune(args) if args.dry_run => return Ok(Vec::new()),
+        Commands::Install(_)
+        | Commands::Uninstall(_)
+        | Commands::Upgrade(_)
+        | Commands::Prune(_)
+        | Commands::Migrate(_) => vec![
+            utils::load_pez_config_dir()?,
+            utils::load_fish_config_dir()?,
+            utils::load_pez_data_dir()?,
+        ],
+        Commands::Verify(args) if args.record_unverified => vec![
+            utils::load_pez_config_dir()?,
+            utils::load_fish_config_dir()?,
+        ],
+        Commands::List(args) if args.outdated => {
+            let cache = utils::load_pez_data_dir()?;
+            return if cache.try_exists()? {
+                Ok(vec![lock(&cache)?])
+            } else {
+                Ok(Vec::new())
+            };
+        }
+        Commands::Verify(_)
+        | Commands::List(_)
+        | Commands::Files(_)
+        | Commands::Doctor(_)
+        | Commands::Activate(_)
+        | Commands::Completions { .. } => return Ok(Vec::new()),
+    };
+    let config = utils::load_pez_config_dir()?;
+    for name in ["pez.toml", "pez-lock.toml"] {
+        let path = config.join(name);
+        if path.is_symlink()
+            && let Ok(target) = path.canonicalize()
+            && let Some(parent) = target.parent()
+        {
+            roots.push(parent.to_owned());
+        }
+    }
+
+    let mut unique = BTreeSet::<PathBuf>::new();
+    for root in roots {
+        fs::create_dir_all(&root).with_context(|| format!("Cannot prepare {}", root.display()))?;
+        unique.insert(root.canonicalize()?);
+    }
+    unique.iter().map(|path| lock(path)).collect()
+}
+
+fn lock(root: &Path) -> Result<File> {
+    #[cfg(unix)]
+    let handle = File::open(root);
+    #[cfg(not(unix))]
+    let handle = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.join(".pez-write.lock"));
+    let handle = handle.with_context(|| format!("Cannot open {} for locking", root.display()))?;
+    match handle.try_lock() {
+        Ok(()) => Ok(handle),
+        Err(TryLockError::WouldBlock) => {
+            bail!(
+                "{} is in use by another pez process. Retry after it exits.",
+                root.display()
+            )
+        }
+        Err(TryLockError::Error(err)) => {
+            Err(err).with_context(|| format!("Cannot lock {}", root.display()))
+        }
+    }
+}

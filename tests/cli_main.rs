@@ -247,6 +247,76 @@ fn pruning_all_plugins_requires_confirmation_even_with_force() {
 }
 
 #[test]
+fn writers_cannot_share_config_cache_or_fish_files() {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+
+    let tmp = tempdir().unwrap();
+    let base = tmp.path();
+    let config = base.join("config");
+    let data = base.join("data");
+    let fish = base.join("fish");
+    let plugin = make_local_plugin(base, "keep");
+    let install = ["install", plugin.to_str().unwrap()];
+    assert_success(&run_pez(&install, &config, &data, &fish), "initial install");
+    fs::write(config.join("pez.toml"), "plugins = []\n").unwrap();
+    let before = fs::read(config.join("pez-lock.toml")).unwrap();
+
+    let mut command = pez_command();
+    apply_test_env(&mut command, &config, &data, &fish);
+    let mut writer = command
+        .args(["prune", "--force"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let errors = BufReader::new(writer.stderr.take().unwrap());
+    assert!(errors.lines().any(|line| line.unwrap().contains("[y/N]")));
+
+    let other = make_local_plugin(base, "other");
+    let second = ["install", other.to_str().unwrap()];
+    let independent = base.join("independent");
+    for (config_root, cache_root, fish_root) in [
+        (&config, &independent, &independent),
+        (&independent, &data, &independent),
+        (&independent, &independent, &fish),
+    ] {
+        let out = run_pez(&second, config_root, cache_root, fish_root);
+        assert!(!out.status.success(), "{}", output_text(&out));
+        assert!(
+            output_text(&out).contains("another pez"),
+            "{}",
+            output_text(&out)
+        );
+    }
+    #[cfg(unix)]
+    {
+        let alternate = base.join("linked-config");
+        fs::create_dir(&alternate).unwrap();
+        std::os::unix::fs::symlink(config.join("pez.toml"), alternate.join("pez.toml")).unwrap();
+        let out = run_pez(&second, &alternate, &independent, &independent);
+        assert!(!out.status.success());
+        assert!(output_text(&out).contains("another pez"));
+    }
+    assert_success(
+        &run_pez(&["verify"], &config, &data, &fish),
+        "read-only verify",
+    );
+    assert_success(
+        &run_pez(&second, &independent, &independent, &independent),
+        "separate roots",
+    );
+    assert_eq!(fs::read(config.join("pez-lock.toml")).unwrap(), before);
+    assert!(!fish.join("conf.d/other.fish").exists());
+    writer.kill().unwrap();
+    writer.wait().unwrap();
+    assert_success(
+        &run_pez(&second, &config, &data, &fish),
+        "retry after process exit",
+    );
+}
+
+#[test]
 fn cli_init_creates_config() {
     let temp = tempdir().unwrap();
     let config_dir = temp.path().join("config");

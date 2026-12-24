@@ -7,6 +7,26 @@ pez replaces each state file atomically. For a symlink to a writable regular
 file, it replaces the target and leaves the link intact. A dangling link or
 read-only file stops the save. The two files are saved separately.
 
+## Concurrent operations
+
+Run one writer at a time for a given configuration, fish target or cache.
+Commands that change installed plugins lock all three directories before
+reading the state. Two configurations that install into the same fish
+directory cannot write at the same time. A conflicting command fails
+immediately. Retry it after the first process exits.
+
+A plain `list`, `verify`, `doctor` or dry run can still read files during an
+operation. Those reads can observe work in progress. `list --outdated`
+fetches Git refs, so it also locks the existing cache. The operating system
+releases locks on exit, including after a crash. On Windows, leave the
+`.pez-write.lock` files in place. Their presence alone does not mean a
+writer is running.
+
+Use the same pez version across shells. Older versions and external
+editors do not participate in locking. If an operation was interrupted,
+inspect the affected files and run `pez verify` and `pez doctor --strict`
+before retrying. File locks alone cannot recover an interrupted write.
+
 ## Locations
 
 | Purpose | Precedence |
