@@ -1,5 +1,5 @@
 class Pez < Formula
-  desc "A lockfile-backed plugin manager for fish."
+  desc "Lockfile-backed plugin manager for fish"
   homepage "https://github.com/tetzng/pez"
   version "{version}"
   license "MIT"
@@ -28,9 +28,11 @@ class Pez < Formula
 
   def install
     bin.install "pez"
+    generate_completions_from_executable(bin/"pez", "completions", shells: [:fish])
   end
 
   test do
-    assert_match version.to_s, shell_output("#{{bin}}/pez --version")
+    assert_equal "pez #{{version}}", shell_output("#{{bin}}/pez --version").strip
+    assert_match "complete -c pez", (fish_completion/"pez.fish").read
   end
 end
