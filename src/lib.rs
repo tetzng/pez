@@ -9,6 +9,7 @@ mod copy;
 mod git;
 mod lock_file;
 mod models;
+mod operation_lock;
 mod resolver;
 mod utils;
 
@@ -47,6 +48,7 @@ pub async fn run() -> anyhow::Result<()> {
         .with_ansi(colors_enabled)
         .init();
 
+    let _locks = operation_lock::acquire(&cli.command)?;
     match &cli.command {
         cli::Commands::Init => {
             cmd::init::run()?;
