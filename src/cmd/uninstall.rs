@@ -101,7 +101,7 @@ pub(crate) fn read_plugins_from_reader<R: io::Read>(
         }
         match s.parse::<PluginRepo>() {
             Ok(p) => out.push(p),
-            Err(_) => warn!("{}Skipping unrecognized entry: {}", Emoji("⚠ ", ""), s),
+            Err(_) => warn!("{}Skipping unrecognized entry on stdin", Emoji("⚠ ", "")),
         }
     }
     out.sort_by_key(|a| a.as_str());

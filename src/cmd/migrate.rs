@@ -119,14 +119,11 @@ fn should_update_existing(existing: &PluginSpec, incoming: &PluginSpec) -> bool 
 fn describe_spec(spec: &PluginSpec) -> String {
     let mut base = match &spec.source {
         PluginSource::Repo { repo, .. } => repo.as_str(),
-        PluginSource::Url { url, .. } => url.clone(),
+        PluginSource::Url { url, .. } => crate::models::displayed_source(url).to_owned(),
         PluginSource::Path { path } => path.clone(),
     };
     if base.is_empty() {
-        base = spec
-            .get_plugin_repo()
-            .map(|repo| repo.as_str())
-            .unwrap_or_else(|_| String::new());
+        base = "[invalid source]".to_owned();
     }
 
     let suffix = spec_ref_descriptor(spec).map(|r| r.into_suffix());
@@ -210,7 +207,8 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
     let file = fs::File::open(&fisher_plugins_path)?;
     let reader = BufReader::new(file);
     let mut entries: Vec<MigratedEntry> = Vec::new();
-    for line in reader.lines() {
+    for (index, line) in reader.lines().enumerate() {
+        let number = index + 1;
         let line = line?;
         let trimmed = line.trim();
         if trimmed.is_empty() || trimmed.starts_with('#') {
@@ -220,9 +218,8 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
             && suffix.trim().is_empty()
         {
             warn!(
-                "{}Skipping entry with empty ref suffix: {}",
-                Emoji("⚠ ", ""),
-                trimmed
+                "{}Skipping entry with empty ref suffix on line {number}",
+                Emoji("⚠ ", "")
             );
             continue;
         }
@@ -242,9 +239,8 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
                 && !suffix.trim().is_empty()
             {
                 warn!(
-                    "{}Skipping URL entry with ref suffix: {}",
-                    Emoji("⚠ ", ""),
-                    trimmed
+                    "{}Skipping URL entry with ref suffix on line {number}",
+                    Emoji("⚠ ", "")
                 );
                 continue;
             }
@@ -260,10 +256,9 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
                 }
                 entries.push(MigratedEntry::new(trimmed.to_string(), resolved));
             }
-            Err(err) => warn!(
-                "{}Skipping unrecognized entry: {} ({err})",
-                Emoji("⚠ ", ""),
-                trimmed
+            Err(_) => warn!(
+                "{}Skipping unrecognized entry on line {number}",
+                Emoji("⚠ ", "")
             ),
         }
     }
@@ -718,6 +713,10 @@ mod tests {
         let cfg = config::load(&env.config_path).unwrap();
         let plugins = cfg.plugins.expect("plugins written");
         assert_eq!(plugins.len(), 1);
+        assert_eq!(
+            plugins[0].to_resolved().unwrap().source,
+            "git@bitbucket.org:team/pkg.git"
+        );
         match &plugins[0].source {
             PluginSource::Url { url, .. } => {
                 assert_eq!(url, "git@bitbucket.org:team/pkg.git");
@@ -945,7 +944,7 @@ mod tests {
     }
 
     #[test]
-    fn describe_spec_falls_back_to_repo_for_empty_base() {
+    fn describe_spec_marks_an_empty_source_as_invalid() {
         let spec = PluginSpec {
             name: None,
             source: PluginSource::Url {
@@ -956,7 +955,7 @@ mod tests {
                 commit: None,
             },
         };
-        assert_eq!(describe_spec(&spec), "owner/@1.0.0");
+        assert_eq!(describe_spec(&spec), "[invalid source]@1.0.0");
     }
 
     #[test]

@@ -121,11 +121,16 @@ Rules:
 
 - `repo = "owner/repo"` resolves to GitHub.
 - `repo = "host/owner/repo"` resolves to `https://host/owner/repo`.
-- `url` values without a scheme are accepted and normalized to `https://`.
-- SCP-style SSH remotes such as `git@host:owner/repo.git` are accepted by the
-  parser but are not a supported scheme-less `url` form; they are normalized as
-  HTTPS URLs. Use `ssh://git@host/owner/repo.git` or
-  `repo = "host/owner/repo"` instead.
+- A host and path without a scheme use HTTPS. SCP-style SSH remotes such
+  as `git@host:owner/repo.git` retain their SSH syntax across migration,
+  installation and config reloads.
+- Use a URL without embedded credentials, query parameters or fragments.
+  The SSH user `git` is allowed. Keep passwords and access tokens out of
+  command arguments, shell history and configuration.
+- `pez list` replaces unsafe URLs from older lockfiles with `[redacted]`.
+  This leaves existing files unchanged. If a token appeared in a URL,
+  revoke it and check your configuration, cache remotes, backups and
+  previous output before sharing them.
 - `path` values must be absolute or start with `~/` in `pez.toml`.
 - CLI installs may use relative paths; pez normalizes them before saving.
 - Unknown keys are rejected.

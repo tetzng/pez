@@ -157,6 +157,41 @@ fn validate_host_segment(segment: &str) -> Result<(), &'static str> {
     }
 }
 
+pub(crate) fn check_remote_url(raw: &str) -> anyhow::Result<()> {
+    let invalid = || anyhow::anyhow!("Use a Git URL without credentials, a query or a fragment");
+    if raw.contains(['?', '#']) || raw.chars().any(char::is_control) {
+        return Err(invalid());
+    }
+    if let Some(scp) = raw.strip_prefix("git@") {
+        let (host, path) = scp.split_once(':').ok_or_else(invalid)?;
+        if validate_host_segment(host).is_err() || path.is_empty() || path.contains('@') {
+            return Err(invalid());
+        }
+        return Ok(());
+    }
+    if !raw.contains("://") {
+        return Err(invalid());
+    }
+    let parsed = Url::parse(raw).map_err(|_| invalid())?;
+    if parsed.password().is_some()
+        || (!parsed.username().is_empty()
+            && !(parsed.scheme() == "ssh" && parsed.username() == "git"))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+pub(crate) fn displayed_source(raw: &str) -> &str {
+    if crate::git::is_local_source(raw) {
+        return raw;
+    }
+    if (raw.contains("://") || raw.contains(['@', '?', '#'])) && check_remote_url(raw).is_err() {
+        return "[redacted]";
+    }
+    raw
+}
+
 fn parse_standard_url(raw: &str) -> Option<(Option<String>, String, String)> {
     let parsed = Url::parse(raw).ok()?;
     if parsed.scheme() == "file" {
