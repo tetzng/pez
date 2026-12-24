@@ -1246,6 +1246,54 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
 }
 
 #[test]
+fn cli_offline_restores_use_only_the_existing_checkout() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("owner/plugin");
+    let sha = commit_plugin(&path, "original");
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let file = fish.join("functions/plugin.fish");
+    let url = url::Url::from_file_path(&path).unwrap();
+    let spec = format!("[[plugins]]\nurl = '{url}'\ncommit = '{sha}'\n");
+    fs::write(&config, &spec).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install"]), "seed cache");
+    let pinned = fs::read(&lock).unwrap();
+    let checkout = data.join("owner/plugin");
+    let saved = root.join("saved");
+    for args in [
+        &["install", "--offline"][..],
+        &["install", "--locked", "--offline"],
+        &["install", "--frozen"],
+    ] {
+        fs::remove_file(&file).unwrap();
+        fs::rename(&checkout, &saved).unwrap();
+        let out = run(args);
+        assert!(!out.status.success());
+        assert!(
+            output_text(&out).contains("owner/plugin"),
+            "{}",
+            output_text(&out)
+        );
+        assert!(!checkout.exists() && !file.exists());
+        fs::rename(&saved, &checkout).unwrap();
+        let hidden = root.join("unavailable");
+        fs::rename(&path, &hidden).unwrap();
+        assert_success(&run(args), "offline restore");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "original");
+        assert_eq!(fs::read(&lock).unwrap(), pinned);
+        assert_eq!(fs::read_to_string(&config).unwrap(), spec);
+        fs::rename(&hidden, &path).unwrap();
+    }
+    for arg in ["--force", "--prune", "owner/plugin"] {
+        assert_eq!(run(&["install", "--offline", arg]).status.code(), Some(2));
+    }
+}
+
+#[test]
 fn cli_locked_install_restores_the_exact_pin_without_changing_state() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

@@ -86,6 +86,8 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "one_source one_update two_source two_update",
     );
     check("pez install --locked", 0, "");
+    check("pez install --offline", 0, "");
+    check("pez install --frozen", 0, "");
     check("pez install --help", 0, "");
     check("pez --help uninstall local/one", 0, "");
     check("pez uninstall --help local/one", 0, "");

@@ -23,8 +23,8 @@ pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
 }
 
 async fn handle_installation(args: &InstallArgs) -> anyhow::Result<()> {
-    if args.locked {
-        return restore_locked();
+    if args.locked || args.offline {
+        return restore_locked(args.offline);
     }
     if let Some(plugins) = &args.plugins {
         install(plugins, &args.force).await?;
@@ -424,7 +424,7 @@ fn sync_plugin_files(
     Ok(())
 }
 
-fn restore_locked() -> anyhow::Result<()> {
+fn restore_locked(offline: bool) -> anyhow::Result<()> {
     let (config, _) = utils::load_config()?;
     let (lock, lock_path) = utils::load_lock_file()?;
     lock.check_config(&config)?;
@@ -459,6 +459,10 @@ fn restore_locked() -> anyhow::Result<()> {
             );
             plan.add_locked(&path, plugin)?;
         } else {
+            anyhow::ensure!(
+                !offline,
+                "Missing cache for {id}. Run `pez install --locked` with network access first"
+            );
             let entry = prepare_plugin_from_resolved(
                 &plugin.name,
                 &target,
@@ -897,6 +901,7 @@ mod tests {
             force: false,
             prune: false,
             locked: false,
+            offline: false,
         };
 
         tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(run(&args)))
@@ -956,6 +961,7 @@ mod tests {
             force: false,
             prune: false,
             locked: false,
+            offline: false,
         };
 
         let result =
