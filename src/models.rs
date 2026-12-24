@@ -103,6 +103,18 @@ impl PluginRepo {
         }
     }
 
+    pub(crate) fn from_git_source(url: &str) -> anyhow::Result<Self> {
+        if let Some(repo) = Self::from_remote_url(url) {
+            return Ok(repo);
+        }
+        let mut parts = url.trim_end_matches('/').rsplit('/');
+        let repo = parts.next().unwrap_or_default().trim_end_matches(".git");
+        let owner = parts.next().unwrap_or("url");
+        Self::new(None, owner.to_owned(), repo.to_owned()).map_err(|_| {
+            anyhow::anyhow!("Cannot determine the owner and repository from the Git URL")
+        })
+    }
+
     pub fn from_remote_url(raw: &str) -> Option<Self> {
         parse_standard_url(raw)
             .or_else(|| parse_scp_like(raw))

@@ -29,9 +29,18 @@ pub(crate) struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+pub(crate) enum ConfigCommand {
+    #[command(about = "Check pez.toml without installing or fetching plugins")]
+    Validate,
+}
+
+#[derive(Subcommand, Debug)]
 pub(crate) enum Commands {
     /// Initialize pez
     Init,
+
+    #[command(subcommand, about = "Check plugin configuration")]
+    Config(ConfigCommand),
 
     /// Install fish plugin(s)
     Install(InstallArgs),
@@ -318,22 +327,7 @@ impl InstallTarget {
         if has_scheme {
             crate::models::check_remote_url(raw)?;
             let url = raw.to_string();
-            if let Some(plugin_repo) = PluginRepo::from_remote_url(&url) {
-                return Ok(ResolvedInstallTarget {
-                    plugin_repo,
-                    source: url,
-                    ref_kind: crate::resolver::RefKind::None,
-                    is_local: false,
-                });
-            }
-            let repo_name = url
-                .rsplit('/')
-                .next()
-                .map(|s| s.trim_end_matches(".git"))
-                .unwrap_or("repo")
-                .to_string();
-            let plugin_repo = PluginRepo::new(None, "url".to_string(), repo_name)
-                .map_err(|e| anyhow::anyhow!(e))?;
+            let plugin_repo = PluginRepo::from_git_source(&url)?;
             return Ok(ResolvedInstallTarget {
                 plugin_repo,
                 source: url,

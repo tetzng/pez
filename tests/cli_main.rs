@@ -84,6 +84,64 @@ fn cli_checks_git_timeout_before_starting_workers() {
 }
 
 #[test]
+fn cli_validates_config_without_mutating_or_connecting() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let path = config.join("pez.toml");
+    let validate = || run_pez(&["config", "validate"], &config, &data, &fish);
+    assert!(!validate().status.success());
+    assert!(!config.exists());
+    fs::create_dir(&config).unwrap();
+    for (text, expected) in [
+        (
+            "[[plugins]]\nrepo='owner/pkg'\n[[plugins]]\nurl='https://github.com/owner/pkg.git'",
+            "repository",
+        ),
+        (
+            "[[plugins]]\nrepo='owner/pkg'\n[[plugins]]\nrepo='github.com/owner/pkg'",
+            "source",
+        ),
+        (
+            "[[plugins]]\nrepo='owner/pkg'\n[[plugins]]\nrepo='other/tool'\nname='pkg'",
+            "name",
+        ),
+        (
+            "[[plugins]]\nrepo='other/tool'\nname='pkg'\n[[plugins]]\nrepo='owner/pkg'",
+            "name",
+        ),
+    ] {
+        fs::write(&path, text).unwrap();
+        let result = validate();
+        assert!(!result.status.success());
+        let error = output_text(&result);
+        assert!(
+            error.contains(expected)
+                && error.contains("plugins[0]")
+                && error.contains("plugins[1]"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    for selector in ["commit='HEAD'", "branch='a..b'", "tag='x^1'", "version=''"] {
+        fs::write(&path, format!("[[plugins]]\nrepo='owner/pkg'\n{selector}")).unwrap();
+        assert!(!validate().status.success(), "{selector}");
+    }
+    fs::write(&path, "sensitive_marker = 'hidden'").unwrap();
+    let invalid = validate();
+    assert!(!invalid.status.success());
+    assert!(!output_text(&invalid).contains("sensitive_marker"));
+    let valid = "[[plugins]]\nrepo='owner/pkg'\n[[plugins]]\nrepo='other/pkg'\n[[plugins]]\npath='/missing/plugin'";
+    fs::write(&path, valid).unwrap();
+    assert_success(&validate(), "validate distinct repositories");
+    assert_eq!(fs::read_to_string(&path).unwrap(), valid);
+    assert!(!config.join("pez-lock.toml").exists());
+    assert!(!data.exists() && !fish.exists());
+}
+
+#[test]
 fn cli_keeps_credentials_out_of_output_and_new_state() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
@@ -1228,8 +1286,10 @@ fn cli_repeated_targets_publish_one_checkout() {
         &root.join("fish"),
     );
     assert_success(&out, "repeated install");
+    assert_eq!(read_plugins(&root.join("pez.toml")).len(), 1);
     let lock = read_plugins(&root.join("pez-lock.toml"));
     assert_eq!(lock.len(), 1);
+    assert_eq!(lock[0]["repo"].as_str(), Some("owner/first"));
     assert_eq!(lock[0]["commit_sha"].as_str(), Some(commit.as_str()));
     assert_eq!(
         fs::read_to_string(root.join("fish/functions/first.fish")).unwrap(),

@@ -110,6 +110,9 @@ fn read_optional<T>(path: &path::Path, result: anyhow::Result<T>) -> anyhow::Res
         Ok(value) => return Ok(Some(value)),
         Err(error) => error,
     };
+    if let Some(duplicate) = error.downcast_ref::<config::Duplicate>() {
+        anyhow::bail!("Invalid {}. {duplicate}", path.display());
+    }
     match error.downcast_ref::<io::Error>() {
         Some(err) if err.kind() == io::ErrorKind::NotFound && !path.is_symlink() => Ok(None),
         Some(err) => anyhow::bail!("Cannot read {} ({})", path.display(), err.kind()),

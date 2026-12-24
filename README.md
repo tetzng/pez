@@ -12,6 +12,7 @@ result with `pez doctor` before removing another plugin manager.
 ## Why pez?
 
 - A lockfile with installed commits and SHA-256 hashes of copied files
+- [`pez config validate`](docs/commands.md#config-validate) to check configuration offline
 - [`pez verify`](docs/commands.md#verify) to find local edits and missing files
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
 - `doctor` checks for missing files, duplicate destinations, and theme assets

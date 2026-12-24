@@ -134,6 +134,18 @@ Rules:
 - `path` values must be absolute or start with `~/` in `pez.toml`.
 - CLI installs may use relative paths; pez normalizes them before saving.
 - Unknown keys are rejected.
+- Each repository and normalized source must appear only once. Entries
+  with the same repository on different hosts can share an inferred name.
+  A custom `name` must be unique across both custom and inferred names.
+  Duplicate diagnostics use zero-based indices, so `plugins[0]` refers
+  to the first entry.
+- For `file://` repositories the last two path components identify the
+  owner and repository in both CLI and config installs. If an older CLI
+  recorded `url/<repo>`, inspect the existing lock and cache before
+  reinstalling. Existing cache directories are not renamed automatically.
+
+Run [`pez config validate`](commands.md#config-validate) after editing
+the file and before installing or upgrading plugins.
 - `path` sources cannot use selectors.
 
 ## Selectors

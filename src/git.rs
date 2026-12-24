@@ -147,8 +147,12 @@ impl RefSet<'_> {
     }
 }
 
+pub(crate) fn valid_commit_prefix(sha: &str) -> bool {
+    (7..=64).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 fn commit_id(repo: &git2::Repository, sha: &str) -> anyhow::Result<String> {
-    if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !valid_commit_prefix(sha) {
         anyhow::bail!("Expected a hexadecimal commit ID with at least seven digits");
     }
     let commit = repo

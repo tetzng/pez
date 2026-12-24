@@ -1,6 +1,6 @@
 use anyhow::Context;
 use serde_derive::{Deserialize, Serialize};
-use std::{fs, path};
+use std::{collections::HashMap, fs, path};
 
 use crate::models::{PluginRepo, ResolvedInstallTarget};
 use crate::resolver::{RefKind, ref_kind_to_repo_source, ref_kind_to_url_source};
@@ -70,18 +70,69 @@ fn parse_config(content: &str) -> anyhow::Result<Config> {
     Ok(config)
 }
 
+#[derive(Debug)]
+pub(crate) struct Duplicate {
+    kind: &'static str,
+    first: usize,
+    second: usize,
+}
+
+impl std::fmt::Display for Duplicate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Duplicate {} in plugins[{}] and plugins[{}]",
+            self.kind, self.first, self.second
+        )
+    }
+}
+
 impl Config {
     pub(crate) fn save(&self, path: &path::Path) -> anyhow::Result<()> {
+        self.validate()?;
         let contents = toml::to_string(self)?;
         crate::utils::save_state_file(path, &contents)
     }
 
     pub(crate) fn validate(&self) -> anyhow::Result<()> {
-        if let Some(plugins) = &self.plugins {
-            for (idx, plugin) in plugins.iter().enumerate() {
-                plugin
-                    .validate()
-                    .with_context(|| format!("invalid plugins[{idx}]"))?;
+        let mut repos = HashMap::new();
+        let mut sources = HashMap::new();
+        let mut names = HashMap::new();
+        for (index, plugin) in self.plugins.iter().flatten().enumerate() {
+            if let PluginSource::Path { path } = &plugin.source {
+                let path = expand_tilde(path)?;
+                if !path.starts_with('/') {
+                    anyhow::bail!(
+                        "invalid plugins[{index}]. A local path must be absolute or start with ~/"
+                    );
+                }
+                if path::Path::new(&path).file_name().is_none() {
+                    continue;
+                }
+            }
+            let target = plugin
+                .to_resolved()
+                .with_context(|| format!("invalid plugins[{index}]"))?;
+            let name = plugin
+                .name
+                .clone()
+                .unwrap_or_else(|| target.plugin_repo.repo.clone());
+            let explicit = plugin.name.is_some();
+            let duplicate = |kind, first| Duplicate {
+                kind,
+                first,
+                second: index,
+            };
+            if let Some(first) = repos.insert(target.plugin_repo.as_str(), index) {
+                return Err(anyhow::Error::msg(duplicate("repository", first)));
+            }
+            if let Some(first) = sources.insert(target.source, index) {
+                return Err(anyhow::Error::msg(duplicate("source", first)));
+            }
+            if let Some((first, named)) = names.insert(name, (index, explicit))
+                && (explicit || named)
+            {
+                return Err(anyhow::Error::msg(duplicate("name", first)));
             }
         }
         Ok(())
@@ -92,7 +143,7 @@ impl Config {
         repo: &PluginRepo,
     ) -> anyhow::Result<Option<ResolvedInstallTarget>> {
         for spec in self.plugins.iter().flatten() {
-            if spec.get_plugin_repo()? == *repo {
+            if spec.get_plugin_repo().as_ref().ok() == Some(repo) {
                 return spec.to_resolved().map(Some);
             }
         }
@@ -138,39 +189,6 @@ fn normalized_url(raw: &str) -> anyhow::Result<String> {
 }
 
 impl PluginSpec {
-    pub(crate) fn validate(&self) -> anyhow::Result<()> {
-        if let PluginSource::Url { url, .. } = &self.source {
-            normalized_url(url)?;
-        }
-        match &self.source {
-            PluginSource::Repo {
-                version,
-                branch,
-                tag,
-                commit,
-                ..
-            }
-            | PluginSource::Url {
-                version,
-                branch,
-                tag,
-                commit,
-                ..
-            } => {
-                let _ = pick_single_ref(version, branch, tag, commit)?;
-            }
-            PluginSource::Path { path } => {
-                let expanded = expand_tilde(path)?;
-                if !expanded.starts_with('/') {
-                    anyhow::bail!(
-                        "path must be absolute or start with ~/ (after expansion must be absolute)"
-                    );
-                }
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn get_name(&self) -> anyhow::Result<String> {
         if let Some(name) = &self.name {
             return Ok(name.clone());
@@ -188,27 +206,7 @@ impl PluginSpec {
             PluginSource::Repo { repo, .. } => Ok(repo.clone()),
             PluginSource::Url { url, .. } => {
                 let url = normalized_url(url)?;
-                if let Some(repo) = crate::models::PluginRepo::from_remote_url(&url) {
-                    return Ok(repo);
-                }
-                let repo_name = url
-                    .trim_end_matches('/')
-                    .trim_end_matches(".git")
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("repo")
-                    .to_string();
-                let owner = url
-                    .trim_end_matches('/')
-                    .rsplit('/')
-                    .nth(1)
-                    .unwrap_or("owner")
-                    .to_string();
-                Ok(crate::models::PluginRepo {
-                    host: None,
-                    owner,
-                    repo: repo_name,
-                })
+                PluginRepo::from_git_source(&url)
             }
             PluginSource::Path { path } => {
                 let expanded = expand_tilde(path)?;
@@ -577,7 +575,16 @@ fn pick_single_ref(
             "Multiple version selectors set: {kinds}. Please specify only one of version, branch, tag, or commit."
         );
     }
-    Ok(selected.pop().map_or(RefKind::None, |(_, kind)| kind))
+    let kind = selected.pop().map_or(RefKind::None, |(_, kind)| kind);
+    let valid = match &kind {
+        RefKind::Tag(name) => git2::Reference::is_valid_name(&format!("refs/tags/{name}")),
+        RefKind::Branch(name) => git2::Reference::is_valid_name(&format!("refs/heads/{name}")),
+        RefKind::Commit(id) => crate::git::valid_commit_prefix(id),
+        RefKind::Version(version) => !version.trim().is_empty(),
+        RefKind::None | RefKind::Latest => true,
+    };
+    anyhow::ensure!(valid, "Invalid revision selector");
+    Ok(kind)
 }
 
 #[cfg(test)]
@@ -744,6 +751,17 @@ mod tests {
 
         let unchanged = expand_tilde("/absolute/path").unwrap();
         assert_eq!(unchanged, "/absolute/path");
+    }
+
+    #[test]
+    fn rejects_conflicting_plugin_entries_before_saving() {
+        let text = "[[plugins]]\nrepo='owner/pkg'\n[[plugins]]\nrepo='owner/pkg'\nbranch='other'";
+        assert!(parse_config(text).is_err());
+        let config: Config = toml::from_str(text).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pez.toml");
+        assert!(config.save(&path).is_err());
+        assert!(!path.exists());
     }
 
     #[test]
