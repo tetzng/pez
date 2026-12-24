@@ -167,6 +167,14 @@ merging. Keep full-length SHA pinning enabled.
 Run the [Release workflow](../.github/workflows/release.yml) manually on
 `main` to test all seven [build targets](../.github/release/release.py).
 Manual runs skip attestation, publication, and the Homebrew update.
+Both manual and tag runs check the commit before building. It must be on
+`main` and have successful CI and Security push runs on that exact SHA.
+The plan checks the GitHub Actions app, workflow path, check suite and
+result for `cargo fmt`, `cargo clippy`, `cargo test (stable)`,
+`config schema` and `security checks`. Keep the required names in
+`release.py` in sync with the main ruleset. A check on the pull request
+cannot satisfy the release check. Wait for the main runs to finish before
+starting a rehearsal or creating a tag.
 Each runner builds with the locked dependencies and checks `pez --version`.
 Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.

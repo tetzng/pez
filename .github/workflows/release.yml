@@ -14,7 +14,11 @@ concurrency:
 
 jobs:
   plan:
-    name: Check release version
+    name: Check release version and main CI
+    permissions:
+      contents: read
+      actions: read # Identify the CI and Security push runs for this commit.
+      checks: read # Confirm each required check belongs to its expected suite and app.
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -26,7 +30,11 @@ jobs:
         with:
           persist-credentials: false
       - id: plan
-        run: python3 .github/release/release.py plan >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 .github/release/release.py plan >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.target }}
