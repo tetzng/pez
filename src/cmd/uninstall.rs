@@ -25,7 +25,11 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
     let (mut config, config_path) = utils::load_or_create_config()?;
     let (mut lock_file, lock_path) = utils::load_or_create_lock_file()?;
     let recovery = crate::recovery::Recovery::begin(&lock_path, "uninstall")?;
-    let original_config = config.clone();
+    let original_config = config
+        .plugins
+        .as_ref()
+        .map(|_| std::fs::read_to_string(&config_path))
+        .transpose()?;
     let mut removals = Vec::new();
     let mut first_error = None;
     for repo in plugins {
@@ -51,8 +55,8 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
             config.save(&config_path)?;
         }
         if let Err(err) = lock_file.save(&lock_path) {
-            if config.plugins.is_some()
-                && let Err(restore_err) = original_config.save(&config_path)
+            if let Some(original) = original_config
+                && let Err(restore_err) = utils::save_state_file(&config_path, &original)
             {
                 warn!(
                     "Failed to restore config {} after failed uninstall: {:?}",
