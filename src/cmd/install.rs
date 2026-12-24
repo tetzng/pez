@@ -149,7 +149,11 @@ impl PreparedInstall {
         )
     }
 
-    fn publish(&self, data_dir: &path::Path) -> anyhow::Result<Option<utils::StagedDirRemovals>> {
+    fn publish(
+        &self,
+        data_dir: &path::Path,
+        recovery: &crate::recovery::Recovery,
+    ) -> anyhow::Result<Option<utils::StagedDirRemovals>> {
         let Some(checkout) = &self.checkout else {
             return Ok(None);
         };
@@ -157,11 +161,15 @@ impl PreparedInstall {
         if !self.force && path.try_exists()? {
             anyhow::bail!("Repository directory already exists at {}", path.display());
         }
-        let previous = utils::stage_dirs_for_removal(if self.force {
-            std::slice::from_ref(&path)
-        } else {
-            &[]
-        })?;
+        let previous = utils::stage_dirs_for_removal(
+            recovery,
+            if self.force {
+                std::slice::from_ref(&path)
+            } else {
+                &[]
+            },
+        )?;
+        recovery.record("publish-cache", &path, None)?;
         fs::rename(checkout.path(), &path)
             .with_context(|| format!("Failed to install checkout at {}", path.display()))?;
         Ok(Some(previous))
@@ -369,8 +377,9 @@ fn sync_plugin_files(
     } else {
         None
     };
-    let staged = utils::stage_files_for_removal(&previous_files)?;
-    let copied = plan.apply()?;
+    let recovery = crate::recovery::Recovery::begin(lock_path, "install")?;
+    let staged = utils::stage_files_for_removal(&recovery, &previous_files)?;
+    let copied = plan.apply(&recovery)?;
     for entry in &mut prepared {
         copied.record(&root, &mut entry.plugin)?;
     }
@@ -379,10 +388,11 @@ fn sync_plugin_files(
     let mut published = Vec::new();
     let result = (|| {
         for entry in &prepared {
-            if let Some(previous) = entry.publish(data_dir)? {
+            if let Some(previous) = entry.publish(data_dir, &recovery)? {
                 published.push((data_dir.join(entry.plugin.repo.as_str()), previous));
             }
         }
+        recovery.record("save-lock", lock_path, None)?;
         next.save(lock_path)?;
         if let Err(err) = save_config() {
             if let Some(original) = original_lock {
@@ -402,6 +412,7 @@ fn sync_plugin_files(
         }
         return Err(err);
     }
+    recovery.state_saved(lock_path);
     *lock_file = next;
     copied.commit();
     staged.commit();
@@ -484,9 +495,10 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
                     }
                 }
 
-                let staged_file_removals = utils::stage_files_for_removal(&file_paths)?;
+                let recovery = crate::recovery::Recovery::begin(&lock_file_path, "install-prune")?;
+                let staged_file_removals = utils::stage_files_for_removal(&recovery, &file_paths)?;
                 let staged_repo_removals =
-                    utils::stage_dirs_for_removal(std::slice::from_ref(&repo_path))?;
+                    utils::stage_dirs_for_removal(&recovery, std::slice::from_ref(&repo_path))?;
 
                 info!(
                     "{}Removing plugin files based on pez-lock.toml:",
@@ -498,7 +510,9 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
                 }
 
                 lock_file.remove_plugin(&plugin.source);
+                recovery.record("save-lock", &lock_file_path, None)?;
                 lock_file.save(&lock_file_path)?;
+                recovery.state_saved(&lock_file_path);
                 staged_file_removals.commit();
                 staged_repo_removals.commit();
                 emit_event(&plugin, &utils::Event::Uninstall)?;

@@ -27,6 +27,41 @@ editors do not participate in locking. If an operation was interrupted,
 inspect the affected files and run `pez verify` and `pez doctor --strict`
 before retrying. File locks alone cannot recover an interrupted write.
 
+## Interrupted operations
+
+Before replacing files during install or upgrade, or staging removals
+during uninstall or prune, pez creates a private `.pez-recovery-*`
+directory beside the lockfile. It keeps copies of the existing state
+files and records intended changes in `operations.jsonl`. Treat this
+directory as sensitive. Keep it out of version control and bug reports.
+
+A normal return cleans up the record. If a process is killed, the next
+writer using this configuration stops and `pez doctor --strict` reports
+the recovery path. An active writer can also have a record. Wait for it
+to finish before starting recovery. Other configurations cannot discover
+this record, even if they share the fish directory.
+
+1. Stop all writers sharing the configuration, cache or fish target. Back
+   up those directories, including hidden files. Inspect `conf.d` before
+   starting another fish session.
+2. Run `pez verify` and compare the current state files with the copies.
+   A `stage` entry pairs the original `path` with a temporary `staged`
+   path. Check both. Entries are written **before** the change, so an
+   intended rename or copy might never have taken place.
+3. If `state-saved` is present, check the new state before keeping it.
+   Otherwise compare both states and the installed hashes to establish
+   which changes took effect. Preserve later edits separately. Restore
+   only missing paths whose staged contents you have verified. Keep
+   configuration, lockfile and cached checkouts at matching revisions.
+   Never execute the log or follow an unexpected link.
+4. Once the files agree, move the recovery directory to the backup, run
+   `pez verify` and `pez doctor --strict`, and review any remaining
+   warnings before retrying. Leave the record in place if uncertain.
+
+This procedure handles an interrupted process. It does not guarantee
+recovery after storage failure. Successful plugins in a batch may already
+have committed their changes. Keep regular backups.
+
 ## Locations
 
 | Purpose | Precedence |

@@ -147,7 +147,7 @@ impl<'a> CopyPlan<'a> {
         Ok(())
     }
 
-    pub(crate) fn apply(self) -> Result<CopiedFiles> {
+    pub(crate) fn apply(self, recovery: &crate::recovery::Recovery) -> Result<CopiedFiles> {
         for dir in self.dirs {
             fs::create_dir_all(&dir)
                 .with_context(|| format!("Failed to create {}", dir.display()))?;
@@ -166,6 +166,7 @@ impl<'a> CopyPlan<'a> {
             output
                 .as_file()
                 .set_permissions(input.metadata()?.permissions())?;
+            recovery.record("copy", &dest, None)?;
             output
                 .persist_noclobber(&dest)
                 .with_context(|| format!("Cannot create {}", dest.display()))?;

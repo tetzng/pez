@@ -56,7 +56,12 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         fs::create_dir_all(&root).with_context(|| format!("Cannot prepare {}", root.display()))?;
         unique.insert(root.canonicalize()?);
     }
-    unique.iter().map(|path| lock(path)).collect()
+    let locks = unique
+        .iter()
+        .map(|path| lock(path))
+        .collect::<Result<_>>()?;
+    crate::recovery::check()?;
+    Ok(locks)
 }
 
 fn lock(root: &Path) -> Result<File> {
