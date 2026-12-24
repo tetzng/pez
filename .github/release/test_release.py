@@ -1,6 +1,7 @@
 import base64
 import hashlib
 import json
+import os
 import tarfile
 import tempfile
 import unittest
@@ -131,6 +132,33 @@ class TapTests(unittest.TestCase):
                 self.update(current, self.formula(version), tag)
 
 
+class ExecutableTests(unittest.TestCase):
+    def test_architecture_and_file_format_must_both_match(self):
+        with patch("release.subprocess.check_output", return_value="Mach-O 64-bit arm64 executable"):
+            release.check_binary("aarch64-apple-darwin", "pez")
+            for target in ("x86_64-apple-darwin", "aarch64-pc-windows-msvc"):
+                with self.assertRaises(ValueError):
+                    release.check_binary(target, "pez")
+        with patch("release.subprocess.check_output", return_value="PE32+ executable (console) x86-64"):
+            release.check_binary("x86_64-pc-windows-msvc", "pez.exe")
+
+    def test_linux_runtime_limits(self):
+        gnu = "x86_64-unknown-linux-gnu"
+        musl = "x86_64-unknown-linux-musl"
+        dynamic = "INTERP\n(NEEDED) Shared library: [libc.so.6]\nGLIBC_2.3 GLIBC_2.35"
+        release.check_linux_runtime(gnu, dynamic)
+        release.check_linux_runtime(musl, "LOAD")
+        for target, details in [
+            (gnu, "LOAD"),
+            (gnu, dynamic + " GLIBC_2.36"),
+            (gnu, dynamic + "\n(NEEDED) Shared library: [libssl.so.3]"),
+            (musl, dynamic),
+            (musl, "INTERP"),
+        ]:
+            with self.subTest(target=target, details=details), self.assertRaises(ValueError):
+                release.check_linux_runtime(target, details)
+
+
 class PackageTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -145,6 +173,19 @@ class PackageTests(unittest.TestCase):
             (folder / job["binary"]).write_text(job["target"])
         (self.root / "source.tar.gz").write_bytes(b"source")
 
+    def test_archives_are_stable_across_source_metadata_changes(self):
+        for target in release.TARGETS:
+            with self.subTest(target=target):
+                self.assets.mkdir(exist_ok=True)
+                binary = self.inputs / target / release.binary(target)
+                archive = release.archive(self.inputs, self.assets, target)
+                initial = archive.read_bytes()
+                binary.chmod(0o600)
+                os.utime(binary, (1_000_000_000, 1_000_000_000))
+                os.utime(binary.parent, (1_000_000_000, 1_000_000_000))
+                repeated = release.archive(self.inputs, self.assets, target)
+                self.assertEqual(initial, repeated.read_bytes())
+
     def test_missing_binary_stops_assembly(self):
         (self.inputs / "aarch64-pc-windows-msvc" / "pez.exe").unlink()
         with self.assertRaises(FileNotFoundError):
@@ -152,6 +193,7 @@ class PackageTests(unittest.TestCase):
 
     def test_archives_checksums_and_homebrew(self):
         release.package(self.root, "1.2.3")
+        self.assertEqual(len(list(self.assets.iterdir())), 18)
         formula = (self.assets / "pez.rb").read_text()
         self.assertIn('version "1.2.3"', formula)
         self.assertIn('generate_completions_from_executable(bin/"pez", "completions", shells: [:fish])', formula)

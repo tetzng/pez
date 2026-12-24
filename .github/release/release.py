@@ -96,6 +96,47 @@ def plan(version, event, ref):
     }
 
 
+def check_binary(target, executable):
+    description = subprocess.check_output(["file", "-b", executable], text=True).strip()
+    arch = r"(?i)\b(?:aarch64|arm64)\b" if target.startswith("aarch64-") else r"(?i)\bx86[-_]64\b"
+    if "windows" in target:
+        expected = "PE32+"
+    elif "apple" in target:
+        expected = "Mach-O 64-bit"
+    else:
+        expected = "ELF 64-bit"
+    if not description.startswith(expected) or not re.search(arch, description):
+        raise ValueError(f"Unexpected executable for {target}: {description}")
+    print(f"{target}: {description}")
+    if "linux" in target:
+        details = subprocess.check_output(["readelf", "-W", "-l", "-d", "-V", executable], text=True)
+        check_linux_runtime(target, details)
+
+
+def check_linux_runtime(target, details):
+    libraries = set(re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", details))
+    versions = [tuple(map(int, match)) for match in re.findall(r"GLIBC_(\d+)\.(\d+)", details)]
+    if target.endswith("-musl"):
+        if libraries or "INTERP" in details or versions:
+            raise ValueError("Expected a static musl executable")
+        return
+    if "INTERP" not in details or "libc.so.6" not in libraries or not versions:
+        raise ValueError(f"Missing glibc runtime information for {target}")
+    print(f"{target}: libraries {sorted(libraries)}, highest glibc requirement {max(versions)}")
+    if max(versions) > (2, 35):
+        raise ValueError("Linux binaries must support glibc 2.35")
+    if any(name.startswith(("libssl.", "libcrypto.")) for name in libraries):
+        raise ValueError("Expected vendored OpenSSL")
+
+
+def normalized(member):
+    member.mtime = member.uid = member.gid = 0
+    member.uname = member.gname = ""
+    member.mode = 0o755 if member.isdir() or member.name.endswith("/pez") else 0o644
+    member.pax_headers.clear()
+    return member
+
+
 def archive(inputs, assets, target):
     executable = inputs / target / binary(target)
     files = [executable, ROOT / "README.md", ROOT / "LICENSE"]
@@ -104,14 +145,16 @@ def archive(inputs, assets, target):
         path = assets / f"{stem}.zip"
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as out:
             for file in files:
-                out.write(file, file.name)
+                entry = zipfile.ZipInfo(file.name)
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                out.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
     else:
-        executable.chmod(0o755)
         path = assets / f"{stem}.tar.xz"
         with tarfile.open(path, "w:xz") as out:
-            out.add(executable.parent, stem, recursive=False)
+            out.add(executable.parent, stem, recursive=False, filter=normalized)
             for file in files:
-                out.add(file, f"{stem}/{file.name}")
+                out.add(file, f"{stem}/{file.name}", filter=normalized)
     return path
 
 
@@ -181,7 +224,10 @@ if __name__ == "__main__":
             for key, value in release.items():
                 print(f"{key}={value if isinstance(value, str) else json.dumps(value)}")
         case ["package"]:
-            package(ROOT / "target" / "shipping", version)
+            staging = ROOT / "target" / "shipping"
+            for target in TARGETS:
+                check_binary(target, staging / "inputs" / target / binary(target))
+            package(staging, version)
         case ["update-tap"]:
             if os.environ["GITHUB_EVENT_NAME"] != "push" or release["prerelease"]:
                 raise ValueError("Only stable release tags can update the tap")
