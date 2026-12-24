@@ -175,7 +175,17 @@ result for `cargo fmt`, `cargo clippy`, `cargo test (stable)`,
 `release.py` in sync with the main ruleset. A check on the pull request
 cannot satisfy the release check. Wait for the main runs to finish before
 starting a rehearsal or creating a tag.
-Each runner builds with the locked dependencies and checks `pez --version`.
+
+Each runner builds with locked dependencies and checks `pez --version`.
+Packaging verifies the executable format and CPU architecture, checks that
+GNU/Linux binaries require at most glibc 2.35, and rejects dynamic musl
+executables. Archive timestamps, ownership and permissions are normalized.
+This makes packaging repeatable for identical inputs. Separate compiler
+runs can still produce different binaries.
+
+After packaging, each target runner extracts its own archive, checks the
+README and license, and runs the packaged executable. Attestation requires
+all seven smoke tests to succeed.
 Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.
 
@@ -201,3 +211,24 @@ Restrict the `homebrew` environment to tags matching `v*`. Store
 `HOMEBREW_TAP_TOKEN` as a secret in that environment and grant it
 write access to contents only in `tetzng/homebrew-pez`. Remove any
 repository-level copy after migrating the secret.
+
+### Recovering a failed release
+
+1. Check the failing job and the exact commit. If checks on `main` were
+   still running, wait for them before retrying. For a code change, merge
+   the fix and rehearse again. Never move or recreate a release tag.
+2. If a build or smoke test fails, check the target, runtime dependencies
+   and archive contents. Retry transient failures for the same commit.
+   If signing fails, check the action allowlist, OIDC permissions and
+   artifact availability. Keep publication blocked until signing succeeds.
+3. If publication fails, inspect both drafts and published releases. A
+   failed workflow can already have created a release. Compare every asset
+   with the checksums and attestations from that run. If nothing exists
+   and the verified artifacts are still available, retry the failed job.
+   Resolve a partial draft before publishing. Use a new patch version for
+   missing or incorrect assets on an immutable published release.
+4. If only Homebrew fails, verify the published archives first, then check
+   the environment secret, tap permissions and current Formula. Retry the
+   failed Homebrew job alone. If artifacts have expired, submit the verified
+   `pez.rb` to the tap in a PR and run its platform tests. Keep the GitHub
+   release and tag unchanged.
