@@ -65,6 +65,25 @@ fn parse_json_stdout(output: &Output) -> Value {
 }
 
 #[test]
+fn cli_checks_git_timeout_before_starting_workers() {
+    for value in ["0", "-1", "2147484", "bad"] {
+        let output = pez_command()
+            .env("PEZ_GIT_TIMEOUT_SECONDS", value)
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output_text(&output).contains("PEZ_GIT_TIMEOUT_SECONDS"));
+    }
+    let valid = pez_command()
+        .env("PEZ_GIT_TIMEOUT_SECONDS", "1")
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_success(&valid, "valid Git timeout");
+}
+
+#[test]
 fn cli_keeps_credentials_out_of_output_and_new_state() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
