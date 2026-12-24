@@ -23,6 +23,9 @@ pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
 }
 
 async fn handle_installation(args: &InstallArgs) -> anyhow::Result<()> {
+    if args.locked {
+        return restore_locked();
+    }
     if let Some(plugins) = &args.plugins {
         install(plugins, &args.force).await?;
         info!(
@@ -418,6 +421,78 @@ fn sync_plugin_files(
     for entry in &prepared {
         emit_event(&entry.plugin, &utils::Event::Install)?;
     }
+    Ok(())
+}
+
+fn restore_locked() -> anyhow::Result<()> {
+    let (config, _) = utils::load_config()?;
+    let (lock, lock_path) = utils::load_lock_file()?;
+    lock.check_config(&config)?;
+    let data = utils::load_pez_data_dir()?;
+    let fish = utils::load_fish_config_dir()?;
+    let mut plan = crate::copy::CopyPlan::new(&fish, &lock);
+    let mut checkouts = Vec::new();
+    for spec in config.plugins.iter().flatten() {
+        let target = spec.to_resolved()?;
+        let id = &target.plugin_repo;
+        let plugin = lock
+            .get_plugin_by_repo(id)
+            .context("Missing checked lock entry")?;
+        if target.is_local {
+            plan.add_locked(path::Path::new(&plugin.source), plugin)?;
+            continue;
+        }
+        let path = data.join(id.as_str());
+        utils::check_managed_path(&data, &path)?;
+        if path.try_exists()? {
+            let repo = git2::Repository::open(&path)
+                .with_context(|| format!("Cannot open cache for {id}"))?;
+            let origin = repo
+                .find_remote("origin")
+                .with_context(|| format!("Missing cache origin for {id}"))?;
+            anyhow::ensure!(
+                repo.workdir().map(fs::canonicalize).transpose()?.as_ref()
+                    == Some(&path.canonicalize()?)
+                    && origin.url()? == plugin.source
+                    && git::get_latest_commit_sha(&repo)?.eq_ignore_ascii_case(&plugin.commit_sha),
+                "Cached checkout does not match the locked source and commit for {id}"
+            );
+            plan.add_locked(&path, plugin)?;
+        } else {
+            let entry = prepare_plugin_from_resolved(
+                &plugin.name,
+                &target,
+                Some(plugin),
+                false,
+                &data,
+                ExistingRepoPolicy::InstallAll,
+            )?
+            .with_context(|| format!("Cache changed while restoring {id}"))?;
+            plan.add_locked(entry.source_dir(), plugin)?;
+            checkouts.push(entry);
+        }
+    }
+    if checkouts.is_empty() && plan.is_empty() {
+        info!("All locked files are present");
+        return Ok(());
+    }
+    let recovery = crate::recovery::Recovery::begin(&lock_path, "restore")?;
+    let copied = plan.apply(&recovery)?;
+    let mut published = Vec::<path::PathBuf>::new();
+    for entry in checkouts {
+        if let Err(err) = entry.publish(&data, &recovery) {
+            for path in published {
+                if let Err(err) = utils::remove_dir_all_if_exists(&path) {
+                    warn!("Cannot remove restored cache {}: {err}", path.display());
+                }
+            }
+            return Err(err);
+        }
+        published.push(data.join(entry.plugin.repo.as_str()));
+    }
+    recovery.state_saved(&lock_path);
+    copied.commit();
+    info!("Restored missing files from the lockfile");
     Ok(())
 }
 
@@ -821,6 +896,7 @@ mod tests {
             )]),
             force: false,
             prune: false,
+            locked: false,
         };
 
         tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(run(&args)))
@@ -879,6 +955,7 @@ mod tests {
             )]),
             force: false,
             prune: false,
+            locked: false,
         };
 
         let result =

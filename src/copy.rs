@@ -18,6 +18,7 @@ pub(crate) struct CopyPlan<'a> {
     claims: HashMap<PathBuf, String>,
     dirs: HashSet<PathBuf>,
     copies: Vec<(PathBuf, PathBuf)>,
+    expected: HashMap<PathBuf, &'a str>,
 }
 
 impl<'a> CopyPlan<'a> {
@@ -34,6 +35,7 @@ impl<'a> CopyPlan<'a> {
             claims: HashMap::new(),
             dirs: HashSet::new(),
             copies: Vec::new(),
+            expected: HashMap::new(),
         }
     }
 
@@ -77,6 +79,50 @@ impl<'a> CopyPlan<'a> {
             warn!("No valid files found in {}", plugin.repo);
         }
         Ok(files)
+    }
+
+    pub(crate) fn add_locked(&mut self, source: &Path, plugin: &'a Plugin) -> Result<()> {
+        use crate::lock_file::FileStatus;
+        let repo = plugin.repo.as_str();
+        let start = self.copies.len();
+        let found = self.add(source, plugin)?;
+        anyhow::ensure!(
+            found.len() == plugin.files.len(),
+            "File list changed for {repo}"
+        );
+        self.copies.truncate(start);
+        for file in &plugin.files {
+            let dest = file.get_path(self.root);
+            anyhow::ensure!(
+                self.claims.get(&dest) == Some(&repo),
+                "File list changed for {repo}"
+            );
+            let hash = file
+                .sha256
+                .as_deref()
+                .with_context(|| format!("Missing locked checksum for {}", dest.display()))?;
+            anyhow::ensure!(
+                file.status(source)? == FileStatus::Verified,
+                "Source does not match the locked checksum for {}",
+                dest.display()
+            );
+            match file.status(self.root)? {
+                FileStatus::Verified => {}
+                FileStatus::Missing => {
+                    self.expected.insert(dest.clone(), hash);
+                    self.copies.push((file.get_path(source), dest));
+                }
+                _ => bail!(
+                    "Refusing to replace {}. Review the file with `pez verify`",
+                    dest.display()
+                ),
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.copies.is_empty()
     }
 
     fn directory(&mut self, dir: &Path) -> Result<()> {
@@ -163,6 +209,13 @@ impl<'a> CopyPlan<'a> {
                 tempfile::NamedTempFile::new_in(dest.parent().context("Missing parent")?)?;
             let hash = crate::lock_file::copy_and_hash(&mut input, &mut output)
                 .with_context(|| format!("Failed to copy {}", src.display()))?;
+            if let Some(expected) = self.expected.get(&dest) {
+                anyhow::ensure!(
+                    hash == *expected,
+                    "Source changed while restoring {}",
+                    dest.display()
+                );
+            }
             output
                 .as_file()
                 .set_permissions(input.metadata()?.permissions())?;

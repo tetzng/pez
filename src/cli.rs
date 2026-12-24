@@ -101,6 +101,9 @@ pub(crate) struct InstallArgs {
     /// Prune uninstalled plugins
     #[arg(short, long, conflicts_with = "plugins")]
     pub(crate) prune: bool,
+
+    #[arg(long, conflicts_with_all = ["plugins", "prune", "force"], help = "Restore missing files without changing the lockfile or running hooks")]
+    pub(crate) locked: bool,
 }
 
 #[derive(Args, Debug)]
