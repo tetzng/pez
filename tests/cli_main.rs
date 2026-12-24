@@ -1018,6 +1018,57 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
     .to_string()
 }
 
+#[test]
+fn cli_upgrade_keeps_a_pin_when_a_tag_moves() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let path = root.join("owner/plugin");
+    let original = commit_plugin(&path, "original");
+    let origin = git2::Repository::open(&path).unwrap();
+    let set_tag = |sha: &str| {
+        let target = origin
+            .find_object(git2::Oid::from_str(sha).unwrap(), None)
+            .unwrap();
+        origin.tag_lightweight("release", &target, true).unwrap();
+    };
+    set_tag(&original);
+    let url = url::Url::from_file_path(&path).unwrap();
+    let spec = format!("[[plugins]]\nurl = \"{url}\"\ntag = \"release\"\n");
+    fs::write(root.join("pez.toml"), &spec).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install"]), "install by tag");
+    let lock = root.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let updated = commit_plugin(&path, "updated");
+    set_tag(&updated);
+    let report = run(&["list", "--outdated", "--format", "json"]);
+    assert_success(&report, "compare moved tag");
+    assert_eq!(parse_json_stdout(&report)[0]["latest"], updated);
+    for _ in 0..2 {
+        let output = run(&["upgrade"]);
+        assert!(!output.status.success());
+        let message = output_text(&output);
+        assert!(
+            message.contains("release") && message.contains(&updated),
+            "{message}"
+        );
+        assert_eq!(fs::read(&lock).unwrap(), before);
+        assert_eq!(
+            fs::read_to_string(fish.join("functions/plugin.fish")).unwrap(),
+            "original"
+        );
+    }
+    let pinned = spec.replace("tag = \"release\"", &format!("commit = \"{updated}\""));
+    fs::write(root.join("pez.toml"), pinned).unwrap();
+    assert_success(&run(&["upgrade"]), "approve the reviewed commit");
+    assert_eq!(
+        read_plugins(&lock)[0]["commit_sha"].as_str(),
+        Some(updated.as_str())
+    );
+}
+
 fn install_batch(root: &Path) -> (PathBuf, PathBuf, PathBuf) {
     let config = root.join("config");
     let data = root.join("data");

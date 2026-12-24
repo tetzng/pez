@@ -123,6 +123,13 @@ Rules:
 - Local path plugins are skipped.
 - `version`, `branch`, `tag`, and `commit` selectors in `pez.toml` are
   respected.
+- If an explicit `tag` points to a different commit than the lockfile,
+  `list --outdated --format json` shows both IDs and `upgrade` stops for that
+  plugin. The lockfile records the commit but cannot tell a moved tag from a
+  change to the configured tag. Verify the new commit with the maintainer.
+  To accept it, replace `tag` with `commit` and the verified full ID in
+  `pez.toml`, then run `pez upgrade` again. A forced reinstall resolves
+  the configured source afresh, so review the tag before using `--force`.
 - Plugins without selectors update to the latest commit on the remote default
   branch.
 - pez resolves remote revisions in parallel, up to the job limit. It applies

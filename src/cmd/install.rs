@@ -95,18 +95,8 @@ fn resolve_install_commit(
     source: &str,
 ) -> anyhow::Result<String> {
     let sel = resolver::selection_from_ref_kind(ref_kind);
-    match git::resolve_selection(repo, &sel) {
-        std::result::Result::Ok(sha) => Ok(sha),
-        Err(e) if resolver::ref_kind_allows_head_fallback(ref_kind) => {
-            warn!(
-                "Failed to resolve selection: {:?}. Falling back to HEAD.",
-                e
-            );
-            Ok(git::get_latest_commit_sha(repo)?)
-        }
-        Err(e) => Err(e)
-            .with_context(|| format!("failed to resolve requested ref for repository {source}")),
-    }
+    git::resolve_after_clone(repo, &sel)
+        .with_context(|| format!("failed to resolve requested ref for repository {source}"))
 }
 
 fn add_plugins_to_config(

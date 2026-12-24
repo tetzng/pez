@@ -1,5 +1,6 @@
 use crate::resolver::Selection;
-use git2::{Cred, Error, FetchOptions, RemoteCallbacks};
+use anyhow::Context;
+use git2::{Cred, FetchOptions, RemoteCallbacks};
 use std::path;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -65,17 +66,6 @@ pub(crate) fn checkout_commit(repo: &git2::Repository, commit: &str) -> anyhow::
     checkout_detached(repo, oid)
 }
 
-/// Attempts to checkout the provided git `refspec` (tag/branch/commit) and returns the checked out commit sha.
-#[allow(dead_code)]
-pub(crate) fn checkout_ref(repo: &git2::Repository, refspec: &str) -> anyhow::Result<String> {
-    // Try to resolve as any object (commit, tag, branch)
-    let obj = repo
-        .revparse_single(refspec)
-        .or_else(|_| repo.revparse_single(&format!("refs/tags/{refspec}")))?;
-    checkout_detached(repo, obj.id())?;
-    Ok(obj.id().to_string())
-}
-
 /// Rough heuristic: a source is a local path if it starts with '/', './', '../', or '~'.
 pub(crate) fn is_local_source(source: &str) -> bool {
     source.starts_with('/')
@@ -84,136 +74,144 @@ pub(crate) fn is_local_source(source: &str) -> bool {
         || source.starts_with('~')
 }
 
-pub(crate) fn fetch_all(repo: &git2::Repository) -> anyhow::Result<()> {
-    let cb = setup_remote_callbacks();
-    let mut fo = FetchOptions::new();
-    fo.remote_callbacks(cb);
-    fo.download_tags(git2::AutotagOption::All);
-    let mut remote = repo.find_remote("origin")?;
-    remote.fetch(
-        &[
-            "refs/heads/*:refs/remotes/origin/*",
-            "refs/tags/*:refs/tags/*",
-        ],
-        Some(&mut fo),
-        None,
-    )?;
-    Ok(())
+struct RefSet<'a> {
+    repo: &'a git2::Repository,
+    branches: &'static str,
+    tags: &'static str,
 }
 
-pub(crate) fn get_remote_head_commit(repo: &git2::Repository) -> anyhow::Result<String> {
-    fetch_all(repo)?;
-    if let Ok(remote) = repo.find_remote("origin")
-        && let Ok(buf) = remote.default_branch()
-        && let Ok(name) = buf.as_str()
-        && let Some(branch) = name.strip_prefix("refs/heads/")
-        && let Some(oid) = get_remote_branch_commit(repo, branch)?
-    {
-        return Ok(oid);
-    }
-    let remote_head_ref = "refs/remotes/origin/HEAD";
-    let r = repo.find_reference(remote_head_ref)?.resolve()?;
-    let oid = r
-        .target()
-        .ok_or_else(|| anyhow::anyhow!("Remote HEAD has no target"))?;
-    Ok(oid.to_string())
-}
-
-pub(crate) fn get_remote_branch_commit(
-    repo: &git2::Repository,
-    branch: &str,
-) -> anyhow::Result<Option<String>> {
-    fetch_all(repo)?;
-    let refname = format!("refs/remotes/origin/{branch}");
-    match repo.find_reference(&refname) {
-        Ok(r) => Ok(r.target().map(|oid| oid.to_string())),
-        Err(_) => Ok(None),
-    }
-}
-
-pub(crate) fn get_tag_commit(repo: &git2::Repository, tag: &str) -> anyhow::Result<Option<String>> {
-    fetch_all(repo)?;
-    let name = format!("refs/tags/{tag}");
-    match repo.find_reference(&name) {
-        Ok(reference) => Ok(Some(reference.peel_to_commit()?.id().to_string())),
-        Err(err) if err.code() == git2::ErrorCode::NotFound => Ok(None),
-        Err(err) => Err(err.into()),
-    }
-}
-
-pub(crate) fn list_tags(repo: &git2::Repository) -> anyhow::Result<Vec<String>> {
-    fetch_all(repo)?;
-    let names = repo.tag_names(None)?;
-    let mut tags = Vec::new();
-    for i in 0..names.len() {
-        if let Some(name) = names.get(i)? {
-            tags.push(name.to_string());
+impl RefSet<'_> {
+    fn lookup(&self, prefix: &str, name: &str) -> anyhow::Result<Option<String>> {
+        let path = format!("{prefix}{name}");
+        match self.repo.find_reference(&path) {
+            Ok(reference) if reference.target().is_some() => {
+                Ok(Some(reference.peel_to_commit()?.id().to_string()))
+            }
+            Ok(_) => Ok(None),
+            Err(e) if e.code() == git2::ErrorCode::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
         }
     }
-    Ok(tags)
+
+    fn branch(&self, name: &str) -> anyhow::Result<String> {
+        self.lookup(self.branches, name)?
+            .with_context(|| format!("Branch not found: {name}"))
+    }
+
+    fn tag(&self, name: &str) -> anyhow::Result<String> {
+        self.lookup(self.tags, name)?
+            .with_context(|| format!("Tag not found: {name}"))
+    }
+
+    fn version(&self, version: &str) -> anyhow::Result<String> {
+        if let Some(commit) = self.lookup(self.branches, version)? {
+            return Ok(commit);
+        }
+        let mut tags = Vec::new();
+        for reference in self.repo.references_glob(&format!("{}*", self.tags))? {
+            if let Some(name) = reference?.name()?.strip_prefix(self.tags) {
+                tags.push(name.to_owned());
+            }
+        }
+        let name = pick_tag_for_version(&tags, version)?
+            .with_context(|| format!("No matching branch or tag for version: {version}"))?;
+        self.tag(&name)
+    }
+
+    fn resolve(
+        &self,
+        selection: &Selection,
+        default_head: impl FnOnce() -> anyhow::Result<String>,
+    ) -> anyhow::Result<String> {
+        match selection {
+            Selection::DefaultHead | Selection::Latest => default_head(),
+            Selection::Branch(name) => self.branch(name),
+            Selection::Tag(name) => self.tag(name),
+            Selection::Version(v) if v == "latest" => default_head(),
+            Selection::Version(v) => self.version(v),
+            Selection::Commit(sha) => commit_id(self.repo, sha),
+        }
+    }
+}
+
+fn commit_id(repo: &git2::Repository, sha: &str) -> anyhow::Result<String> {
+    if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        anyhow::bail!("Expected a hexadecimal commit ID with at least seven digits");
+    }
+    let commit = repo
+        .find_commit_by_prefix(sha)
+        .with_context(|| format!("Failed to resolve commit '{sha}'"))?;
+    Ok(commit.id().to_string())
+}
+
+pub(crate) fn resolve_after_clone(
+    repo: &git2::Repository,
+    selection: &Selection,
+) -> anyhow::Result<String> {
+    let refs = RefSet {
+        repo,
+        branches: "refs/remotes/origin/",
+        tags: "refs/tags/",
+    };
+    refs.resolve(selection, || Ok(get_latest_commit_sha(repo)?))
 }
 
 pub(crate) fn resolve_selection(
     repo: &git2::Repository,
-    sel: &Selection,
+    selection: &Selection,
 ) -> anyhow::Result<String> {
-    match sel {
-        Selection::DefaultHead | Selection::Latest => get_remote_head_commit(repo),
-        Selection::Branch(name) => {
-            if let Some(c) = get_remote_branch_commit(repo, name)? {
-                tracing::debug!(branch = name, commit = %c, "Resolved branch to commit");
-                Ok(c)
-            } else {
-                anyhow::bail!(format!("Branch not found: {name}"))
-            }
-        }
-        Selection::Tag(t) => {
-            if let Some(c) = get_tag_commit(repo, t)? {
-                tracing::debug!(tag = t, commit = %c, "Resolved tag to commit");
-                Ok(c)
-            } else {
-                anyhow::bail!(format!("Tag not found: {t}"))
-            }
-        }
-        Selection::Commit(sha) => {
-            if sha.len() < 7 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-                anyhow::bail!("Expected a hexadecimal commit ID with at least seven digits");
-            }
-            let id = repo
-                .find_commit_by_prefix(sha)
-                .map_err(|e| anyhow::anyhow!("Failed to resolve commit '{sha}': {e}"))?
-                .id()
-                .to_string();
-            tracing::debug!(commit = %id, "Resolved explicit commit");
-            Ok(id)
-        }
-        Selection::Version(v) => {
-            let id = resolve_version(repo, v)?;
-            tracing::debug!(version = v, commit = %id, "Resolved version to commit");
-            Ok(id)
-        }
-    }
-}
-
-fn resolve_version(repo: &git2::Repository, v: &str) -> anyhow::Result<String> {
-    if v == "latest" {
-        return get_remote_head_commit(repo);
-    }
-    if let Some(c) = get_remote_branch_commit(repo, v)? {
-        return Ok(c);
-    }
-    let tags = list_tags(repo)?;
-    if let Some(tag) = pick_tag_for_version(&tags, v)?
-        && let Some(c) = get_tag_commit(repo, &tag)?
+    if let Selection::Commit(sha) = selection
+        && let Ok(id) = commit_id(repo, sha)
+        && id.eq_ignore_ascii_case(sha)
     {
-        return Ok(c);
+        return Ok(id);
     }
-    anyhow::bail!(format!("No matching branch or tag for version: {v}"))
+    let mut remote = repo.find_remote("origin")?;
+    let mut options = FetchOptions::new();
+    options
+        .remote_callbacks(setup_remote_callbacks())
+        .prune(git2::FetchPrune::On)
+        .download_tags(git2::AutotagOption::None);
+    remote.fetch(
+        &[
+            "+refs/heads/*:refs/pez/heads/*",
+            "+refs/tags/*:refs/pez/tags/*",
+        ],
+        Some(&mut options),
+        None,
+    )?;
+    let refs = RefSet {
+        repo,
+        branches: "refs/pez/heads/",
+        tags: "refs/pez/tags/",
+    };
+    refs.resolve(selection, || {
+        let default = remote.default_branch()?;
+        let branch = default
+            .as_str()?
+            .strip_prefix("refs/heads/")
+            .context("Remote HEAD does not name a branch")?;
+        refs.branch(branch)
+    })
 }
 
 fn pick_tag_for_version(tags: &[String], v: &str) -> anyhow::Result<Option<String>> {
     use semver::Version;
-    let v_trim = v.trim_start_matches('v');
+    let v_trim = v.strip_prefix('v').unwrap_or(v);
+    if let Ok(exact) = Version::parse(v_trim) {
+        return Ok(tags
+            .iter()
+            .find(|name| name.as_str() == v)
+            .or_else(|| {
+                tags.iter().find(|name| {
+                    Version::parse(name.strip_prefix('v').unwrap_or(name))
+                        .as_ref()
+                        .ok()
+                        == Some(&exact)
+                })
+            })
+            .cloned());
+    }
     let parts: Vec<&str> = v_trim.split('.').collect();
     let mut semver_tags: Vec<(Version, String)> = Vec::new();
     for t in tags {
@@ -226,15 +224,10 @@ fn pick_tag_for_version(tags: &[String], v: &str) -> anyhow::Result<Option<Strin
             }
         }
     }
-    if !semver_tags.is_empty() {
-        if parts.len() == 3
-            && parts.iter().all(|p| p.chars().all(|c| c.is_ascii_digit()))
-            && let Ok(want) = Version::parse(v_trim)
-            && let Some((_, tag)) = semver_tags.iter().find(|(sv, _)| *sv == want)
-        {
-            tracing::debug!(version = %v, tag = %tag, "Matched exact semver tag");
-            return Ok(Some(tag.clone()));
-        }
+    if !semver_tags.is_empty()
+        && parts.len() <= 2
+        && parts.iter().all(|part| part.parse::<u64>().is_ok())
+    {
         let want_major = parts.first().and_then(|s| s.parse::<u64>().ok());
         let want_minor = parts.get(1).and_then(|s| s.parse::<u64>().ok());
         if let Some(mj) = want_major {
@@ -284,97 +277,6 @@ fn pick_tag_for_version(tags: &[String], v: &str) -> anyhow::Result<Option<Strin
         return Ok(tag);
     }
     Ok(None)
-}
-
-// tests are in a submodule at the end of file
-
-fn get_remote_name(upstream: &git2::Branch) -> Result<String, Error> {
-    let upstream_ref = upstream.get().name()?;
-    let parts: Vec<&str> = upstream_ref.split('/').collect();
-    if parts.len() < 3 {
-        return Err(Error::from_str(&format!(
-            "Invalid upstream reference format: {upstream_ref}"
-        )));
-    }
-    Ok(parts[2].to_string())
-}
-
-pub(crate) fn get_latest_remote_commit(repo: &git2::Repository) -> anyhow::Result<String> {
-    let head = repo.head()?;
-
-    if head.is_branch() {
-        let branch_name = head.shorthand()?;
-
-        let local_branch = repo.find_branch(branch_name, git2::BranchType::Local)?;
-
-        let upstream = match local_branch.upstream() {
-            Ok(u) => u,
-            Err(_) => return Err(anyhow::anyhow!("No upstream branch set")),
-        };
-
-        let remote_name = get_remote_name(&upstream)?;
-
-        let mut remote = repo.find_remote(&remote_name)?;
-
-        let cb = setup_remote_callbacks();
-        let mut fetch_options = FetchOptions::new();
-        fetch_options.remote_callbacks(cb);
-
-        remote.fetch(
-            &["refs/heads/*:refs/remotes/origin/*"],
-            Some(&mut fetch_options),
-            None,
-        )?;
-
-        let remote_branch_ref = format!("refs/remotes/{remote_name}/{branch_name}");
-        let remote_ref = match repo.find_reference(&remote_branch_ref) {
-            Ok(r) => r.resolve()?,
-            Err(_) => {
-                let err_msg = format!("Remote branch '{remote_branch_ref}' does not exist");
-                return Err(anyhow::anyhow!(err_msg));
-            }
-        };
-
-        let remote_oid = match remote_ref.target() {
-            Some(oid) => oid,
-            None => return Err(anyhow::anyhow!("Remote branch has no target")),
-        };
-
-        let remote_commit = repo.find_commit(remote_oid)?;
-
-        Ok(remote_commit.id().to_string())
-    } else {
-        let remote_name = "origin";
-
-        let mut remote = repo.find_remote(remote_name)?;
-
-        let cb = setup_remote_callbacks();
-        let mut fetch_options = FetchOptions::new();
-        fetch_options.remote_callbacks(cb);
-
-        remote.fetch(
-            &["refs/heads/*:refs/remotes/origin/*"],
-            Some(&mut fetch_options),
-            None,
-        )?;
-
-        let remote_head_ref = format!("refs/remotes/{remote_name}/HEAD");
-        let remote_head_ref = match repo.find_reference(&remote_head_ref) {
-            Ok(r) => r.resolve()?,
-            Err(_) => {
-                let err_msg = format!("Remote '{remote_name}' does not have HEAD");
-                return Err(anyhow::anyhow!(err_msg));
-            }
-        };
-
-        let remote_head_oid = match remote_head_ref.target() {
-            Some(oid) => oid,
-            None => return Err(anyhow::anyhow!("Remote HEAD has no target")),
-        };
-
-        let remote_head_commit = repo.find_commit(remote_head_oid)?;
-        Ok(remote_head_commit.id().to_string())
-    }
 }
 
 #[cfg(test)]
@@ -463,24 +365,13 @@ mod tests {
         let tmp = tempdir().unwrap();
         let (repo, oid) = init_repo_with_commit(tmp.path());
         let sha = oid.to_string();
-        let resolve = |value: &str| resolve_selection(&repo, &Selection::Commit(value.into()));
+        let resolve = |value: &str| resolve_after_clone(&repo, &Selection::Commit(value.into()));
         for id in [&sha[..7], &sha] {
             assert_eq!(resolve(id).unwrap(), sha);
         }
         for value in ["HEAD", "HEAD^{commit}", &sha[..6], &format!("{sha}0")] {
             assert!(resolve(value).is_err(), "{value}");
         }
-    }
-
-    #[test]
-    fn checkout_ref_resolves_tag_commit() {
-        let tmp = tempdir().unwrap();
-        let (repo, commit_oid) = init_repo_with_commit(tmp.path());
-        let obj = repo.find_object(commit_oid, None).unwrap();
-        repo.tag_lightweight("v1.0.0", &obj, false).unwrap();
-
-        let checked = checkout_ref(&repo, "v1.0.0").unwrap();
-        assert_eq!(checked, commit_oid.to_string());
     }
 
     #[test]
@@ -581,20 +472,54 @@ mod tests {
     }
 
     #[test]
-    fn get_remote_name_accepts_three_part_ref() {
+    fn ignores_deleted_remote_refs_and_preserves_local_tags() {
         let tmp = tempdir().unwrap();
-        let (repo, commit_oid) = init_repo_with_commit(tmp.path());
-        repo.reference("refs/remotes/origin", commit_oid, true, "create remote ref")
+        let source = tmp.path().join("source");
+        let (origin, oid) = init_repo_with_commit(&source);
+        origin
+            .branch("retired", &origin.find_commit(oid).unwrap(), false)
             .unwrap();
-        let branch = repo
-            .find_branch("origin", git2::BranchType::Remote)
+        origin
+            .tag_lightweight("v1.0.0", &origin.find_object(oid, None).unwrap(), false)
             .unwrap();
-        let name = get_remote_name(&branch).unwrap();
-        assert_eq!(name, "origin");
+        let repo = clone_repository(source.to_str().unwrap(), &tmp.path().join("cache")).unwrap();
+        repo.config()
+            .unwrap()
+            .set_bool("remote.origin.prune", false)
+            .unwrap();
+        assert_eq!(repo.refname_to_id("refs/tags/v1.0.0").unwrap(), oid);
+        let selectors = [
+            Selection::Branch("retired".into()),
+            Selection::Tag("v1.0.0".into()),
+            Selection::Version("v1".into()),
+        ];
+        for sel in &selectors {
+            assert_eq!(resolve_selection(&repo, sel).unwrap(), oid.to_string());
+        }
+        origin
+            .find_branch("retired", git2::BranchType::Local)
+            .unwrap()
+            .delete()
+            .unwrap();
+        origin.tag_delete("v1.0.0").unwrap();
+        for sel in &selectors {
+            assert!(resolve_selection(&repo, sel).is_err(), "{sel:?}");
+        }
+        assert_eq!(repo.refname_to_id("refs/tags/v1.0.0").unwrap(), oid);
     }
 
     #[test]
-    fn list_tags_fetches_remote_updates() {
+    fn a_missing_patch_never_selects_another_patch() {
+        let tags = vec!["v1.2.4".to_string()];
+        assert_eq!(pick_tag_for_version(&tags, "v1.2.3").unwrap(), None);
+        assert_eq!(
+            pick_tag_for_version(&tags, "v1.2").unwrap().as_deref(),
+            Some("v1.2.4")
+        );
+    }
+
+    #[test]
+    fn a_single_fetch_includes_new_tag_only_commits() {
         let tmp = tempdir().unwrap();
         let origin_path = tmp.path().join("origin.git");
         let workdir_path = tmp.path().join("work");
@@ -639,12 +564,34 @@ mod tests {
                 .unwrap();
         }
 
-        let tags = list_tags(&clone).unwrap();
-        assert!(tags.iter().any(|tag| tag == "orphan"));
+        let target = resolve_selection(&clone, &Selection::Version("orphan".into())).unwrap();
+        assert_eq!(target, tag_commit.to_string());
+        origin
+            .reference("refs/heads/current", tag_commit, true, "change default")
+            .unwrap();
+        origin.set_head("refs/heads/current").unwrap();
+        assert_eq!(
+            resolve_selection(&clone, &Selection::Latest).unwrap(),
+            target
+        );
+        let sig = work.signature().unwrap();
+        origin
+            .tag(
+                "annotated",
+                &origin.find_object(tag_commit, None).unwrap(),
+                &sig,
+                "test",
+                false,
+            )
+            .unwrap();
+        assert_eq!(
+            resolve_selection(&clone, &Selection::Tag("annotated".into())).unwrap(),
+            target
+        );
     }
 
     #[test]
-    fn get_latest_remote_commit_from_local_remote_repo() {
+    fn resolve_fresh_clone_without_a_second_connection() {
         use std::fs;
         use tempfile::tempdir;
 
@@ -695,8 +642,8 @@ mod tests {
         // Clone into consumer repo using our clone logic
         let clone = clone_repository(origin_path.to_str().unwrap(), &clone_path).unwrap();
 
-        // get_latest_remote_commit should resolve to the pushed commit
-        let latest = get_latest_remote_commit(&clone).unwrap();
+        clone.remote_delete("origin").unwrap();
+        let latest = resolve_after_clone(&clone, &Selection::DefaultHead).unwrap();
         assert_eq!(latest, commit_oid.to_string());
     }
 }

@@ -145,6 +145,13 @@ When no selector is set, install and upgrade use the remote default branch.
 A branch or tag named `latest` is literal when selected with `branch` or `tag`.
 A commit selector does not accept branch names or expressions such as `HEAD~1`.
 Prefer full commit IDs for pins. A short prefix can become ambiguous over time.
+A complete version such as `v1.2.3` requires that exact version. A prefix
+such as `v1.2` can select a later patch release.
+
+A fresh install resolves the refs received during cloning. For cached
+repositories, pez fetches branches and tags together into `refs/pez/`.
+A deleted remote ref cannot be selected from a stale local branch or tag.
+A full commit ID already present in the cache needs no fetch.
 
 ## pez-lock.toml
 
