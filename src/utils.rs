@@ -190,14 +190,8 @@ pub(crate) fn load_or_create_config() -> anyhow::Result<(config::Config, path::P
     if !config_dir.exists() {
         fs::create_dir_all(&config_dir)?;
     }
-    let config_path = config_dir.join("pez.toml");
-    let config = if config_path.exists() {
-        config::load(&config_path)?
-    } else {
-        config::init()
-    };
-
-    Ok((config, config_path))
+    let (config, path) = load_optional_config()?;
+    Ok((config.unwrap_or_else(config::init), path))
 }
 
 pub(crate) fn load_optional_lock_file() -> anyhow::Result<(Option<LockFile>, path::PathBuf)> {

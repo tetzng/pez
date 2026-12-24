@@ -14,6 +14,9 @@ pub(crate) fn clone_repository(
     repo_url: &str,
     target_path: &path::Path,
 ) -> anyhow::Result<git2::Repository> {
+    if repo_url.contains("://") || repo_url.starts_with("git@") {
+        crate::models::check_remote_url(repo_url)?;
+    }
     let callbacks = setup_remote_callbacks();
     let fetch_options = setup_fetch_options(callbacks);
 
@@ -167,6 +170,10 @@ pub(crate) fn resolve_selection(
         return Ok(id);
     }
     let mut remote = repo.find_remote("origin")?;
+    let url = remote.url()?;
+    if url.contains("://") || url.starts_with("git@") {
+        crate::models::check_remote_url(url)?;
+    }
     let mut options = FetchOptions::new();
     options
         .remote_callbacks(setup_remote_callbacks())

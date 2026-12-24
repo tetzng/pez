@@ -1,3 +1,4 @@
+use crate::models::displayed_source;
 use crate::{cli, config, git, lock_file::Plugin, resolver, utils};
 use anyhow::Context;
 use std::io::Write;
@@ -147,7 +148,7 @@ fn list_table(plugins: &[Plugin], config: Option<&crate::config::Config>) -> Str
         .map(|p| PluginRow {
             name: p.get_name(),
             repo: p.repo.as_str().clone(),
-            source: p.source.clone(),
+            source: displayed_source(&p.source).to_owned(),
             selector: selector_of(config, &p.repo),
             commit: short7(&p.commit_sha),
         })
@@ -237,7 +238,7 @@ fn list_outdated_table(
         .map(|entry| PluginOutdatedRow {
             name: entry.plugin.get_name(),
             repo: entry.plugin.repo.as_str().clone(),
-            source: entry.plugin.source.clone(),
+            source: displayed_source(&entry.plugin.source).to_owned(),
             current: short7(&entry.plugin.commit_sha),
             latest: short7(&entry.latest),
         })
@@ -294,7 +295,7 @@ fn list_json(plugins: &[Plugin], config: Option<&crate::config::Config>) -> anyh
             .map(|p| json!({
                 "name": p.get_name(),
                 "repo": p.repo.as_str(),
-                "source": p.source,
+                "source": displayed_source(&p.source),
                 "selector": selector_of(config, &p.repo),
                 "commit": p.commit_sha,
             }))
@@ -315,7 +316,7 @@ fn list_outdated_json(
                 json!({
                     "name": entry.plugin.get_name(),
                     "repo": entry.plugin.repo.as_str(),
-                    "source": entry.plugin.source,
+                    "source": displayed_source(&entry.plugin.source),
                     "current": entry.plugin.commit_sha,
                     "latest": entry.latest,
                 })

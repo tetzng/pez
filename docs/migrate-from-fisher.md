@@ -96,11 +96,10 @@ Use `--force` only when you want the imported list to replace the current
 - fisher itself being absent from `pez.toml` is expected. `pez migrate` skips it.
 - URL-style fisher entries with ambiguous `@ref` suffixes may be ignored. Convert
   them to shorthand form or write explicit `url` entries in `pez.toml`.
-- SCP-style SSH entries such as `git@host:owner/repo.git` can be imported, but
-  `pez.toml` accepts scheme-less `url` values by normalizing them as HTTPS, not
-  as SCP-style SSH remotes. Before running `pez install` or
-  `pez migrate --install`, convert them to `ssh://git@host/owner/repo.git` or
-  `repo = "host/owner/repo"`.
+- SCP-style SSH entries such as `git@host:owner/repo.git` keep their SSH
+  syntax. Migration skips URLs with embedded credentials, queries or
+  fragments. Check the reported line numbers in `fish_plugins` and use
+  URLs without secrets before retrying.
 
 ## Rollback
 

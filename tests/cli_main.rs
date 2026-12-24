@@ -65,6 +65,70 @@ fn parse_json_stdout(output: &Output) -> Value {
 }
 
 #[test]
+fn cli_keeps_credentials_out_of_output_and_new_state() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    fs::create_dir(&fish).unwrap();
+    let run = |args: &[&str]| {
+        let output = run_pez(args, root, &data, &fish);
+        assert!(
+            !output_text(&output).contains("SYNTHETIC_SECRET"),
+            "{}",
+            args[0]
+        );
+        output
+    };
+    let sources = [
+        "https://SYNTHETIC_SECRET@127.0.0.1:1/owner/pkg",
+        "ssh://git:SYNTHETIC_SECRET@127.0.0.1:1/owner/pkg",
+        "https://127.0.0.1:1/owner/pkg?token=SYNTHETIC_SECRET",
+        "https://127.0.0.1:1/owner/pkg#SYNTHETIC_SECRET",
+    ];
+    for source in sources {
+        let install = run(&["install", "-vv", source]);
+        assert!(!install.status.success());
+        assert!(output_text(&install).contains("URL"));
+        assert!(!run(&["upgrade", source]).status.success());
+    }
+    fs::write(
+        fish.join("fish_plugins"),
+        format!("{}\n{}@ref\nowner/safe\n", sources.join("\n"), sources[0]),
+    )
+    .unwrap();
+    assert_success(&run(&["migrate", "--dry-run"]), "preview migration");
+    assert_success(&run(&["migrate"]), "migrate");
+    let saved = fs::read_to_string(root.join("pez.toml")).unwrap();
+    assert!(saved.contains("owner/safe") && !saved.contains("SYNTHETIC_SECRET"));
+    assert!(!root.join("pez-lock.toml").exists());
+    for source in sources {
+        fs::write(
+            root.join("pez.toml"),
+            format!("[[plugins]]\nurl = \"{source}\"\n"),
+        )
+        .unwrap();
+        assert!(!run(&["install", "-vv"]).status.success());
+        fs::write(root.join("pez-lock.toml"), format!(
+            "version = 1\n[[plugins]]\nname = \"\"\nrepo = \"owner/pkg\"\nsource = \"{source}\"\ncommit_sha = \"abc\"\nfiles = []\n"
+        )).unwrap();
+        let json = run(&["list", "--format", "json"]);
+        assert_success(&json, "read legacy lockfile");
+        assert_eq!(parse_json_stdout(&json)[0]["source"], "[redacted]");
+        assert_success(&run(&["list", "--format", "table"]), "read table");
+    }
+    fs::write(root.join("pez.toml"), "plugins = []").unwrap();
+    let cached = git2::Repository::init(data.join("owner/pkg")).unwrap();
+    cached.remote("origin", sources[0]).unwrap();
+    let outdated = run(&["list", "--outdated", "--format", "json"]);
+    assert!(!outdated.status.success());
+    assert!(outdated.stdout.is_empty());
+    assert!(output_text(&outdated).contains("Git URL"));
+    fs::write(root.join("pez.toml"), "url = 'SYNTHETIC_SECRET'\n").unwrap();
+    assert!(!run(&["install", "invalid"]).status.success());
+}
+
+#[test]
 fn cli_list_json_returns_empty_arrays() {
     let temp = tempdir().unwrap();
     let config = temp.path();

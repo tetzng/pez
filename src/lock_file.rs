@@ -21,7 +21,8 @@ pub(crate) fn init() -> LockFile {
 
 pub(crate) fn load(path: &path::Path) -> anyhow::Result<LockFile> {
     let content = fs::read_to_string(path)?;
-    let lock_file: LockFile = toml::from_str(&content)?;
+    let lock_file: LockFile = toml::from_str(&content)
+        .map_err(|_| anyhow::anyhow!("Invalid lockfile at {}", path.display()))?;
     lock_file.validate()?;
 
     Ok(lock_file)
@@ -66,12 +67,13 @@ impl LockFile {
         {
             error!(
                 "Plugin already exists: name={}, source={}",
-                plugin.name, plugin.source
+                plugin.name,
+                crate::models::displayed_source(&plugin.source)
             );
             anyhow::bail!(
                 "Plugin already exists: name={}, source={}",
                 plugin.name,
-                plugin.source
+                crate::models::displayed_source(&plugin.source)
             );
         }
         self.plugins.push(plugin);
@@ -258,8 +260,7 @@ pub(crate) fn copy_and_hash(
 impl Plugin {
     pub(crate) fn get_name(&self) -> String {
         if self.name.is_empty() {
-            let parts: Vec<&str> = self.source.split("/").collect();
-            parts[parts.len() - 1].to_owned()
+            self.repo.repo.clone()
         } else {
             self.name.clone()
         }

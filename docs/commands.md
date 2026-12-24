@@ -59,7 +59,8 @@ Selector syntax for shorthand and host-prefixed targets:
 | `owner/repo@latest` | Remote default branch. |
 
 Full URLs are treated literally and are not split on `@ref`. Use `pez.toml` to
-pin URL sources.
+pin URL sources. Omit credentials, queries and fragments. See
+[URL rules and existing lockfiles](configuration.md#peztoml).
 
 Install behavior:
 

@@ -127,8 +127,21 @@ impl Config {
     }
 }
 
+fn normalized_url(raw: &str) -> anyhow::Result<String> {
+    let url = if raw.contains("://") || raw.starts_with("git@") {
+        raw.to_owned()
+    } else {
+        format!("https://{raw}")
+    };
+    crate::models::check_remote_url(&url)?;
+    Ok(url)
+}
+
 impl PluginSpec {
     pub(crate) fn validate(&self) -> anyhow::Result<()> {
+        if let PluginSource::Url { url, .. } = &self.source {
+            normalized_url(url)?;
+        }
         match &self.source {
             PluginSource::Repo {
                 version,
@@ -174,7 +187,8 @@ impl PluginSpec {
         match &self.source {
             PluginSource::Repo { repo, .. } => Ok(repo.clone()),
             PluginSource::Url { url, .. } => {
-                if let Some(repo) = crate::models::PluginRepo::from_remote_url(url) {
+                let url = normalized_url(url)?;
+                if let Some(repo) = crate::models::PluginRepo::from_remote_url(&url) {
                     return Ok(repo);
                 }
                 let repo_name = url
@@ -239,10 +253,7 @@ impl PluginSpec {
                 tag,
                 commit,
             } => {
-                let mut normalized = url.clone();
-                if !normalized.contains("://") {
-                    normalized = format!("https://{normalized}");
-                }
+                let normalized = normalized_url(url)?;
                 let ref_kind = pick_single_ref(version, branch, tag, commit)?;
                 Ok(crate::models::ResolvedInstallTarget {
                     plugin_repo,

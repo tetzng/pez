@@ -316,6 +316,7 @@ impl InstallTarget {
 
         // Full URL (leave as-is; no @ref parsing to avoid ssh user@host conflict)
         if has_scheme {
+            crate::models::check_remote_url(raw)?;
             let url = raw.to_string();
             if let Some(plugin_repo) = PluginRepo::from_remote_url(&url) {
                 return Ok(ResolvedInstallTarget {
@@ -376,9 +377,9 @@ impl InstallTarget {
             });
         }
 
-        Err(anyhow::anyhow!(format!(
-            "Invalid plugin source: {raw}. Expected <owner>/<repo>[@ref], <host>/<owner>/<repo>[@ref], URL, or local path"
-        )))
+        Err(anyhow::anyhow!(
+            "Invalid plugin source. Expected <owner>/<repo>[@ref], <host>/<owner>/<repo>[@ref], URL, or local path"
+        ))
             .context("Failed to parse install target")
     }
 }

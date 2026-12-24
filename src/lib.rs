@@ -21,7 +21,19 @@ pub mod schema;
 mod tests_support;
 
 pub async fn run() -> anyhow::Result<()> {
-    let cli = cli::Cli::parse();
+    let args = std::env::args_os().collect::<Vec<_>>();
+    for arg in args.iter().skip(1) {
+        let arg = arg.to_string_lossy();
+        if !git::is_local_source(&arg)
+            && (arg.contains("://")
+                || arg
+                    .split_once('@')
+                    .is_some_and(|(prefix, _)| !prefix.contains('/')))
+        {
+            models::check_remote_url(&arg)?;
+        }
+    }
+    let cli = cli::Cli::parse_from(args);
     let jobs_override = cli.jobs;
     utils::set_cli_jobs_override(jobs_override);
     // Configure console color policy up front (affects console::style rendering)
