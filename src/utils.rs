@@ -420,6 +420,7 @@ impl Drop for StagedDirRemovals {
 }
 
 pub(crate) fn stage_files_for_removal(
+    recovery: &crate::recovery::Recovery,
     paths: &[path::PathBuf],
 ) -> anyhow::Result<StagedFileRemovals> {
     let mut staged_removals = StagedFileRemovals {
@@ -432,6 +433,7 @@ pub(crate) fn stage_files_for_removal(
         }
 
         let staged = unique_staged_removal_path(path, index)?;
+        recovery.record("stage", path, Some(&staged))?;
         match fs::rename(path, &staged) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
@@ -448,7 +450,10 @@ pub(crate) fn stage_files_for_removal(
     Ok(staged_removals)
 }
 
-pub(crate) fn stage_dirs_for_removal(paths: &[path::PathBuf]) -> anyhow::Result<StagedDirRemovals> {
+pub(crate) fn stage_dirs_for_removal(
+    recovery: &crate::recovery::Recovery,
+    paths: &[path::PathBuf],
+) -> anyhow::Result<StagedDirRemovals> {
     let mut staged_removals = StagedDirRemovals {
         entries: Vec::new(),
         committed: false,
@@ -459,6 +464,7 @@ pub(crate) fn stage_dirs_for_removal(paths: &[path::PathBuf]) -> anyhow::Result<
         }
 
         let staged = unique_staged_removal_path(path, index)?;
+        recovery.record("stage", path, Some(&staged))?;
         match fs::rename(path, &staged) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
@@ -857,8 +863,10 @@ mod tests {
         let path = temp.path().join("plugin.fish");
         std::fs::write(&path, "plugin").unwrap();
 
-        let staged =
-            stage_files_for_removal(&[path.clone(), path.clone()]).expect("stage should succeed");
+        let recovery =
+            crate::recovery::Recovery::begin(&temp.path().join("pez-lock.toml"), "test").unwrap();
+        let staged = stage_files_for_removal(&recovery, &[path.clone(), path.clone()])
+            .expect("stage should succeed");
 
         assert_eq!(staged.removed_paths().count(), 1);
         assert!(!path.exists());
@@ -1058,7 +1066,10 @@ mod tests {
         let lock = lock_file::init();
         let mut plan = crate::copy::CopyPlan::new(root, &lock);
         plugin.files = plan.add(repo, plugin)?;
-        plan.apply()?.commit();
+        let config = tempfile::tempdir()?;
+        let recovery =
+            crate::recovery::Recovery::begin(&config.path().join("pez-lock.toml"), "test")?;
+        plan.apply(&recovery)?.commit();
         Ok(plugin.files.len())
     }
 

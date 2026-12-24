@@ -1379,3 +1379,44 @@ fn cli_batch_uninstall_keeps_failed_plugin() {
         "original"
     );
 }
+#[test]
+fn interrupted_operation_preserves_state_until_reviewed() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = install_local_plugin(root);
+    let record = root.join(".pez-recovery-fixture");
+    fs::create_dir(&record).unwrap();
+    fs::write(record.join("operations.jsonl"), "incomplete").unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    let installed = root.join("fish/conf.d/plugin.fish");
+    fs::write(&installed, "user edits").unwrap();
+    let lock = fs::read(root.join("pez-lock.toml")).unwrap();
+    let doctor = run(&["doctor", "--strict", "--format", "json"]);
+    assert!(!doctor.status.success());
+    assert!(
+        parse_json_stdout(&doctor)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| { check["name"] == "recovery" && check["status"] == "error" })
+    );
+    for args in [
+        &["install", "--force", plugin.to_str().unwrap()][..],
+        &["verify", "--record-unverified"],
+        &["uninstall", "--force", "local/plugin"],
+    ] {
+        let out = run(args);
+        assert!(!out.status.success());
+        assert!(
+            output_text(&out).contains(".pez-recovery-fixture"),
+            "{}",
+            output_text(&out)
+        );
+    }
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "user edits");
+    assert_eq!(fs::read(root.join("pez-lock.toml")).unwrap(), lock);
+    assert_eq!(
+        fs::read_to_string(record.join("operations.jsonl")).unwrap(),
+        "incomplete"
+    );
+}

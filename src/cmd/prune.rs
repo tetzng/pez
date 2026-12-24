@@ -134,8 +134,13 @@ where
 
     ctx.lock_file
         .check_prune(&remove_plugins, &fish_config_dir, &data_dir)?;
+    let recovery = std::sync::Arc::new(crate::recovery::Recovery::begin(
+        ctx.lock_file_path,
+        "prune",
+    )?);
     let tasks = stream::iter(remove_plugins.iter())
         .map(|plugin| {
+            let recovery = recovery.clone();
             let plugin = plugin.clone();
             let fish_config_dir = fish_config_dir.clone();
             let data_dir = data_dir.clone();
@@ -173,9 +178,12 @@ where
 
                 let (staged_file_removals, staged_repo_removals) =
                     tokio::task::spawn_blocking(move || {
-                        let staged_file_removals = utils::stage_files_for_removal(&file_paths)?;
-                        let staged_repo_removals =
-                            utils::stage_dirs_for_removal(std::slice::from_ref(&repo_path))?;
+                        let staged_file_removals =
+                            utils::stage_files_for_removal(&recovery, &file_paths)?;
+                        let staged_repo_removals = utils::stage_dirs_for_removal(
+                            &recovery,
+                            std::slice::from_ref(&repo_path),
+                        )?;
                         Ok::<_, anyhow::Error>((staged_file_removals, staged_repo_removals))
                     })
                     .await??;
@@ -213,7 +221,9 @@ where
         ctx.lock_file
             .plugins
             .retain(|p| !sources_to_remove.contains(&p.source));
+        recovery.record("save-lock", ctx.lock_file_path, None)?;
         ctx.lock_file.save(ctx.lock_file_path)?;
+        recovery.state_saved(ctx.lock_file_path);
         for removals in staged_file_removals {
             removals.commit();
         }

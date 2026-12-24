@@ -184,7 +184,8 @@ fn apply_upgrade(
         .workdir()
         .context("Plugin repository has no working directory")?;
     lock_file.check_files_before_change(installed, &config_dir)?;
-    let staged = utils::stage_files_for_removal(&installed.resolve_paths(&config_dir))?;
+    let recovery = crate::recovery::Recovery::begin(lock_path, "upgrade")?;
+    let staged = utils::stage_files_for_removal(&recovery, &installed.resolve_paths(&config_dir))?;
     for path in staged.removed_paths() {
         info!("   - {}", path.display());
     }
@@ -198,6 +199,7 @@ fn apply_upgrade(
     };
     let mut next = lock_file.clone();
     let result = (|| {
+        recovery.record("checkout", repo_path, None)?;
         git::checkout_commit(&repo, &updated.commit_sha).with_context(|| {
             format!(
                 "Failed to check out {} for {}",
@@ -206,10 +208,12 @@ fn apply_upgrade(
         })?;
         let mut plan = crate::copy::CopyPlan::new(&config_dir, lock_file);
         updated.files = plan.add(repo_path, &updated)?;
-        let copied = plan.apply()?;
+        let copied = plan.apply(&recovery)?;
         copied.record(&config_dir, &mut updated)?;
         next.upsert_plugin_by_repo(updated.clone())?;
+        recovery.record("save-lock", lock_path, None)?;
         next.save(lock_path)?;
+        recovery.state_saved(lock_path);
         copied.commit();
         Ok::<_, anyhow::Error>(())
     })();

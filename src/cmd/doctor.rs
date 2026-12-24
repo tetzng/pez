@@ -63,6 +63,13 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     let (config_check, _) = check_file("config", utils::load_optional_config());
     let (lock_check, lock) = check_file("lock_file", utils::load_optional_lock_file());
     let mut checks = vec![config_check, lock_check];
+    if let Err(err) = crate::recovery::check() {
+        checks.push(DoctorCheck {
+            name: "recovery",
+            status: "error",
+            details: err.to_string(),
+        });
+    }
 
     let fish_config_dir = utils::load_fish_config_dir()?;
     checks.push(DoctorCheck {

@@ -24,12 +24,13 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
     }
     let (mut config, config_path) = utils::load_or_create_config()?;
     let (mut lock_file, lock_path) = utils::load_or_create_lock_file()?;
+    let recovery = crate::recovery::Recovery::begin(&lock_path, "uninstall")?;
     let original_config = config.clone();
     let mut removals = Vec::new();
     let mut first_error = None;
     for repo in plugins {
         info!("\n{}Uninstalling plugin: {}", Emoji("✨ ", ""), repo);
-        match stage_uninstall(&repo, &lock_file, args.force) {
+        match stage_uninstall(&recovery, &repo, &lock_file, args.force) {
             Ok(removal) => {
                 lock_file.remove_plugin(&removal.plugin.source);
                 if let Some(specs) = &mut config.plugins {
@@ -45,6 +46,7 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
     }
 
     if !removals.is_empty() {
+        recovery.record("save-state", &lock_path, None)?;
         if config.plugins.is_some() {
             config.save(&config_path)?;
         }
@@ -60,6 +62,7 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
             }
             return Err(err);
         }
+        recovery.state_saved(&lock_path);
         let results = stream::iter(removals)
             .map(|removal| tokio::task::spawn_blocking(move || removal.commit()))
             .buffer_unordered(jobs)
@@ -143,6 +146,7 @@ impl StagedUninstall {
 }
 
 fn stage_uninstall(
+    recovery: &crate::recovery::Recovery,
     plugin_repo: &PluginRepo,
     lock_file: &LockFile,
     force: bool,
@@ -179,8 +183,8 @@ fn stage_uninstall(
         }
     }
 
-    let files = utils::stage_files_for_removal(&file_paths)?;
-    let repo = utils::stage_dirs_for_removal(&[repo_path])?;
+    let files = utils::stage_files_for_removal(recovery, &file_paths)?;
+    let repo = utils::stage_dirs_for_removal(recovery, &[repo_path])?;
     info!(
         "{}Removing plugin files based on pez-lock.toml:",
         Emoji("🗑️  ", "")
