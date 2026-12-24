@@ -22,6 +22,55 @@ TARGETS = {
     "x86_64-unknown-linux-musl": "ubuntu-22.04",
 }
 
+REQUIRED = {
+    ".github/workflows/ci.yaml": {"cargo fmt", "cargo clippy", "cargo test (stable)", "config schema"},
+    ".github/workflows/security.yaml": {"security checks"},
+}
+ACTIONS_APP = 15368
+
+
+def github(path):
+    return json.loads(subprocess.check_output(["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/{path}"]))
+
+
+def require_green_main(sha):
+    if not re.fullmatch("[0-9a-f]{40}", sha):
+        raise ValueError("Expected the full release commit ID")
+    comparison = github(f"compare/{sha}...main?per_page=1")
+    if comparison["merge_base_commit"]["sha"] != sha or comparison["status"] not in {"identical", "ahead"}:
+        raise ValueError("The release commit is not on main")
+
+    result = github(f"actions/runs?branch=main&event=push&head_sha={sha}&per_page=100")
+    if result["total_count"] != len(result["workflow_runs"]):
+        raise ValueError("Incomplete workflow history")
+    for path, required in REQUIRED.items():
+        matches = [
+            run for run in result["workflow_runs"]
+            if run["path"] == path and run["event"] == "push"
+            and run["head_branch"] == "main" and run["head_sha"] == sha
+        ]
+        latest = max(matches, key=lambda run: run["id"], default=None)
+        if not latest or latest["status"] != "completed" or latest["conclusion"] != "success":
+            raise ValueError(f"Missing or unsuccessful main run for {path} on {sha}")
+
+        suite = latest["check_suite_id"]
+        checks = github(f"check-suites/{suite}/check-runs?filter=latest&per_page=100")
+        if checks["total_count"] != len(checks["check_runs"]):
+            raise ValueError(f"Incomplete check list for {path}")
+        for name in sorted(required):
+            found = [check for check in checks["check_runs"] if check["name"] == name]
+            if len(found) != 1:
+                raise ValueError(f"Missing or ambiguous check: {name}")
+            check = found[0]
+            if (
+                check["app"]["id"] != ACTIONS_APP
+                or check["check_suite"]["id"] != suite
+                or check["head_sha"] != sha
+                or check["status"] != "completed"
+                or check["conclusion"] != "success"
+            ):
+                raise ValueError(f"Untrusted or unsuccessful check: {name}")
+
 
 def binary(target):
     return "pez.exe" if "windows" in target else "pez"
@@ -30,6 +79,10 @@ def binary(target):
 def plan(version, event, ref):
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?", version):
         raise ValueError(f"Invalid package version: {version}")
+    if event not in {"push", "workflow_dispatch"}:
+        raise ValueError("Unexpected release event")
+    if event == "workflow_dispatch" and ref != "refs/heads/main":
+        raise ValueError("Run manual rehearsals from main")
     if event == "push" and ref != f"refs/tags/v{version}":
         raise ValueError(f"Expected tag v{version}, got {ref}")
     jobs = [
@@ -124,6 +177,7 @@ if __name__ == "__main__":
     release = plan(version, os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"])
     match sys.argv[1:]:
         case ["plan"]:
+            require_green_main(os.environ["GITHUB_SHA"])
             for key, value in release.items():
                 print(f"{key}={value if isinstance(value, str) else json.dumps(value)}")
         case ["package"]:

@@ -19,6 +19,78 @@ class TagTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.plan("1.2.3", "push", ref)
 
+    def test_only_main_can_run_a_manual_rehearsal(self):
+        for event, ref in [("workflow_dispatch", "refs/tags/v1.2.3"), ("pull_request", "refs/heads/main")]:
+            with self.assertRaises(ValueError):
+                release.plan("1.2.3", event, ref)
+
+
+class MainChecks(unittest.TestCase):
+    sha = "a" * 40
+
+    def setUp(self):
+        self.comparison = {"merge_base_commit": {"sha": self.sha}, "status": "identical"}
+        self.runs = []
+        self.checks = {}
+        for suite, (workflow, names) in enumerate(release.REQUIRED.items(), 1):
+            self.runs.append({
+                "id": suite, "check_suite_id": suite, "path": workflow,
+                "event": "push", "head_branch": "main", "head_sha": self.sha,
+                "status": "completed", "conclusion": "success",
+            })
+            self.checks[suite] = [
+                {
+                    "name": name, "check_suite": {"id": suite}, "app": {"id": 15368},
+                    "head_sha": self.sha, "status": "completed", "conclusion": "success",
+                }
+                for name in names
+            ]
+
+    def verify(self):
+        def respond(path):
+            if path == f"compare/{self.sha}...main?per_page=1":
+                return self.comparison
+            if path == f"actions/runs?branch=main&event=push&head_sha={self.sha}&per_page=100":
+                return {"total_count": len(self.runs), "workflow_runs": self.runs}
+            suite = int(path.split("/")[1])
+            return {"total_count": len(self.checks[suite]), "check_runs": self.checks[suite]}
+
+        with patch("release.github", side_effect=respond):
+            release.require_green_main(self.sha)
+
+    def test_main_and_its_ancestors_with_the_required_checks(self):
+        self.verify()
+        self.comparison["status"] = "ahead"
+        self.verify()
+        self.comparison["merge_base_commit"]["sha"] = "b" * 40
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_unrelated_or_incomplete_workflows_cannot_satisfy_the_gate(self):
+        for change in [
+            {"event": "pull_request"}, {"head_branch": "elsewhere"}, {"head_sha": "b" * 40},
+            {"path": ".github/workflows/other.yaml"}, {"conclusion": "failure"}, {"status": "queued"},
+        ]:
+            with self.subTest(change=change), patch.dict(self.runs[0], change), self.assertRaises(ValueError):
+                self.verify()
+        self.runs.append({**self.runs[0], "id": 999, "conclusion": "cancelled"})
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_missing_duplicate_or_untrusted_checks_fail(self):
+        for suite in self.checks.values():
+            check = suite[0]
+            for change in [
+                {"name": "unrelated"}, {"head_sha": "b" * 40}, {"app": {"id": 1}},
+                {"check_suite": {"id": 99}}, {"status": "in_progress"}, {"conclusion": "skipped"},
+            ]:
+                with self.subTest(change=change), patch.dict(check, change), self.assertRaises(ValueError):
+                    self.verify()
+            suite.append(check)
+            with self.assertRaises(ValueError):
+                self.verify()
+            suite.pop()
+
 
 class TapTests(unittest.TestCase):
     @staticmethod
