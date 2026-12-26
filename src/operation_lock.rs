@@ -40,7 +40,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         | Commands::Verify(_)
         | Commands::List(_)
         | Commands::Files(_)
-        | Commands::Status
+        | Commands::Status(_)
         | Commands::Doctor(_)
         | Commands::Activate(_)
         | Commands::Completions { .. } => return Ok(Vec::new()),

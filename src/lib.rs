@@ -88,7 +88,7 @@ pub async fn run() -> anyhow::Result<()> {
         cli::Commands::Upgrade(args) => {
             cmd::upgrade::run(args).await?;
         }
-        cli::Commands::Status => cmd::status::run()?,
+        cli::Commands::Status(args) => cmd::status::run(args)?,
         cli::Commands::List(args) => {
             let _ = cmd::list::run(args)?;
         }
