@@ -121,6 +121,21 @@ pub(crate) struct Plan {
     pub(crate) changes: Vec<Change>,
 }
 
+fn print_counts(label: &str, actions: impl Iterator<Item = &'static str>) {
+    let mut counts = std::collections::BTreeMap::new();
+    for action in actions {
+        *counts.entry(action).or_insert(0usize) += 1;
+    }
+    if !counts.is_empty() {
+        let text = counts
+            .into_iter()
+            .map(|(action, n)| format!("{action} {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("{label}  {text}");
+    }
+}
+
 impl Plan {
     pub(crate) fn report(mut self, args: &PreviewArgs) -> Result<()> {
         for change in &mut self.changes {
@@ -136,6 +151,13 @@ impl Plan {
             }
             for change in &self.changes {
                 change.print();
+            }
+            if self.operation == "plan" {
+                print_counts("Plugins", self.changes.iter().map(|c| c.action));
+                print_counts(
+                    "Files",
+                    self.changes.iter().flat_map(|c| &c.files).map(|f| f.action),
+                );
             }
         }
         anyhow::ensure!(

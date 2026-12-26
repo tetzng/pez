@@ -87,6 +87,14 @@ pub async fn run() -> anyhow::Result<()> {
             lock.check_config(&config)?;
             println!("Lockfile matches configuration at {}", path.display());
         }
+        cli::Commands::Plan { format, json } => {
+            cmd::install::plan(if *json {
+                Some(cli::ReportFormat::Json)
+            } else {
+                format.clone()
+            })
+            .await?;
+        }
         cli::Commands::Install(args) => {
             cmd::install::run(args).await?;
         }

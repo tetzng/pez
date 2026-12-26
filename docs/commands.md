@@ -57,6 +57,34 @@ This check works before installing plugins. It cannot tell whether a
 branch or tag has moved. Use `pez verify` to check installed bytes and
 `pez list --outdated` to compare with upstream.
 
+## plan
+
+```sh
+pez plan
+pez plan --format json
+pez plan --json
+```
+
+Compare `pez.toml` with the installed plugins and review file changes before
+editing your fish environment. The command needs a config file and can
+contact Git remotes. It uses temporary checkouts and never writes managed
+files, runs hooks, prompts or applies a plan.
+
+- New plugins and local paths follow [install preview](#preview-an-install)
+  rules. A configured local path can be reinstalled even if its files match.
+- Cached remote plugins follow [upgrade preview](#preview-an-upgrade) rules.
+  For a missing checkout, the install preview takes priority.
+- Lock entries outside the config follow `install --prune` rules. A missing
+  cache skips removal. To review a forced removal explicitly, run
+  `pez uninstall --force --dry-run owner/plugin`.
+
+Each plugin lists its proposed action and any affected files. The text
+report includes totals by plugin and file action. Both JSON forms produce
+the same [report](#preview-removals) with `operation` set to `plan`.
+Resolve blocked items before continuing. Use the individual install,
+upgrade or removal commands for the changes you reviewed. Those commands
+repeat their own checks and can resolve different revisions for moving refs.
+
 ## install
 
 ```sh

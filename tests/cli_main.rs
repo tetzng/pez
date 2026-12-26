@@ -919,6 +919,88 @@ fn cli_requires_explicit_review_of_existing_unverified_files() {
 }
 
 #[test]
+fn cli_plan_combines_installs_upgrades_and_pruning() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let proposed = commit_plugin(&root.join("owner/a"), "next");
+    let new = make_local_plugin(root, "added");
+    let toml = config.join("pez.toml");
+    let lock = config.join("pez-lock.toml");
+    let a = url::Url::from_file_path(root.join("owner/a")).unwrap();
+    let b = url::Url::from_file_path(root.join("owner/b")).unwrap();
+    let specs = format!(
+        "[[plugins]]\nurl = '{a}'\n[[plugins]]\nurl = '{b}'\n[[plugins]]\npath = '{}'\n",
+        new.display()
+    );
+    fs::write(&toml, &specs).unwrap();
+    let before = fs::read(&lock).unwrap();
+    let plan = run(&["plan", "--format", "json"]);
+    assert_success(&plan, "plan");
+    assert_eq!(plan.stdout, run(&["plan", "--json"]).stdout);
+    let json = parse_json_stdout(&plan);
+    assert_eq!(json["operation"], "plan");
+    let changes = json["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), BATCH.len() + 1);
+    assert_eq!(changes[0]["action"], "upgrade");
+    assert_eq!(changes[0]["to"], proposed);
+    assert_eq!(changes[1]["action"], "skip");
+    assert_eq!(changes[2]["action"], "install");
+    assert_eq!(changes[2]["files"][0]["startup"], true);
+    assert!(changes[3..].iter().all(|c| c["action"] == "remove"));
+    let plain = run(&["plan"]);
+    assert_success(&plain, "plan text");
+    let text = String::from_utf8(plain.stdout).unwrap();
+    assert!(
+        text.contains("upgrade owner/a")
+            && text.contains("install local/added")
+            && text.contains("remove owner/c"),
+        "{text}"
+    );
+    let origin = root.join("owner/a");
+    fs::create_dir(origin.join("conf.d")).unwrap();
+    let conflict = Path::new("conf.d/added.fish");
+    fs::write(origin.join(conflict), "upstream").unwrap();
+    let remote = git2::Repository::open(&origin).unwrap();
+    let mut index = remote.index().unwrap();
+    index.add_path(conflict).unwrap();
+    index.write().unwrap();
+    commit_plugin(&origin, "both plugins would install the same file");
+    let shared = run(&["plan", "--json"]);
+    assert!(!shared.status.success());
+    let report = parse_json_stdout(&shared);
+    let blocked = &report["changes"][2];
+    assert_eq!(blocked["reason"], "file_conflict");
+    assert!(
+        blocked["details"].as_str().unwrap().contains("owner/a"),
+        "{blocked}"
+    );
+    assert!(!fish.join("conf.d").exists());
+    fs::create_dir(fish.join("conf.d")).unwrap();
+    fs::write(fish.join("conf.d/added.fish"), "mine").unwrap();
+    let blocked = run(&["plan", "--json"]);
+    assert!(!blocked.status.success());
+    assert_eq!(
+        parse_json_stdout(&blocked)["changes"][2]["reason"],
+        "file_conflict"
+    );
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_eq!(fs::read_to_string(&toml).unwrap(), specs);
+    for id in BATCH {
+        assert!(data.join(id).exists());
+    }
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/a.fish")).unwrap(),
+        "original"
+    );
+    assert_eq!(
+        fs::read_to_string(fish.join("conf.d/added.fish")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
 fn cli_upgrade_preview_inspects_revisions_without_fetching_into_the_cache() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

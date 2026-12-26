@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 
-pub(super) fn run(args: &InstallArgs) -> Result<()> {
+pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()> {
     crate::recovery::check()?;
     if args.locked || args.offline {
         return super::restore_locked(args);
@@ -43,6 +43,7 @@ pub(super) fn run(args: &InstallArgs) -> Result<()> {
     };
     check_cache_paths(&lock, &targets)?;
     let mut copies = CopyPlan::new(&root, &lock);
+    let mut next = lock.clone();
     let mut changes = Vec::new();
     for (index, target) in targets.iter().enumerate() {
         let repo = &target.plugin_repo;
@@ -62,6 +63,17 @@ pub(super) fn run(args: &InstallArgs) -> Result<()> {
             prepare_plugin_from_resolved(&name, target, previous, args.force, &data, policy, true);
         let mut change = match prepared {
             Err(err) => Change::blocked(repo, ("source", err)),
+            Ok(None) if include_upgrades => {
+                crate::cmd::upgrade::preview_change(
+                    repo,
+                    &config,
+                    &lock,
+                    &root,
+                    &mut next,
+                    &mut copies,
+                )
+                .await
+            }
             Ok(None) => Change::new(repo, "skip"),
             Ok(Some(mut entry)) => match plan_entry(&mut entry, &lock, &root, &mut copies) {
                 Err(err) => Change::blocked(repo, ("file_conflict", err)),
@@ -103,7 +115,7 @@ pub(super) fn run(args: &InstallArgs) -> Result<()> {
     }
     Plan {
         requires_confirmation,
-        operation: "install",
+        operation: if include_upgrades { "plan" } else { "install" },
         changes,
     }
     .report(&args.preview)

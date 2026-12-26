@@ -9,7 +9,7 @@ installed state in `pez-lock.toml`.
 Status: experimental. Back up your fish config before migrating, and verify the
 result with `pez doctor` before removing another plugin manager.
 
-> **Unreleased on main** — Build from source for `pez status`, `pez lock --check`,
+> **Unreleased on main** — Build from source for `pez status`, `pez plan`, `pez lock --check`,
 > `--no-hooks`, dry runs for install, upgrade and uninstall, and the locked,
 > offline and frozen install modes. See the [v0.6.0 guide](https://github.com/tetzng/pez/tree/v0.6.0)
 > for the current release.
@@ -19,6 +19,7 @@ result with `pez doctor` before removing another plugin manager.
 - A lockfile with installed commits and SHA-256 hashes of copied files
 - [`pez config validate`](docs/commands.md#config-validate) to check configuration offline
 - [`pez status`](docs/commands.md#status) to compare configuration, checkouts and installed files
+- [`pez plan`](docs/commands.md#plan) to preview installs, upgrades and removals together
 - [`pez lock --check`](docs/commands.md#lock) to detect drift between the config and lockfile
 - [`pez install --locked`](docs/commands.md#restore-from-the-lockfile) to restore missing files at pinned revisions
 - [`pez install --offline`](docs/commands.md#restore-from-the-lockfile) to restore from existing checkouts without fetching
