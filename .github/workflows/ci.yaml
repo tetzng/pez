@@ -18,14 +18,27 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        rust: [stable, beta, nightly]
+        rust: [stable, beta, nightly, release]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Read the release compiler version
+        if: matrix.rust == 'release'
+        id: release
+        shell: bash
+        run: |
+          version="$(tr -d '\r' < .github/release/rust-version)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
         with:
-          toolchain: ${{ matrix.rust }}
+          toolchain: ${{ steps.release.outputs.version || matrix.rust }}
+      - name: Verify the active release compiler
+        if: matrix.rust == 'release'
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: rustc --version | grep -F "rustc $RELEASE_VERSION "
       - run: cargo test --locked --workspace --all-features
   activation:
     name: fish activation

@@ -48,7 +48,6 @@ jobs:
       TARGET: ${{ matrix.target }}
       BINARY: ${{ matrix.binary }}
       VERSION: ${{ needs.plan.outputs.version }}
-      RUSTUP_TOOLCHAIN: '1.100.1'
       CARGO_PROFILE_RELEASE_LTO: thin
     defaults:
       run:
@@ -64,6 +63,9 @@ jobs:
           sudo apt-get install --no-install-recommends -y musl-tools
       - name: Build and check the binary
         run: |
+          RUSTUP_TOOLCHAIN="$(tr -d '\r' < .github/release/rust-version)"
+          [[ "$RUSTUP_TOOLCHAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          export RUSTUP_TOOLCHAIN
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET" --no-self-update
           cargo build --locked --release --bin pez --target "$TARGET"
           "target/$TARGET/release/$BINARY" --version | grep -Fx "pez $VERSION"
