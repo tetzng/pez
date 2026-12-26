@@ -39,10 +39,11 @@ pub(super) fn check(runtime: &Path, target: &Path, lock: Option<&LockFile>) -> O
 }
 
 fn compare(contents: &str, target: &Path, lock: Option<&LockFile>) -> Result<Vec<String>> {
+    let case = utils::PathCase::at(target);
     let mut owners = HashMap::new();
     for plugin in lock.into_iter().flat_map(|lock| &lock.plugins) {
         for file in &plugin.files {
-            owners.insert(file.get_path(target), &plugin.repo);
+            owners.insert(case.key(&file.get_path(target)), &plugin.repo);
         }
     }
     let (paths, _) = crate::fisher::inventory(contents, target)?;
@@ -50,7 +51,7 @@ fn compare(contents: &str, target: &Path, lock: Option<&LockFile>) -> Result<Vec
     for path in paths {
         let relative = path.strip_prefix(target)?.to_string_lossy();
         let label = relative.escape_debug();
-        if let Some(owner) = owners.get(&path) {
+        if let Some(owner) = owners.get(&case.key(&path)) {
             issues.push(format!("listed by both managers: {label} (pez: {owner})"));
         }
         utils::check_managed_path(target, &path)?;

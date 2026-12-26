@@ -238,7 +238,10 @@ fn save_file(
     Ok(blob)
 }
 
-fn fisher_assets(records: &Path) -> Result<Vec<PathBuf>> {
+fn fisher_assets<'a>(
+    records: &Path,
+    tracked: impl Iterator<Item = &'a PathBuf>,
+) -> Result<Vec<PathBuf>> {
     let target = utils::load_fish_config_dir()?;
     ensure!(
         target == utils::load_default_fish_config_dir()?,
@@ -253,25 +256,34 @@ fn fisher_assets(records: &Path) -> Result<Vec<PathBuf>> {
         !paths.is_empty(),
         "Fisher records contain no files to back up"
     );
-    paths
-        .iter()
-        .map(|path| Ok(path.strip_prefix(&target)?.to_owned()))
-        .collect()
+    let case = utils::PathCase::at(&target);
+    let mut seen = tracked
+        .map(|path| case.key(path))
+        .collect::<std::collections::HashSet<_>>();
+    let mut extra = Vec::new();
+    for path in paths {
+        let asset = path.strip_prefix(&target)?;
+        if seen.insert(case.key(asset)) {
+            extra.push(asset.to_owned());
+        }
+    }
+    Ok(extra)
 }
 
 fn save_fisher(data: &mut Manifest, dir: &Path) -> Result<()> {
     let records = save_file(data, Some(dir), Key::FisherRecords, None)
         .context("Fisher backups require a readable fisher_records inventory")?;
-    let assets = fisher_assets(&records)?;
+    let tracked = data.files.iter().filter_map(|file| match &file.key {
+        Key::Asset(path) => Some(path),
+        _ => None,
+    });
+    let assets = fisher_assets(&records, tracked)?;
     save_file(data, Some(dir), Key::FishPlugins, None)?;
     if Key::Startup.path(&data.setup)?.try_exists()? {
         save_file(data, Some(dir), Key::Startup, None)?;
     }
     for asset in assets {
-        let key = Key::Asset(asset);
-        if !data.files.iter().any(|file| file.key == key) {
-            save_file(data, Some(dir), key, None)?;
-        }
+        save_file(data, Some(dir), Key::Asset(asset), None)?;
     }
     Ok(())
 }

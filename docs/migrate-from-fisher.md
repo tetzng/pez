@@ -76,7 +76,10 @@ in the runtime fish config directory when available. Look for `fisher_files`.
 The check compares recorded paths under the install target with the
 lockfile, including functions, completions, startup scripts and themes.
 
-A shared path means both managers list it. Either record could be stale.
+A shared path means both managers list it. On a case-insensitive target,
+different spellings can refer to the same file. The Fisher backup saves
+each destination once and keeps the lockfile spelling for shared files.
+Either record could be stale.
 Check the backup, `pez files --all` and `pez verify` before removing anything.
 A missing path may be a file you moved aside intentionally. Files outside
 the install target are ignored. Without `fisher_records`, compare your backup

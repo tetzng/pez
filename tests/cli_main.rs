@@ -585,6 +585,54 @@ fn cli_doctor_compares_fisher_records_without_trusting_paths() {
 }
 
 #[test]
+fn cli_fisher_backup_counts_each_destination_once() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, root, &root.join("data"), &fish);
+        cmd.env("HOME", root).args(args).output().unwrap()
+    };
+    install_local_plugin(root);
+    let installed = fish.join("conf.d/plugin.fish");
+    let alias = fish.join("conf.d/PLUGIN.fish");
+    let shared = alias.exists();
+    if !shared {
+        fs::write(&alias, "independent").unwrap();
+    }
+    fs::write(fish.join("fish_plugins"), "example/other\n").unwrap();
+    fs::write(
+        fish.join("fisher_records"),
+        "plugin=other file=~/fish/conf.d/PLUGIN.fish\n",
+    )
+    .unwrap();
+    let report = run(&["doctor", "--format", "json"]);
+    assert_success(&report, "doctor");
+    assert_eq!(
+        output_text(&report).contains("listed by both managers"),
+        shared
+    );
+    assert_success(&run(&["snapshot", "create", "mixed", "--fisher"]), "backup");
+    let list = parse_json_stdout(&run(&["snapshot", "list", "--format", "json"]));
+    assert_eq!(list[0]["files"], if shared { 5 } else { 6 });
+    fs::remove_file(&installed).unwrap();
+    if !shared {
+        fs::remove_file(&alias).unwrap();
+    }
+    assert_success(&run(&["snapshot", "restore", "mixed"]), "restore");
+    assert_eq!(fs::read_to_string(installed).unwrap(), "echo installed\n");
+    assert_eq!(
+        fs::read_to_string(alias).unwrap(),
+        if shared {
+            "echo installed\n"
+        } else {
+            "independent"
+        }
+    );
+}
+
+#[test]
 fn cli_doctor_strict_accepts_local_plugins_without_a_cache() {
     let temp = tempdir().unwrap();
     let config = temp.path().join("config");
