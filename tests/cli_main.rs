@@ -1555,6 +1555,119 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
 }
 
 #[test]
+fn cli_rollback_applies_only_the_reviewed_change_and_records_a_reverse_backup() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let plugin = make_local_plugin(root, "backup");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("PEZ_HISTORY", "1").args(args).output().unwrap()
+    };
+    let latest = || {
+        parse_json_stdout(&run(&["history", "--format", "json"]))[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let hook = fish.join("conf.d/backup.fish");
+    let lock = config.join("pez-lock.toml");
+    let settings = config.join("pez.toml");
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let first = latest();
+    let state = fs::read(&settings).unwrap();
+    let old_lock = fs::read(&lock).unwrap();
+    fs::write(plugin.join("conf.d/backup.fish"), "changed").unwrap();
+    assert_success(
+        &run(&["install", "--force", plugin.to_str().unwrap()]),
+        "replace",
+    );
+    let second = latest();
+    assert_ne!(first, second);
+    assert!(!run(&["rollback", "--apply", &first]).status.success());
+    assert_eq!(latest(), second);
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "changed");
+    assert!(
+        !run(&["rollback", "--apply", &second, "--dry-run"])
+            .status
+            .success()
+    );
+    assert_success(
+        &run(&["rollback", "--apply", &second]),
+        "restore earlier files",
+    );
+    assert_eq!(fs::read(&lock).unwrap(), old_lock);
+    assert_eq!(fs::read(&settings).unwrap(), state);
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "echo installed\n");
+    assert_success(&run(&["verify"]), "verify");
+    assert!(!run(&["rollback", "--apply", &second]).status.success());
+    let reverse = latest();
+    assert_ne!(reverse, second);
+    assert_success(&run(&["rollback", "--apply", &reverse]), "redo");
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "changed");
+    let removed = run(&["uninstall", "--force", "local/backup", "local/nope"]);
+    assert!(!removed.status.success() && !hook.exists());
+    let partial = latest();
+    fs::write(&hook, "new user file").unwrap();
+    assert!(!run(&["rollback", "--apply", &partial]).status.success());
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "new user file");
+    fs::remove_file(&hook).unwrap();
+    assert_success(
+        &run(&["rollback", "--apply", &partial]),
+        "restore a partial operation",
+    );
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "changed");
+    assert_success(&run(&["verify"]), "verify partial");
+}
+
+#[test]
+fn cli_rollback_can_return_to_an_uninitialized_setup() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let plugin = make_local_plugin(root, "first");
+    let mut install = pez_command();
+    apply_test_env(&mut install, &config, &data, &fish);
+    assert_success(
+        &install
+            .env("PEZ_HISTORY", "1")
+            .arg("install")
+            .arg(&plugin)
+            .output()
+            .unwrap(),
+        "record",
+    );
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    fs::write(fish.join("config.fish"), "personal").unwrap();
+    let latest = || {
+        parse_json_stdout(&run(&["history", "--format", "json"]))[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_success(
+        &run(&["rollback", "--apply", &latest()]),
+        "undo first install",
+    );
+    assert!(!config.join("pez.toml").exists() && !config.join("pez-lock.toml").exists());
+    assert!(!fish.join("conf.d/first.fish").exists());
+    assert_eq!(
+        fs::read_to_string(fish.join("config.fish")).unwrap(),
+        "personal"
+    );
+    assert_success(
+        &run(&["rollback", "--apply", &latest()]),
+        "redo first install",
+    );
+    assert_success(&run(&["verify"]), "verify");
+}
+
+#[test]
 fn cli_rollback_preview_checks_current_state_and_saved_bytes() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

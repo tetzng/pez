@@ -67,8 +67,15 @@ pub(crate) enum SnapshotCommand {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum Commands {
-    #[command(about = "Preview undoing the last recorded plugin change")]
+    #[command(about = "Preview or undo the last recorded plugin change")]
     Rollback {
+        #[arg(
+            long,
+            value_name = "ID",
+            conflicts_with = "dry_run",
+            help = "Undo the reviewed change and record the current files"
+        )]
+        apply: Option<String>,
         #[arg(long, help = "Show the proposed changes without writing (default)")]
         dry_run: bool,
     },

@@ -73,7 +73,7 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
     Ok(())
 }
 
-fn prepare(blob: &Path, file: &Saved, path: &Path) -> Result<NamedTempFile> {
+pub(super) fn prepare(blob: &Path, file: &Saved, path: &Path) -> Result<NamedTempFile> {
     let parent = path.parent().context("Missing restore directory")?;
     fs::create_dir_all(parent)?;
     let output = NamedTempFile::new_in(parent)?;
@@ -96,10 +96,11 @@ fn prepare(blob: &Path, file: &Saved, path: &Path) -> Result<NamedTempFile> {
     Ok(output)
 }
 
-fn publish(pending: Vec<(NamedTempFile, PathBuf, &Saved)>, setup: &Setup) -> Result<()> {
-    Key::Config.path(setup)?;
-    let lock = Key::Lock.path(setup)?;
-    let recovery = recovery::Recovery::begin(&lock, "snapshot-restore")?;
+pub(super) fn publish(
+    pending: Vec<(NamedTempFile, PathBuf, &Saved)>,
+    setup: &Setup,
+    recovery: &mut recovery::Recovery,
+) -> Result<()> {
     let mut created: Vec<(PathBuf, &Saved)> = Vec::new();
     for (temp, path, file) in pending {
         let result = (|| -> Result<()> {
@@ -115,6 +116,7 @@ fn publish(pending: Vec<(NamedTempFile, PathBuf, &Saved)>, setup: &Setup) -> Res
                     || !hash(&path).is_ok_and(|sha| sha == file.sha256)
                     || fs::remove_file(&path).is_err()
                 {
+                    recovery.preserve();
                     tracing::warn!("Check {} after failed restore", path.display());
                 }
             }
@@ -122,7 +124,7 @@ fn publish(pending: Vec<(NamedTempFile, PathBuf, &Saved)>, setup: &Setup) -> Res
         }
         created.push((path, file));
     }
-    recovery.state_saved(&lock);
+    recovery.state_saved(&setup.config.join("pez-lock.toml"));
     Ok(())
 }
 
@@ -164,7 +166,10 @@ pub(super) fn run(name: &str, dry_run: bool) -> Result<()> {
         let output = prepare(&dir.join(i.to_string()), file, &path)?;
         pending.push((output, path, file));
     }
-    publish(pending, &data.setup)
+    Key::Config.path(&data.setup)?;
+    let lock = Key::Lock.path(&data.setup)?;
+    let mut recovery = recovery::Recovery::begin(&lock, "snapshot-restore")?;
+    publish(pending, &data.setup, &mut recovery)
 }
 
 #[cfg(test)]
@@ -196,7 +201,8 @@ mod tests {
             pending.push((output, file.key.path(&setup)?, file));
         }
         fs::write(second.key.path(&setup)?, "concurrent change")?;
-        assert!(publish(pending, &setup).is_err());
+        let mut recovery = recovery::Recovery::begin(&second.key.path(&setup)?, "restore")?;
+        assert!(publish(pending, &setup, &mut recovery).is_err());
         assert!(!first.key.path(&setup)?.exists());
         assert_eq!(
             fs::read_to_string(second.key.path(&setup)?)?,

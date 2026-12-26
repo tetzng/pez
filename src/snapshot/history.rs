@@ -19,6 +19,7 @@ pub(super) enum Action {
     Uninstall,
     Prune,
     Migrate,
+    Rollback,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -33,7 +34,7 @@ struct Completed {
 
 pub(crate) struct Backup {
     dir: PathBuf,
-    data: Manifest,
+    pub(super) data: Manifest,
 }
 
 pub(crate) fn enabled() -> bool {
@@ -54,10 +55,14 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
         Commands::Migrate(args) if !args.dry_run => Action::Migrate,
         _ => return Ok(None),
     };
+    start(action).map(Some)
+}
+
+pub(super) fn start(action: Action) -> Result<Backup> {
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let (dir, data) = backup(&format!("auto-{time:020}"), false, Some(action))
         .context("Cannot back up the current setup before this operation")?;
-    Ok(Some(Backup { dir, data }))
+    Ok(Backup { dir, data })
 }
 
 fn fingerprint(data: &Manifest) -> Result<String> {
