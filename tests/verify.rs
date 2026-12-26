@@ -17,7 +17,13 @@ fn fixture(version: u32, files: &str) -> TempDir {
         "pez activate fish | source\n",
     )
     .unwrap();
-    fs::write(root.join("pez.toml"), "plugins = []\n").unwrap();
+    let source = root.join("example");
+    let source = source.to_str().unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!("plugins = [{{path = '{source}'}}]"),
+    )
+    .unwrap();
     fs::write(
         root.join("pez-lock.toml"),
         format!(
@@ -25,8 +31,8 @@ fn fixture(version: u32, files: &str) -> TempDir {
 [[plugins]]
 name = "example"
 repo = "local/example"
-source = "./example"
-commit_sha = ""
+source = "{source}"
+commit_sha = "local"
 files = [{files}]
 "#
         ),
@@ -169,6 +175,20 @@ fn recording_rejects_symlinks() {
     assert_eq!(json(&report)[0]["status"], "unsafe");
     assert_eq!(fs::read(&lock).unwrap(), original);
     assert!(link.is_symlink());
+    check_doctor(root, "error");
+    let status = pez(root, &["status", "--strict", "--format", "json"]);
+    assert!(!status.status.success());
+    assert_eq!(json(&status)["plugins"][0]["files"]["unsafe"], 1);
+    let report = pez(root, &["doctor", "--format", "json"]);
+    assert!(
+        json(&report)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "target_files"
+                && c["status"] == "warn"
+                && c["details"].as_str().unwrap().contains("unsafe"))
+    );
 }
 
 #[test]

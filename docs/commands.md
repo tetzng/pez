@@ -329,6 +329,8 @@ The check runs locally and leaves files unchanged by default. Trust the
 lockfile before you rely on the result. A matching hash cannot establish
 who wrote the plugin or whether its code is safe to run.
 
+Before checking or recording hashes, pez rejects duplicate repositories,
+overlapping cache paths and duplicate file destinations in the lockfile.
 The default report shows the status, repository, and path of each file.
 `--format json` writes an array of objects with `status`, `repo`, and `path`
 to standard output. The `unsafe` status also includes `details`.
@@ -365,16 +367,18 @@ pez doctor [--format json] [--strict]
 Checks setup state and reports common problems.
 
 For both `pez.toml` and `pez-lock.toml`, a missing file triggers a warning.
-An unreadable or invalid file triggers an error. Other checks cover fish
-directories, activation, install layout, missing target files, duplicate
-destinations, and theme assets. Only remote plugins require cached repositories.
+An unreadable or invalid file triggers an error. If both load, the
+`config_lock` check warns about the first mismatch found by `pez lock --check`.
+Other checks cover fish directories, activation, install layout, missing
+target files, duplicate destinations and theme assets. Only remote plugins
+require cached repositories.
 The `repos` check compares the checkout origin and HEAD with each lock
 entry without fetching. Missing checkouts and mismatches cause warnings.
 Unreadable, invalid or unsafe checkouts cause errors. The report omits
 remote URLs. A matching HEAD alone cannot detect edits to cached files.
-The `file_integrity` check warns about missing or unverified files and reports
-modified or unsafe files as errors. Use [`pez verify`](#verify) for a report
-on each file.
+The `file_integrity` check warns about entries without tracked files and
+missing or unverified files. It reports modified or unsafe files as errors.
+Use [`pez verify`](#verify) for a report on each file.
 
 Use `--format json` to write an array of checks to standard output. Each check
 has a `name`, a `status` (`ok`, `warn`, or `error`), and `details`.

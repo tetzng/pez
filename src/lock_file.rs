@@ -362,6 +362,16 @@ pub(crate) enum FileStatus {
     Unverified(String),
 }
 
+pub(crate) fn file_status_label(status: &anyhow::Result<FileStatus>) -> &'static str {
+    match status {
+        Ok(FileStatus::Verified) => "verified",
+        Ok(FileStatus::Modified) => "modified",
+        Ok(FileStatus::Missing) => "missing",
+        Ok(FileStatus::Unverified(_)) => "unverified",
+        Err(_) => "unsafe",
+    }
+}
+
 impl PluginFile {
     pub(crate) fn status(&self, root: &path::Path) -> anyhow::Result<FileStatus> {
         use anyhow::Context;

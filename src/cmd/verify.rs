@@ -12,6 +12,7 @@ struct FileCheck {
 
 pub(crate) fn run(args: &cli::VerifyArgs) -> anyhow::Result<()> {
     let (mut lock, lock_path) = utils::load_lock_file()?;
+    lock.index()?;
     let root = utils::load_fish_config_dir()?;
     let mut checks = Vec::new();
     let mut pending = Vec::new();
@@ -19,30 +20,21 @@ pub(crate) fn run(args: &cli::VerifyArgs) -> anyhow::Result<()> {
 
     for plugin in &mut lock.plugins {
         for file in &mut plugin.files {
-            let (status, details) = match file.status(&root) {
-                Ok(FileStatus::Verified) => ("verified", None),
-                Ok(FileStatus::Unverified(hash)) => {
-                    if args.record_unverified {
-                        file.sha256 = Some(hash);
-                        pending.push(checks.len());
-                    } else {
-                        failed = true;
-                    }
-                    ("unverified", None)
+            let result = file.status(&root);
+            let status = crate::lock_file::file_status_label(&result);
+            let mut details = None;
+            match result {
+                Ok(FileStatus::Verified) => {}
+                Ok(FileStatus::Unverified(hash)) if args.record_unverified => {
+                    file.sha256 = Some(hash);
+                    pending.push(checks.len());
                 }
-                Ok(FileStatus::Missing) => {
-                    failed = true;
-                    ("missing", None)
-                }
-                Ok(FileStatus::Modified) => {
-                    failed = true;
-                    ("modified", None)
-                }
+                Ok(_) => failed = true,
                 Err(err) => {
                     failed = true;
-                    ("unsafe", Some(format!("{err:#}")))
+                    details = Some(format!("{err:#}"));
                 }
-            };
+            }
             checks.push(FileCheck {
                 repo: plugin.repo.as_str(),
                 path: file.get_path(&root).display().to_string(),

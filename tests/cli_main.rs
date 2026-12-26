@@ -420,6 +420,47 @@ fn cli_doctor_distinguishes_missing_invalid_and_unreadable_files() {
 }
 
 #[test]
+fn cli_doctor_detects_config_drift_and_reports_ambiguous_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let plugin = make_local_plugin(root, "example");
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    fs::write(fish.join("config.fish"), "pez activate fish | source\n").unwrap();
+    fs::write(root.join("pez.toml"), "plugins = []").unwrap();
+    let doctor = run(&["doctor", "--strict", "--format", "json"]);
+    assert!(!doctor.status.success(), "{}", output_text(&doctor));
+    assert!(
+        parse_json_stdout(&doctor)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["name"] == "config_lock"
+                && check["status"] == "warn"
+                && check["details"].as_str().unwrap().contains("local/example"))
+    );
+
+    let path = root.join("pez-lock.toml");
+    let mut lock: toml::Value = toml::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let files = lock["plugins"][0]["files"].as_array_mut().unwrap();
+    files.push(files[0].clone());
+    let before = toml::to_string(&lock).unwrap();
+    fs::write(&path, &before).unwrap();
+    for args in [
+        &["status"][..],
+        &["verify"],
+        &["verify", "--record-unverified"],
+    ] {
+        let output = run(args);
+        assert!(!output.status.success(), "{args:?}");
+        assert!(output_text(&output).contains("Duplicate locked file"));
+    }
+    assert_eq!(fs::read_to_string(path).unwrap(), before);
+}
+
+#[test]
 fn cli_doctor_strict_accepts_local_plugins_without_a_cache() {
     let temp = tempdir().unwrap();
     let config = temp.path().join("config");
