@@ -120,6 +120,10 @@ rustup toolchain install "$version" --profile minimal
 cargo +"$version" test --locked --workspace --all-features
 ```
 
+The Windows x64 job runs selected CLI tests with temporary Git repositories.
+It covers installation, cache checks, offline restore, upgrades and removal.
+It does not exercise fish startup or Unix permissions.
+
 With fish on your `PATH`, run the activation test that CI runs on Linux and macOS.
 
 ```sh
