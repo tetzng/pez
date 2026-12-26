@@ -29,16 +29,11 @@ pub(super) async fn run(
 ) -> Result<()> {
     let root = utils::load_fish_config_dir()?;
     let mut next = installed.clone();
+    let mut copies = CopyPlan::new(&root, &installed);
     let mut changes = Vec::new();
     for repo in repos {
-        let mut change = match prepare_upgrade(&repo, config, &installed, true).await {
-            Ok(None) => Change::new(&repo, "skip"),
-            Err(err) => Change::blocked(&repo, ("selection", err)),
-            Ok(Some(upgrade)) => match plan_upgrade(&upgrade, &root, &mut next) {
-                Ok(change) => change,
-                Err(err) => Change::blocked(&repo, ("file_conflict", err)),
-            },
-        };
+        let mut change =
+            preview_change(&repo, config, &installed, &root, &mut next, &mut copies).await;
         change.config = added.contains(&repo.as_str());
         changes.push(change);
     }
@@ -50,7 +45,30 @@ pub(super) async fn run(
     .report(args)
 }
 
-fn plan_upgrade(upgrade: &Upgrade<'_>, root: &Path, lock: &mut LockFile) -> Result<Change> {
+pub(in crate::cmd) async fn preview_change(
+    repo: &PluginRepo,
+    config: &Config,
+    installed: &LockFile,
+    root: &Path,
+    next: &mut LockFile,
+    copies: &mut CopyPlan<'_>,
+) -> Change {
+    match prepare_upgrade(repo, config, installed, true).await {
+        Ok(None) => Change::new(repo, "skip"),
+        Err(err) => Change::blocked(repo, ("selection", err)),
+        Ok(Some(upgrade)) => match plan_upgrade(&upgrade, root, next, copies) {
+            Ok(change) => change,
+            Err(err) => Change::blocked(repo, ("file_conflict", err)),
+        },
+    }
+}
+
+fn plan_upgrade(
+    upgrade: &Upgrade<'_>,
+    root: &Path,
+    lock: &mut LockFile,
+    copies: &mut CopyPlan<'_>,
+) -> Result<Change> {
     let installed = upgrade.installed;
     if installed.commit_sha == upgrade.commit {
         let mut change = Change::new(&installed.repo, "selector");
@@ -62,7 +80,7 @@ fn plan_upgrade(upgrade: &Upgrade<'_>, root: &Path, lock: &mut LockFile) -> Resu
     lock.check_files_before_change(installed, root)?;
     let mut candidate = upgrade.candidate();
     let source = upgrade.repo.workdir().context("Missing preview checkout")?;
-    candidate.files = CopyPlan::new(root, lock).add(source, &candidate)?;
+    candidate.files = copies.add(source, &candidate)?;
     let mut change = Change::new(&installed.repo, "upgrade");
     change.compare(root, Some(installed), &candidate)?;
     change.cache = Some(utils::load_pez_data_dir()?.join(installed.repo.as_str()));

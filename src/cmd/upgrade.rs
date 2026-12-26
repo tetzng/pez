@@ -145,6 +145,7 @@ fn resolve_upgrade_commit(
 }
 
 mod preview;
+pub(super) use preview::preview_change;
 
 struct Upgrade<'a> {
     installed: &'a Plugin,

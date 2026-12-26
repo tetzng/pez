@@ -16,9 +16,21 @@ use tracing::{debug, info, warn};
 
 mod preview;
 
+pub(crate) async fn plan(format: Option<crate::cli::ReportFormat>) -> anyhow::Result<()> {
+    let args = InstallArgs {
+        preview: crate::cli::PreviewArgs {
+            dry_run: true,
+            format,
+        },
+        prune: true,
+        ..Default::default()
+    };
+    preview::run(&args, true).await
+}
+
 pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
     if args.preview.dry_run {
-        return preview::run(args);
+        return preview::run(args, false).await;
     }
     info!("{}Starting installation process...", Emoji("🔍 ", ""));
 

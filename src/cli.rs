@@ -59,6 +59,14 @@ pub(crate) enum Commands {
         check: bool,
     },
 
+    #[command(about = "Preview configured installs, upgrades and removals")]
+    Plan {
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+        #[arg(long, conflicts_with = "format", help = "Shorthand for --format json")]
+        json: bool,
+    },
+
     /// Install fish plugin(s)
     Install(InstallArgs),
 
@@ -99,7 +107,7 @@ pub(crate) enum Commands {
     Files(FilesArgs),
 }
 
-#[derive(Args, Debug)]
+#[derive(Args, Debug, Default)]
 pub(crate) struct InstallArgs {
     #[command(flatten)]
     pub(crate) preview: PreviewArgs,
