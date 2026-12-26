@@ -196,10 +196,41 @@ fn describe_spec(spec: &PluginSpec) -> String {
 
     let suffix = spec_ref_descriptor(spec).map(|r| r.into_suffix());
 
-    match suffix {
-        Some(s) if !s.is_empty() => format!("{base}@{s}"),
-        _ => base,
+    if let Some(suffix) = suffix.filter(|s| !s.is_empty()) {
+        base.push('@');
+        base.push_str(&suffix);
     }
+    if let Some(name) = &spec.name {
+        base.push_str(&format!(" (name: {name})"));
+    }
+    base.escape_debug().to_string()
+}
+
+fn show_changes(before: &[PluginSpec], after: &[PluginSpec]) -> anyhow::Result<()> {
+    let mut previous = std::collections::HashMap::new();
+    for spec in before {
+        previous.insert(spec.get_plugin_repo()?.as_str(), spec);
+    }
+    let mut lines = Vec::new();
+    for spec in after {
+        let entry = describe_spec(spec);
+        let change = match previous.remove(&spec.get_plugin_repo()?.as_str()) {
+            None => format!("+ {entry}"),
+            Some(old) if old == spec => format!("= {entry}"),
+            Some(old) => format!("~ {} -> {entry}", describe_spec(old)),
+        };
+        lines.push(change);
+    }
+    for spec in before {
+        if previous.contains_key(&spec.get_plugin_repo()?.as_str()) {
+            lines.push(format!("- {}", describe_spec(spec)));
+        }
+    }
+    println!("Plugins: {} -> {}", before.len(), after.len());
+    for line in lines {
+        println!("{line}");
+    }
+    Ok(())
 }
 
 fn suggested_migrate_command(args: &MigrateArgs) -> String {
@@ -280,67 +311,53 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
         print_next_steps(args, 0, false);
         return Ok(());
     }
-    let entries = &input.entries;
-
-    let (mut cfg, cfg_path) = utils::load_or_create_config()?;
-    let mut planned: Vec<MigratedEntry> = Vec::new();
-
-    if args.force {
-        planned = entries.clone();
-        if args.dry_run {
-        } else {
-            let specs: Vec<PluginSpec> = planned.iter().map(|entry| entry.spec.clone()).collect();
-            cfg.plugins = Some(specs);
-        }
-    } else if let Some(list) = cfg.plugins.as_mut() {
-        for entry in entries {
-            let repo = &entry.resolved.plugin_repo;
-            let existing_index = list.iter().position(|spec| {
-                spec.get_plugin_repo()
-                    .is_ok_and(|existing_repo| existing_repo == *repo)
-            });
-
-            if let Some(idx) = existing_index {
-                if should_update_existing(&list[idx], &entry.spec) {
-                    if !args.dry_run {
-                        let existing = &mut list[idx];
-                        existing.source = entry.spec.source.clone();
-                    }
-                    planned.push(entry.clone());
-                } else {
-                    let reason = if list[idx].source == entry.spec.source {
-                        "already configured"
-                    } else {
-                        "keeping the existing source or selector in pez.toml"
-                    };
-                    input.skipped.insert(entry.line, reason.to_owned());
-                }
-            } else {
-                if args.dry_run {
-                } else {
-                    list.push(entry.spec.clone());
-                }
-                planned.push(entry.clone());
-            }
-        }
+    let (mut cfg, cfg_path) = if args.dry_run {
+        let (cfg, path) = utils::load_optional_config()?;
+        (cfg.unwrap_or_else(config::init), path)
     } else {
-        planned = entries.clone();
-        if args.dry_run {
+        utils::load_or_create_config()?
+    };
+    let before = cfg.plugins.take().unwrap_or_default();
+    let mut after = if args.force {
+        Vec::new()
+    } else {
+        before.clone()
+    };
+    let mut planned = Vec::new();
+
+    for entry in &input.entries {
+        if let Some(existing) = after.iter_mut().find(|spec| {
+            spec.get_plugin_repo()
+                .is_ok_and(|repo| repo == entry.resolved.plugin_repo)
+        }) {
+            if !should_update_existing(existing, &entry.spec) {
+                let reason = if existing.source == entry.spec.source {
+                    "already configured"
+                } else {
+                    "keeping the existing source or selector in pez.toml"
+                };
+                input.skipped.insert(entry.line, reason.to_owned());
+                continue;
+            }
+            existing.source = entry.spec.source.clone();
         } else {
-            let specs: Vec<PluginSpec> = planned.iter().map(|entry| entry.spec.clone()).collect();
-            cfg.plugins = Some(specs);
+            after.push(entry.spec.clone());
         }
+        planned.push(entry);
     }
 
     input.report_skipped();
+    cfg.plugins = Some(after);
     if args.dry_run {
+        cfg.validate()?;
         info!("{}Dry run: planned updates to pez.toml", Emoji("🧪 ", ""));
-    } else {
+        show_changes(&before, cfg.plugins.as_deref().unwrap_or_default())?;
+    } else if !planned.is_empty() {
         cfg.save(&cfg_path)?;
         info!("{}Updated {}", Emoji("✅ ", ""), cfg_path.display());
-    }
-    for p in &planned {
-        println!("  - {}", describe_spec(&p.spec));
+        for p in &planned {
+            println!("  - {}", describe_spec(&p.spec));
+        }
     }
     if planned.is_empty() {
         info!("{}Nothing to update.", Emoji("ℹ ", ""));

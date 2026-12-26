@@ -642,6 +642,13 @@ Options:
 | `--force` | Replace the current plugin list instead of merging into it. |
 | `--install` | Install migrated plugins immediately after writing `pez.toml`. |
 
+The dry run validates the resulting configuration without creating the
+config directory, writing files or installing plugins. It lists the old and
+new plugin counts, then prints the proposed list in order. `+` adds a plugin,
+`~` changes an existing entry and `=` retains it. A trailing `-` entry would
+be removed from the configuration by `--force`. Review custom names and pins
+before replacing a list. This does not uninstall files.
+
 Migration skips `jorgebucaran/fisher`, ignores comments and blank lines, and
 preserves supported `@ref` suffixes from `fish_plugins`. If the same plugin
 appears more than once, the last valid entry wins. Both preview and migration

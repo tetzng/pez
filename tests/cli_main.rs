@@ -1627,6 +1627,50 @@ fn cli_migrate_with_install_flag_completes_flow() {
 }
 
 #[test]
+fn cli_migrate_dry_run_matches_saved_plugins() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let file = root.join("pez.toml");
+    let original = "[[plugins]]\nrepo='owner/pkg'\nname='custom'\nbranch='old'\n[[plugins]]\nrepo='owner/keep'\n";
+    fs::write(&file, original).unwrap();
+    fs::write(
+        root.join("fish_plugins"),
+        "owner/pkg@branch:new\nowner/add\n",
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    let merge = run(&["migrate", "--dry-run"]);
+    assert_success(&merge, "preview merge");
+    let text = String::from_utf8(merge.stdout).unwrap();
+    assert!(text.contains("Plugins: 2 -> 3"), "{text}");
+    assert!(
+        text.contains(
+            "~ owner/pkg@branch:old (name: custom) -> owner/pkg@branch:new (name: custom)"
+        )
+    );
+    assert!(text.contains("= owner/keep") && text.contains("+ owner/add"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+
+    let replace = run(&["migrate", "--dry-run", "--force"]);
+    assert_success(&replace, "preview replace");
+    let text = String::from_utf8(replace.stdout).unwrap();
+    assert!(text.contains("Plugins: 2 -> 2"));
+    assert!(text.contains("~ owner/pkg@branch:old (name: custom) -> owner/pkg@branch:new\n"));
+    assert!(text.contains("- owner/keep") && text.contains("+ owner/add"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), original);
+    assert_success(&run(&["migrate", "--force"]), "replace");
+    let saved = fs::read_to_string(&file).unwrap();
+    assert!(saved.contains("owner/add") && saved.contains("new"));
+    assert!(!saved.contains("custom") && !saved.contains("owner/keep"));
+    assert!(!root.join("pez-lock.toml").exists());
+
+    fs::write(&file, original.replace("custom", "add")).unwrap();
+    let conflict = run(&["migrate", "--dry-run"]);
+    assert!(!conflict.status.success() && conflict.stdout.is_empty());
+    assert!(output_text(&conflict).contains("Duplicate name"));
+}
+
+#[test]
 fn cli_migrate_dry_run_install_does_not_mutate() {
     let temp = tempdir().unwrap();
     let config_dir = temp.path().join("config");
@@ -1649,6 +1693,7 @@ fn cli_migrate_dry_run_install_does_not_mutate() {
         &target_dir,
     );
     assert_success(&dry_run, "migrate --dry-run --install");
+    assert!(!config_dir.exists() && !data_dir.exists());
     let output = output_text(&dry_run);
     assert!(output.contains("Next steps"));
 
