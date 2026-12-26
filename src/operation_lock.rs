@@ -8,7 +8,10 @@ use std::{
 
 pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
     let mut roots = match command {
-        Commands::Snapshot(crate::cli::SnapshotCommand::List { .. }) => return Ok(Vec::new()),
+        Commands::Snapshot(
+            crate::cli::SnapshotCommand::List { .. }
+            | crate::cli::SnapshotCommand::Restore { dry_run: true, .. },
+        ) => return Ok(Vec::new()),
         Commands::Init => vec![utils::load_pez_config_dir()?],
         Commands::Migrate(args) if args.dry_run => return Ok(Vec::new()),
         Commands::Migrate(args) if !args.install => vec![utils::load_pez_config_dir()?],

@@ -1554,6 +1554,77 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
 }
 
 #[test]
+fn cli_snapshot_restores_only_missing_files_after_full_validation() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let plugin = make_local_plugin(root, "before");
+    fs::create_dir(plugin.join("functions")).unwrap();
+    fs::write(plugin.join("functions/a.fish"), "function a\nend\n").unwrap();
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let startup = fish.join("conf.d/before.fish");
+    let function = fish.join("functions/a.fish");
+    let config_path = config.join("pez.toml");
+    let lock = config.join("pez-lock.toml");
+    let state = fs::read(&config_path).unwrap();
+    let locked = fs::read(&lock).unwrap();
+    assert_success(&run(&["snapshot", "create", "last-good"]), "save");
+    let restore = ["snapshot", "restore", "last-good"];
+    let preview = ["snapshot", "restore", "last-good", "--dry-run"];
+    assert!(
+        !run(&["snapshot", "restore", "../last-good"])
+            .status
+            .success()
+    );
+    assert!(
+        !run_pez(&preview, &config, &data, &root.join("other"))
+            .status
+            .success()
+    );
+    fs::remove_file(&function).unwrap();
+    fs::write(&startup, "user edit").unwrap();
+    for args in [&preview[..], &restore] {
+        assert!(!run(args).status.success());
+        assert!(!function.exists());
+        assert_eq!(fs::read_to_string(&startup).unwrap(), "user edit");
+    }
+    fs::remove_file(&startup).unwrap();
+    fs::write(&config_path, "# another edit").unwrap();
+    assert!(!run(&restore).status.success());
+    assert_eq!(fs::read_to_string(&config_path).unwrap(), "# another edit");
+    fs::remove_file(&config_path).unwrap();
+    fs::remove_file(&lock).unwrap();
+    let blob = data.join(".pez+snapshots/last-good/3");
+    let contents = fs::read(&blob).unwrap();
+    fs::write(&blob, "corrupt").unwrap();
+    assert!(!run(&restore).status.success());
+    assert!(!function.exists() && !lock.exists() && !config_path.exists());
+    fs::write(&blob, contents).unwrap();
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&blob, &startup).unwrap();
+        assert!(!run(&restore).status.success());
+        assert!(!function.exists() && !lock.exists() && !config_path.exists());
+        fs::remove_file(&startup).unwrap();
+    }
+    fs::remove_dir_all(plugin).unwrap();
+    let dry = run(&preview);
+    assert_success(&dry, "preview");
+    assert!(output_text(&dry).contains("conf.d/before.fish"));
+    assert!(!startup.exists() && !function.exists() && !lock.exists() && !config_path.exists());
+    assert_success(&run(&restore), "restore without a source");
+    assert_eq!(fs::read(&config_path).unwrap(), state);
+    assert_eq!(fs::read(&lock).unwrap(), locked);
+    assert_success(&run(&["verify"]), "verify");
+    let repeated = run(&restore);
+    assert_success(&repeated, "unchanged");
+    assert!(output_text(&repeated).contains("No files to restore"));
+}
+
+#[test]
 fn cli_snapshot_keeps_private_verified_copies_and_lists_only_this_setup() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

@@ -63,6 +63,8 @@ branch or tag has moved. Use `pez verify` to check installed bytes and
 pez snapshot create before-update
 pez snapshot list
 pez snapshot list --format json
+pez snapshot restore before-update --dry-run
+pez snapshot restore before-update
 ```
 
 Create a private, named copy of the current `pez.toml`, `pez-lock.toml`
@@ -82,6 +84,20 @@ They contain the original bytes, including comments and local paths.
 Keep that directory private and back it up before cleaning the cache.
 Named snapshots remain until you remove them. They do not include the Git
 cache, plugin sources, shell configuration or unmanaged files.
+
+### Restore missing files
+
+Use `--dry-run` first. pez checks the setup, every saved file and the
+asset hashes from the saved lockfile before restoring anything. It skips
+identical files and stops on any changed or unsafe path. Always inspect
+and back up edits separately. The command stages missing files and
+creates them without replacing existing paths.
+
+Use only your own trusted snapshots. Checksums detect damaged bytes but
+cannot authenticate the snapshot. No plugins are executed or downloaded.
+fish can load a restored `conf.d` script at startup. Run `pez verify` and
+`pez status` afterward. Git checkouts and extra files are left alone, so
+you may need to resolve cache differences separately.
 
 ## plan
 

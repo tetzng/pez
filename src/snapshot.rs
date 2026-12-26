@@ -1,3 +1,5 @@
+mod restore;
+
 use crate::{cli::SnapshotCommand, config, lock_file, utils};
 use anyhow::{Context, Result, ensure};
 use serde_derive::{Deserialize, Serialize};
@@ -78,6 +80,7 @@ struct Summary {
 pub(crate) fn run(command: &SnapshotCommand) -> Result<()> {
     match command {
         SnapshotCommand::Create { name } => create(name),
+        SnapshotCommand::Restore { name, dry_run } => restore::run(name, *dry_run),
         SnapshotCommand::List { format } => {
             let snapshots = list()?;
             if format.is_some() {

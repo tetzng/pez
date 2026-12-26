@@ -45,6 +45,12 @@ pub(crate) enum ConfigCommand {
 pub(crate) enum SnapshotCommand {
     #[command(about = "Save private copies of pez state and verified installed files")]
     Create { name: String },
+    #[command(about = "Restore missing files from a named snapshot")]
+    Restore {
+        name: String,
+        #[arg(long, help = "Check every file and show the changes without writing")]
+        dry_run: bool,
+    },
     #[command(about = "List saved snapshots for the current setup")]
     List {
         #[arg(long, value_enum)]
