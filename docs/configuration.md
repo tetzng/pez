@@ -258,6 +258,13 @@ destination, even if the file is currently missing. A fresh install needs a
 free path. A reinstall can replace a regular file owned by that same plugin
 if the file matches the recorded checksum.
 
+On case-insensitive targets, `Hello.fish` and `hello.fish` can refer to the
+same file. Previews and installs check for conflicts before copying. On
+Unix, pez compares existing directory names with alternate spellings
+without creating probe files. If it cannot determine case sensitivity,
+it assumes case-insensitive names on macOS and Windows. Avoid relying on
+case differences when sharing a configuration across filesystems.
+
 Before reinstalling, upgrading or removing a plugin, pez checks its tracked
 files. A modified or unverified file stops the change even with `--force`.
 Missing files can be reinstalled or removed from the lockfile. Back up

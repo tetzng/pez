@@ -223,6 +223,59 @@ pub(crate) fn load_or_create_lock_file() -> anyhow::Result<(LockFile, path::Path
     Ok((lock_file, lock_file_path))
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct PathCase {
+    insensitive: bool,
+}
+
+impl PathCase {
+    pub(crate) fn at(root: &path::Path) -> Self {
+        Self {
+            insensitive: Self::probe(root).unwrap_or(cfg!(any(windows, target_os = "macos"))),
+        }
+    }
+
+    #[cfg(unix)]
+    fn probe(root: &path::Path) -> Option<bool> {
+        use std::os::unix::fs::MetadataExt;
+        let existing = root.ancestors().find_map(|dir| dir.canonicalize().ok())?;
+        for dir in existing.ancestors() {
+            let name = dir.file_name()?;
+            let meta = dir.metadata().ok()?;
+            if dir.parent()?.metadata().ok()?.dev() != meta.dev() {
+                break;
+            }
+            let mut other = name.to_ascii_lowercase();
+            if other == name {
+                other = name.to_ascii_uppercase();
+            }
+            if other != name {
+                return match dir.with_file_name(other).symlink_metadata() {
+                    Ok(m) => Some((meta.dev(), meta.ino()) == (m.dev(), m.ino())),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(false),
+                    Err(_) => None,
+                };
+            }
+        }
+        None
+    }
+
+    #[cfg(not(unix))]
+    fn probe(_root: &path::Path) -> Option<bool> {
+        None
+    }
+
+    pub(crate) fn key(self, path: &path::Path) -> path::PathBuf {
+        if self.insensitive {
+            path.to_str()
+                .map(|s| s.to_lowercase().into())
+                .unwrap_or_else(|| path.as_os_str().to_ascii_lowercase().into())
+        } else {
+            path.to_owned()
+        }
+    }
+}
+
 pub(crate) fn check_managed_path(root: &path::Path, path: &path::Path) -> anyhow::Result<()> {
     let mut current = root.to_owned();
     for component in path.strip_prefix(root)?.components() {

@@ -180,6 +180,7 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
 
 fn check_tracked_files(lock: &LockFile, root: &path::Path) -> [DoctorCheck; 4] {
     let mut paths = HashSet::new();
+    let case = utils::PathCase::at(root);
     let mut duplicates = Vec::new();
     let mut issues = Vec::new();
     let mut has_error = false;
@@ -192,7 +193,7 @@ fn check_tracked_files(lock: &LockFile, root: &path::Path) -> [DoctorCheck; 4] {
         }
         for file in &plugin.files {
             let path = file.get_path(root);
-            if !paths.insert(path.clone()) {
+            if !paths.insert(case.key(&path)) {
                 duplicates.push(path.display().to_string());
             }
             let theme = file.dir == TargetDir::Themes;
