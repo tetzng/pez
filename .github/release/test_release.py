@@ -59,6 +59,35 @@ class CrateTests(unittest.TestCase):
             fetch.assert_not_called()
 
 
+class DistributionTests(unittest.TestCase):
+    def verify(self, tag="v1.2.3", tap="1.2.3", versions=("1.2.3",), indexed=(True,)):
+        formula = base64.b64encode(f'version "{tap}"'.encode()).decode()
+        with (
+            patch("release.github", return_value={"tag_name": tag}),
+            patch("release.read_tap", return_value={"content": formula}),
+            patch("release.latest_crate", side_effect=versions),
+            patch("release.crate_published", side_effect=indexed) as check,
+            patch("release.time.sleep") as sleep,
+        ):
+            release.verify_distribution("1.2.3", "digest")
+            check.assert_called_with("1.2.3", "digest")
+            return sleep.call_count
+
+    def test_wait_for_the_api_and_index_to_agree(self):
+        self.assertEqual(self.verify(), 0)
+        self.assertEqual(self.verify(versions=("1.2.2", "1.2.3", "1.2.3"), indexed=(False, True)), 2)
+
+    def test_reject_stale_or_superseded_releases(self):
+        for channel in [{"tag": "v1.2.4"}, {"tap": "1.2.2"}, {"versions": ["1.2.2"] * 6},
+                        {"versions": ["1.2.3"] * 6, "indexed": [False] * 6}]:
+            with self.subTest(channel=channel), self.assertRaisesRegex(ValueError, "Expected 1.2.3"):
+                self.verify(**channel)
+
+    def test_a_conflict_is_not_retried(self):
+        with self.assertRaisesRegex(ValueError, "different checksum"):
+            self.verify(indexed=[ValueError("different checksum")])
+
+
 class MainChecks(unittest.TestCase):
     sha = "a" * 40
 
