@@ -29,7 +29,7 @@ pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
 
 async fn handle_installation(args: &InstallArgs) -> anyhow::Result<()> {
     if args.locked || args.offline {
-        return restore_locked(args.offline);
+        return restore_locked(args);
     }
     if let Some(plugins) = &args.plugins {
         install(plugins, &args.force).await?;
@@ -456,7 +456,43 @@ fn sync_plugin_files(
     Ok(())
 }
 
-fn restore_locked(offline: bool) -> anyhow::Result<()> {
+fn prepare_restore<'a>(
+    args: &InstallArgs,
+    target: &ResolvedInstallTarget,
+    plugin: &'a Plugin,
+    data: &path::Path,
+    plan: &mut crate::copy::CopyPlan<'a>,
+) -> anyhow::Result<Option<PreparedInstall>> {
+    let id = &target.plugin_repo;
+    match git::cache_status(data, plugin) {
+        git::CacheStatus::Local => plan.add_locked(path::Path::new(&plugin.source), plugin)?,
+        git::CacheStatus::Ready => plan.add_locked(&data.join(id.as_str()), plugin)?,
+        git::CacheStatus::Missing => {
+            anyhow::ensure!(
+                !args.offline,
+                "Missing cache for {id}. Run `pez install --locked` with network access first"
+            );
+            let entry = prepare_plugin_from_resolved(
+                &plugin.name,
+                target,
+                Some(plugin),
+                false,
+                data,
+                ExistingRepoPolicy::InstallAll,
+                args.preview.dry_run,
+            )?
+            .with_context(|| format!("Cache changed while restoring {id}"))?;
+            plan.add_locked(entry.source_dir(), plugin)?;
+            return Ok(Some(entry));
+        }
+        state => anyhow::bail!("Cannot restore {id} from cache ({})", state.label()),
+    }
+    Ok(None)
+}
+
+fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
+    use crate::plan::{Change, FileChange, Plan};
+    let mut changes = Vec::new();
     let (config, _) = utils::load_config()?;
     let (lock, lock_path) = utils::load_lock_file()?;
     lock.check_config(&config)?;
@@ -470,32 +506,48 @@ fn restore_locked(offline: bool) -> anyhow::Result<()> {
         let plugin = lock
             .get_plugin_by_repo(id)
             .context("Missing checked lock entry")?;
-        if target.is_local {
-            plan.add_locked(path::Path::new(&plugin.source), plugin)?;
-            continue;
+        let result = prepare_restore(args, &target, plugin, &data, &mut plan);
+        if args.preview.dry_run {
+            let entry = match result {
+                Ok(entry) => entry,
+                Err(err) => {
+                    changes.push(Change::blocked(id, ("restore_conflict", err)));
+                    continue;
+                }
+            };
+            let files: Vec<_> = plugin
+                .files
+                .iter()
+                .filter_map(|file| {
+                    let path = file.get_path(&fish);
+                    plan.restores(&path).then_some(FileChange {
+                        path,
+                        action: "add",
+                        startup: file.dir == TargetDir::ConfD,
+                    })
+                })
+                .collect();
+            let action = if files.is_empty() && entry.is_none() {
+                "skip"
+            } else {
+                "restore"
+            };
+            let mut change = Change::new(id, action);
+            change.to = Some(plugin.commit_sha.clone());
+            change.cache = entry.map(|_| data.join(id.as_str()));
+            change.files = files;
+            changes.push(change);
+        } else if let Some(entry) = result? {
+            checkouts.push(entry);
         }
-        match git::cache_status(&data, plugin) {
-            git::CacheStatus::Ready => plan.add_locked(&data.join(id.as_str()), plugin)?,
-            git::CacheStatus::Missing => {
-                anyhow::ensure!(
-                    !offline,
-                    "Missing cache for {id}. Run `pez install --locked` with network access first"
-                );
-                let entry = prepare_plugin_from_resolved(
-                    &plugin.name,
-                    &target,
-                    Some(plugin),
-                    false,
-                    &data,
-                    ExistingRepoPolicy::InstallAll,
-                    false,
-                )?
-                .with_context(|| format!("Cache changed while restoring {id}"))?;
-                plan.add_locked(entry.source_dir(), plugin)?;
-                checkouts.push(entry);
-            }
-            state => anyhow::bail!("Cannot restore {id} from cache ({})", state.label()),
+    }
+    if args.preview.dry_run {
+        return Plan {
+            operation: "install",
+            requires_confirmation: false,
+            changes,
         }
+        .report(&args.preview);
     }
     if checkouts.is_empty() && plan.is_empty() {
         info!("All locked files are present");

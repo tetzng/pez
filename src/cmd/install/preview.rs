@@ -13,10 +13,9 @@ use anyhow::{Context, Result};
 
 pub(super) fn run(args: &InstallArgs) -> Result<()> {
     crate::recovery::check()?;
-    anyhow::ensure!(
-        !args.locked && !args.offline && !args.prune,
-        "This preview requires a regular install without restore or pruning"
-    );
+    if args.locked || args.offline {
+        return super::restore_locked(args);
+    }
     let (config, _) = utils::load_optional_config()?;
     let mut config = match config {
         Some(config) => config,
@@ -87,7 +86,23 @@ pub(super) fn run(args: &InstallArgs) -> Result<()> {
         changes.push(change);
     }
     config.validate()?;
+    let mut requires_confirmation = false;
+    if args.prune {
+        let unused = crate::cmd::prune::find_unused_plugins(&config, &lock)?;
+        requires_confirmation = targets.is_empty() && !unused.is_empty();
+        for plugin in unused {
+            let repo = &plugin.repo;
+            changes.push(
+                match crate::cmd::uninstall::preview_removal(repo, &lock, args.force) {
+                    Ok(change) => change,
+                    Err(("missing_cache", _)) => Change::new(repo, "skip"),
+                    Err(blocker) => Change::blocked(repo, blocker),
+                },
+            );
+        }
+    }
     Plan {
+        requires_confirmation,
         operation: "install",
         changes,
     }

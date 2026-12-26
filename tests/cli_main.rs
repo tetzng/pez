@@ -2017,6 +2017,72 @@ fn cli_install_preview_checks_ownership_and_obsolete_paths_without_writes() {
 }
 
 #[test]
+fn cli_install_preview_checks_locked_restores_and_pruning() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let origin = root.join("owner/plugin");
+    let first = commit_plugin(&origin, "first");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let toml = root.join("pez.toml");
+    fs::write(&toml, format!("[[plugins]]\nurl = '{url}'\n")).unwrap();
+    assert_success(&run(&["install"]), "install");
+    let lock = root.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let asset = fish.join("functions/plugin.fish");
+    let preview = |flag| run(&["install", "--dry-run", "--format", "json", flag]);
+    let clean = preview("--offline");
+    assert_success(&clean, "offline check");
+    assert_eq!(parse_json_stdout(&clean)["changes"][0]["action"], "skip");
+    fs::remove_file(&asset).unwrap();
+    let frozen = preview("--frozen");
+    assert_success(&frozen, "frozen preview");
+    let report = parse_json_stdout(&frozen);
+    let restore = &report["changes"][0];
+    assert_eq!(restore["action"], "restore");
+    assert_eq!(restore["files"][0]["path"], asset.to_str().unwrap());
+    assert_eq!(restore["to"], first);
+    assert_eq!(restore["lockfile"], false);
+    assert!(!asset.exists());
+    let backup = root.join("saved");
+    fs::rename(&data, &backup).unwrap();
+    let missing = preview("--offline");
+    assert!(!missing.status.success());
+    assert_eq!(
+        parse_json_stdout(&missing)["changes"][0]["action"],
+        "blocked"
+    );
+    commit_plugin(&origin, "next");
+    let locked = preview("--locked");
+    assert_success(&locked, "locked preview");
+    let proposed = &parse_json_stdout(&locked)["changes"][0];
+    assert_eq!(proposed["to"], first);
+    assert_eq!(
+        proposed["cache"],
+        data.join("owner/plugin").to_str().unwrap()
+    );
+    assert!(!asset.exists() && !data.exists());
+    fs::rename(backup, &data).unwrap();
+    assert_success(&run(&["install", "--offline"]), "restore");
+    assert_eq!(fs::read_to_string(&asset).unwrap(), "first");
+
+    fs::write(&toml, "plugins = []").unwrap();
+    let prune = preview("--prune");
+    assert_success(&prune, "prune preview without confirmation");
+    let plan = parse_json_stdout(&prune);
+    assert_eq!(plan["requires_confirmation"], true);
+    assert_eq!(plan["changes"][0]["action"], "remove");
+    assert_eq!(
+        plan["changes"][0]["files"][0]["path"],
+        asset.to_str().unwrap()
+    );
+    assert!(asset.exists() && data.join("owner/plugin").exists());
+    assert_eq!(fs::read(lock).unwrap(), before);
+}
+
+#[test]
 fn cli_install_preview_uses_temporary_git_checkouts() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

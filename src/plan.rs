@@ -116,6 +116,7 @@ impl Change {
 
 #[derive(Serialize)]
 pub(crate) struct Plan {
+    pub(crate) requires_confirmation: bool,
     pub(crate) operation: &'static str,
     pub(crate) changes: Vec<Change>,
 }
@@ -130,6 +131,9 @@ impl Plan {
         } else if self.changes.is_empty() {
             println!("No changes.");
         } else {
+            if self.requires_confirmation {
+                println!("Removing all plugins will require confirmation.");
+            }
             for change in &self.changes {
                 change.print();
             }

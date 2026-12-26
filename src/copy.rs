@@ -121,6 +121,10 @@ impl<'a> CopyPlan<'a> {
         Ok(())
     }
 
+    pub(crate) fn restores(&self, path: &Path) -> bool {
+        self.expected.contains_key(path)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.copies.is_empty()
     }

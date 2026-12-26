@@ -166,18 +166,14 @@ fn preview(args: &UninstallArgs, repos: &[PluginRepo]) -> anyhow::Result<()> {
     let lock = lock.unwrap_or_else(crate::lock_file::init);
     let mut changes = Vec::new();
     for repo in repos {
-        let change = match plan_removal(repo, &lock, args.force) {
-            Ok(plan) => {
-                let mut change = Change::new(repo, "remove");
+        let change = match preview_removal(repo, &lock, args.force) {
+            Ok(mut change) => {
                 change.config = config.as_ref().is_some_and(|c| {
                     c.plugins
                         .iter()
                         .flatten()
                         .any(|spec| spec.get_plugin_repo().as_ref().ok() == Some(repo))
                 });
-                change.lockfile = true;
-                change.files = plan.files;
-                change.cache = plan.cache;
                 change
             }
             Err(blocker) => Change::blocked(repo, blocker),
@@ -186,9 +182,23 @@ fn preview(args: &UninstallArgs, repos: &[PluginRepo]) -> anyhow::Result<()> {
     }
     Plan {
         operation: "uninstall",
+        requires_confirmation: false,
         changes,
     }
     .report(&args.preview)
+}
+
+pub(super) fn preview_removal(
+    repo: &PluginRepo,
+    lock: &LockFile,
+    force: bool,
+) -> Result<Change, Blocker> {
+    let plan = plan_removal(repo, lock, force)?;
+    let mut change = Change::new(repo, "remove");
+    change.lockfile = true;
+    change.files = plan.files;
+    change.cache = plan.cache;
+    Ok(change)
 }
 
 fn plan_removal(repo: &PluginRepo, lock: &LockFile, force: bool) -> Result<Removal, Blocker> {
