@@ -177,6 +177,7 @@ fn should_skip_from_parse(from: &FilesFrom, passthrough: &[String]) -> anyhow::R
         Ok(cli) => Ok(cli.no_hooks
             || match cli.command {
                 Commands::Install(args) => args.preview.dry_run,
+                Commands::Upgrade(args) => args.preview.dry_run,
                 Commands::Uninstall(args) => args.preview.dry_run,
                 _ => false,
             }),

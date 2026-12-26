@@ -14,13 +14,25 @@ use std::{collections::HashSet, path::Path};
 use tracing::{error, info, warn};
 
 pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
-    info!("{}Starting upgrade process...", Emoji("🔍 ", ""));
-    let (installed, lock_path) = utils::load_or_create_lock_file()?;
-    let (mut config, config_path) = utils::load_or_create_config()?;
+    let ((installed, lock_path), (mut config, config_path)) = if args.preview.dry_run {
+        crate::recovery::check()?;
+        let (lock, path) = utils::load_optional_lock_file()?;
+        let (config, config_path) = utils::load_optional_config()?;
+        (
+            (lock.unwrap_or_else(crate::lock_file::init), path),
+            (config.unwrap_or_else(crate::config::init), config_path),
+        )
+    } else {
+        info!("{}Starting upgrade process...", Emoji("🔍 ", ""));
+        (
+            utils::load_or_create_lock_file()?,
+            utils::load_or_create_config()?,
+        )
+    };
+    let mut added = HashSet::new();
     let mut first_error = None;
     let mut repos = Vec::new();
     if let Some(plugins) = &args.plugins {
-        let mut added = HashSet::new();
         for repo in plugins {
             if let Some(plugin) = installed.get_plugin_by_repo(repo) {
                 match restore_config_entry(&mut config, plugin) {
@@ -37,7 +49,8 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
             }
             repos.push(repo.clone());
         }
-        if !added.is_empty()
+        if !args.preview.dry_run
+            && !added.is_empty()
             && let Err(err) = config.save(&config_path)
         {
             error!("Failed to save newly requested plugins: {err:#}");
@@ -58,11 +71,18 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
     let mut seen = HashSet::new();
     repos.retain(|repo| seen.insert(repo.as_str()));
 
+    if args.preview.dry_run {
+        if let Some(err) = first_error {
+            return Err(err);
+        }
+        config.validate()?;
+        return preview::run(&args.preview, repos, &config, installed, &added).await;
+    }
     let mut lock_file = installed.clone();
     let mut tasks = stream::iter(&repos)
         .map(|repo| {
             info!("{}Upgrading plugin: {}", Emoji("✨ ", ""), repo);
-            let result = prepare_upgrade(repo, &config, &installed);
+            let result = prepare_upgrade(repo, &config, &installed, false);
             async move { (repo, result.await) }
         })
         .buffered(utils::load_jobs().max(1));
@@ -124,17 +144,34 @@ fn resolve_upgrade_commit(
         .with_context(|| format!("failed to resolve requested ref for plugin {plugin_repo}"))
 }
 
+mod preview;
+
 struct Upgrade<'a> {
     installed: &'a Plugin,
     repo: git2::Repository,
     commit: String,
     selector: resolver::RefKind,
+    _temporary: Option<tempfile::TempDir>,
+}
+
+impl Upgrade<'_> {
+    fn candidate(&self) -> Plugin {
+        Plugin {
+            name: self.installed.name.clone(),
+            repo: self.installed.repo.clone(),
+            source: self.installed.source.clone(),
+            commit_sha: self.commit.clone(),
+            selector: Some(self.selector.clone()),
+            files: vec![],
+        }
+    }
 }
 
 async fn prepare_upgrade<'a>(
     plugin_repo: &PluginRepo,
     config: &Config,
     lock_file: &'a LockFile,
+    preview: bool,
 ) -> anyhow::Result<Option<Upgrade<'a>>> {
     let installed = lock_file
         .get_plugin_by_repo(plugin_repo)
@@ -179,7 +216,11 @@ async fn prepare_upgrade<'a>(
     let ref_kind = target.map_or(resolver::RefKind::None, |target| target.ref_kind);
     let id = plugin_repo.clone();
     let locked = installed.commit_sha.clone();
-    let (repo, commit, selector) = tokio::task::spawn_blocking(move || {
+    let (repo, commit, selector, temporary) = tokio::task::spawn_blocking(move || {
+        let (repo, temporary) = if preview {
+            let (checkout, dir) = preview::isolated_checkout(&repo)?;
+            (checkout, Some(dir))
+        } else { (repo, None) };
         let commit = resolve_upgrade_commit(&repo, &id, &ref_kind)?;
         if let resolver::RefKind::Tag(tag) = &ref_kind
             && commit != locked
@@ -188,7 +229,10 @@ async fn prepare_upgrade<'a>(
                 "Tag {tag} for {id} points to {commit}, which differs from the locked commit {locked}. Review the change and set commit to the trusted ID in pez.toml before upgrading."
             );
         }
-        Ok::<_, anyhow::Error>((repo, commit, ref_kind))
+        if preview && commit != locked {
+            git::checkout_commit(&repo, &commit)?;
+        }
+        Ok::<_, anyhow::Error>((repo, commit, ref_kind, temporary))
     })
     .await??;
     if commit == installed.commit_sha {
@@ -209,6 +253,7 @@ async fn prepare_upgrade<'a>(
         repo,
         commit,
         selector,
+        _temporary: temporary,
     }))
 }
 
@@ -217,11 +262,13 @@ fn apply_upgrade(
     lock_file: &mut LockFile,
     lock_path: &Path,
 ) -> anyhow::Result<()> {
+    let mut updated = upgrade.candidate();
     let Upgrade {
         installed,
         repo,
         commit,
         selector,
+        ..
     } = upgrade;
     if commit == installed.commit_sha {
         let mut next = lock_file.clone();
@@ -246,14 +293,6 @@ fn apply_upgrade(
         info!("   - {}", path.display());
     }
 
-    let mut updated = Plugin {
-        name: installed.name.clone(),
-        repo: installed.repo.clone(),
-        source: installed.source.clone(),
-        commit_sha: commit,
-        selector: Some(selector),
-        files: vec![],
-    };
     let mut next = lock_file.clone();
     let result = (|| {
         recovery.record("checkout", repo_path, None)?;
@@ -310,6 +349,7 @@ mod tests {
         tokio::runtime::Builder::new_current_thread()
             .build()?
             .block_on(run(&UpgradeArgs {
+                preview: Default::default(),
                 plugins: Some(vec![repo.clone()]),
             }))
     }
@@ -961,6 +1001,7 @@ mod tests {
         }
 
         let args = UpgradeArgs {
+            preview: Default::default(),
             plugins: Some(vec![fixture.repo.clone()]),
         };
         run(&args).await.expect("run should succeed");
@@ -1003,7 +1044,10 @@ mod tests {
             std::env::set_var("PEZ_JOBS", "1");
         }
 
-        let args = UpgradeArgs { plugins: None };
+        let args = UpgradeArgs {
+            preview: Default::default(),
+            plugins: None,
+        };
         run(&args).await.expect("run should succeed");
 
         let lock = lock_file::load(&fixture.env.lock_file_path).unwrap();

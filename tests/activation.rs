@@ -168,6 +168,12 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     check(&format!("{install} ./odd"), 0, "sourced");
     check("pez upgrade", 0, "");
     commit("second");
+    check("pez upgrade --dry-run --format json", 0, "");
+    assert!(
+        fs::read_to_string(target.join("conf.d/remote.fish"))
+            .unwrap()
+            .contains("initial")
+    );
     check("pez upgrade", 0, "second updated");
     check("pez upgrade owner/remote", 0, "");
     commit("third");

@@ -247,6 +247,7 @@ other runtime failures can affect the subsequent command.
 
 ```sh
 pez upgrade [PLUGINS]...
+pez upgrade --dry-run [--format json] [PLUGINS]...
 ```
 
 Updates remote plugins. With no arguments, upgrades plugins listed in
@@ -279,6 +280,26 @@ Rules:
   [verify](#verify) for recovery.
 - If an upgrade fails, pez keeps successful upgrades and exits with an error
   after processing the other plugins.
+
+### Preview an upgrade
+
+```sh
+pez upgrade --dry-run
+pez upgrade --dry-run --format json owner/plugin
+```
+
+The preview uses the current configuration, lockfile and cached origin.
+It can contact the remote to resolve the selected revision. New objects,
+references and the candidate checkout stay in a temporary repository.
+It never updates managed files, runs hooks or saves configuration changes.
+
+The [JSON report](#preview-removals) uses `upgrade`, `selector` (only the
+recorded selector changes), `skip` and `blocked`. Each update includes
+the installed and proposed commits in `from` and `to`, the cache path
+and file operations. A `selection` error can indicate a missing plugin,
+a mismatched checkout or an unavailable revision. A `file_conflict`
+blocks unsafe replacements. The real command repeats the checks.
+Pin the reviewed commit in `pez.toml` to avoid a moving target.
 
 ## status
 
