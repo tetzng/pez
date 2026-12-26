@@ -18,7 +18,7 @@ pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     }
 }
 
-const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-1");
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-2");
 
 pub(super) enum FishWrapper {
     Active,
@@ -83,7 +83,7 @@ if not set -q __pez_activate_version
 
     function pez --wraps pez --description "pez with fish event hooks"
         set -l args $argv
-        if not argparse --stop-nonopt v/verbose jobs= no-hooks -- $argv 2>/dev/null
+        if not argparse --stop-nonopt v/verbose q/quiet jobs= no-hooks -- $argv 2>/dev/null
             or set -q _flag_no_hooks
             or not contains -- "$argv[1]" install upgrade uninstall
             if contains -- "$argv[1]" activate doctor
@@ -103,7 +103,7 @@ if not set -q __pez_activate_version
         if test "$subcmd" = uninstall
             set -a lookup $argv[2..-1]
             set -l input /dev/null
-            if not argparse v/verbose jobs= f/force stdin no-hooks dry-run format= -- $argv[2..-1] 2>/dev/null
+            if not argparse v/verbose q/quiet jobs= f/force stdin no-hooks dry-run format= -- $argv[2..-1] 2>/dev/null
                 or set -q _flag_no_hooks
                 or set -q _flag_dry_run
                 command pez $args
