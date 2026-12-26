@@ -57,6 +57,34 @@ This check works before installing plugins. It cannot tell whether a
 branch or tag has moved. Use `pez verify` to check installed bytes and
 `pez list --outdated` to compare with upstream.
 
+## history
+
+```fish
+PEZ_HISTORY=1 pez upgrade
+pez history
+pez history --format json
+```
+
+Set `PEZ_HISTORY=1` on an operation to save a private backup before a normal
+install, upgrade, uninstall, prune or migration. Set it in your environment
+to record each of those commands. This is off by default because it saves
+configuration bytes and installed files. The [snapshot](#snapshot) safety
+checks apply. An incomplete or unverifiable installation can block a
+recorded command. Dry runs, locked and offline restores, and commands
+that only inspect the installation do not create history.
+
+The report lists the latest operation first. Each row contains an ID,
+creation time in Unix seconds (JSON only), command and outcome. Outcomes
+are `success`, `unchanged`, `failed`, `partial` (failed with state changes)
+or `incomplete` (no final record). A recorded operation covers pez state
+and tracked files. It excludes Git checkout changes and hook side effects.
+Use `snapshot create NAME --fisher` separately before a migration.
+
+To bound disk usage, a recorded command keeps up to ten completed backups
+for the current setup and expires those older than 30 days. Each backup
+is a full copy. Named and incomplete backups are exempt. Inspect any
+incomplete operation before continuing. See [interrupted operations](configuration.md#interrupted-operations).
+
 ## snapshot
 
 ```fish

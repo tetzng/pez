@@ -1,3 +1,4 @@
+pub(crate) mod history;
 mod restore;
 
 use crate::{cli::SnapshotCommand, config, lock_file, utils};
@@ -74,6 +75,8 @@ struct Manifest {
     setup: Setup,
     created_at: u64,
     files: Vec<Saved>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    command: Option<history::Action>,
 }
 
 #[derive(Serialize)]
@@ -202,17 +205,30 @@ fn mode(file: &File) -> Result<u32> {
     }
 }
 
-fn save_file(data: &mut Manifest, dir: &Path, key: Key, expected: Option<&str>) -> Result<PathBuf> {
+fn save_file(
+    data: &mut Manifest,
+    dir: Option<&Path>,
+    key: Key,
+    expected: Option<&str>,
+) -> Result<PathBuf> {
     let source = key.path(&data.setup)?;
     let input =
         regular(&source).with_context(|| format!("Cannot snapshot {}", source.display()))?;
-    let blob = dir.join(data.files.len().to_string());
-    let output = File::create_new(&blob)?;
-    let sha256 = lock_file::copy_and_hash(&input, &output)?;
+    let (blob, sha256) = if let Some(dir) = dir {
+        let blob = dir.join(data.files.len().to_string());
+        let output = File::create_new(&blob)?;
+        let hash = lock_file::copy_and_hash(&input, &output)?;
+        output.sync_all()?;
+        (blob, hash)
+    } else {
+        (
+            source.clone(),
+            lock_file::copy_and_hash(&input, std::io::sink())?,
+        )
+    };
     if let Some(expected) = expected {
         ensure!(sha256 == expected, "Modified file at {}", source.display());
     }
-    output.sync_all()?;
     data.files.push(Saved {
         key,
         sha256,
@@ -243,17 +259,17 @@ fn fisher_assets(records: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn save_fisher(data: &mut Manifest, dir: &Path) -> Result<()> {
-    let records = save_file(data, dir, Key::FisherRecords, None)
+    let records = save_file(data, Some(dir), Key::FisherRecords, None)
         .context("Fisher backups require a readable fisher_records inventory")?;
     let assets = fisher_assets(&records)?;
-    save_file(data, dir, Key::FishPlugins, None)?;
+    save_file(data, Some(dir), Key::FishPlugins, None)?;
     if Key::Startup.path(&data.setup)?.try_exists()? {
-        save_file(data, dir, Key::Startup, None)?;
+        save_file(data, Some(dir), Key::Startup, None)?;
     }
     for asset in assets {
         let key = Key::Asset(asset);
         if !data.files.iter().any(|file| file.key == key) {
-            save_file(data, dir, key, None)?;
+            save_file(data, Some(dir), key, None)?;
         }
     }
     Ok(())
@@ -264,6 +280,46 @@ fn create(name: &str, fisher: bool) -> Result<()> {
         valid_name(name),
         "Use an alphanumeric snapshot name with optional hyphens or underscores. The auto- prefix is reserved"
     );
+    let (_, data) = backup(name, fisher, None)?;
+    println!("Saved snapshot {name} ({} files)", data.files.len());
+    Ok(())
+}
+
+fn capture(dir: Option<&Path>, command: Option<history::Action>) -> Result<Manifest> {
+    let mut data = Manifest {
+        version: 1,
+        setup: Setup::current()?,
+        created_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+        files: Vec::new(),
+        command,
+    };
+    if Key::Config.path(&data.setup)?.try_exists()? {
+        let saved = save_file(&mut data, dir, Key::Config, None)?;
+        config::load(&saved)?;
+    }
+    if Key::Lock.path(&data.setup)?.try_exists()? {
+        let saved = save_file(&mut data, dir, Key::Lock, None)?;
+        let lock = lock_file::load(&saved)?;
+        lock.index()?;
+        for plugin in &lock.plugins {
+            for file in &plugin.files {
+                let expected = file
+                    .sha256
+                    .as_deref()
+                    .context("Unverified file. Run pez verify before saving a snapshot")?;
+                let key = Key::Asset(file.get_path(Path::new("")));
+                save_file(&mut data, dir, key, Some(expected))?;
+            }
+        }
+    }
+    Ok(data)
+}
+
+fn backup(
+    name: &str,
+    fisher: bool,
+    command: Option<history::Action>,
+) -> Result<(PathBuf, Manifest)> {
     let root = store(true)?;
     let dest = root.join(name);
     ensure!(
@@ -277,40 +333,18 @@ fn create(name: &str, fisher: bool) -> Result<()> {
         builder.permissions(fs::Permissions::from_mode(0o700));
     }
     let temp = builder.prefix(".saving-").tempdir_in(&root)?;
-    let mut data = Manifest {
-        version: 1,
-        setup: Setup::current()?,
-        created_at: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
-        files: Vec::new(),
-    };
-    if Key::Config.path(&data.setup)?.try_exists()? {
-        let saved = save_file(&mut data, temp.path(), Key::Config, None)?;
-        config::load(&saved)?;
-    }
-    if Key::Lock.path(&data.setup)?.try_exists()? {
-        let saved = save_file(&mut data, temp.path(), Key::Lock, None)?;
-        let lock = lock_file::load(&saved)?;
-        lock.index()?;
-        for plugin in &lock.plugins {
-            for file in &plugin.files {
-                let expected = file
-                    .sha256
-                    .as_deref()
-                    .context("Unverified file. Run pez verify before saving a snapshot")?;
-                let key = Key::Asset(file.get_path(Path::new("")));
-                save_file(&mut data, temp.path(), key, Some(expected))?;
-            }
-        }
-    }
+    let mut data = capture(Some(temp.path()), command)?;
     if fisher {
         save_fisher(&mut data, temp.path())?;
     }
-    ensure!(!data.files.is_empty(), "No pez state to save");
+    ensure!(
+        data.command.is_some() || !data.files.is_empty(),
+        "No pez state to save"
+    );
     let mut file = File::create_new(temp.path().join("manifest.json"))?;
     serde_json::to_writer(&mut file, &data)?;
     file.flush()?;
     file.sync_all()?;
     fs::rename(temp.path(), &dest)?;
-    println!("Saved snapshot {name} ({} files)", data.files.len());
-    Ok(())
+    Ok((dest, data))
 }

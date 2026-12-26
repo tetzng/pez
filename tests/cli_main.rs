@@ -22,6 +22,7 @@ fn apply_test_env(
         .env("PEZ_TARGET_DIR", target_dir)
         .env("__fish_config_dir", target_dir)
         .env("PEZ_SUPPRESS_EMIT", "1")
+        .env_remove("PEZ_HISTORY")
         .env_remove("RUST_LOG");
 }
 
@@ -1551,6 +1552,93 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(output_text(&output).contains("Install resolved commit"));
+}
+
+#[test]
+fn cli_history_records_only_requested_writes_and_bounds_completed_backups() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let plugin = make_local_plugin(root, "saved");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("PEZ_HISTORY", "1").args(args).output().unwrap()
+    };
+    let records = || {
+        let out = run(&["history", "--format", "json"]);
+        assert_success(&out, "history");
+        assert!(!output_text(&out).contains(root.to_str().unwrap()));
+        parse_json_stdout(&out)
+    };
+    assert_eq!(records(), serde_json::json!([]));
+    let path = plugin.to_str().unwrap();
+    assert_success(&run(&["install", "--dry-run", path]), "preview");
+    assert!(!data.exists() && !config.exists() && !fish.exists());
+    assert_success(
+        &run_pez(&["install", path], &config, &data, &fish),
+        "default",
+    );
+    assert_eq!(records(), serde_json::json!([]));
+    assert_success(&run(&["snapshot", "create", "keep"]), "named snapshot");
+    assert_success(&run(&["upgrade"]), "no changes");
+    assert!(
+        !run(&["uninstall", "--force", "local/missing"])
+            .status
+            .success()
+    );
+    assert!(
+        !run(&["uninstall", "--force", "local/saved", "local/missing"])
+            .status
+            .success()
+    );
+    assert_success(&run(&["install", path]), "reinstall");
+    let history = records();
+    assert_eq!(history.as_array().unwrap().len(), 4);
+    for (i, (action, outcome)) in [
+        ("install", "success"),
+        ("uninstall", "partial"),
+        ("uninstall", "failed"),
+        ("upgrade", "unchanged"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        assert_eq!(history[i]["command"], *action);
+        assert_eq!(history[i]["outcome"], *outcome);
+    }
+    let store = data.join(".pez+snapshots");
+    let partial = store.join(history[1]["id"].as_str().unwrap());
+    assert!(partial.join("manifest.json").is_file());
+    let unfinished = store.join(history[2]["id"].as_str().unwrap());
+    fs::remove_file(unfinished.join("outcome.json")).unwrap();
+    let now = records();
+    assert_eq!(now[2]["outcome"], "incomplete");
+    for _ in 0..11 {
+        assert_success(&run(&["upgrade"]), "upgrade");
+    }
+    assert!(store.join("keep").is_dir());
+    assert!(unfinished.exists() && !partial.exists());
+    assert_eq!(records().as_array().unwrap().len(), 11);
+    assert_eq!(
+        parse_json_stdout(&run(&["snapshot", "list", "--format", "json"]))[0]["name"],
+        "keep"
+    );
+    let oldest = store.join(records()[0]["id"].as_str().unwrap());
+    let manifest = oldest.join("manifest.json");
+    let mut data: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    data["created_at"] = serde_json::json!(1);
+    fs::write(&manifest, serde_json::to_vec(&data).unwrap()).unwrap();
+    assert_success(&run(&["upgrade"]), "expire old records");
+    assert!(!oldest.exists());
+    assert!(unfinished.exists() && store.join("keep").is_dir());
+    let asset = fish.join("conf.d/saved.fish");
+    fs::write(&asset, "my edits").unwrap();
+    let refused = run(&["uninstall", "--force", "local/saved"]);
+    assert!(!refused.status.success());
+    assert_eq!(fs::read_to_string(asset).unwrap(), "my edits");
 }
 
 #[test]
