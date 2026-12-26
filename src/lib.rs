@@ -128,6 +128,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
         cli::Commands::Prune(args) => {
             cmd::prune::run(args).await?;
         }
+        cli::Commands::Doctor(args) if args.fix => cmd::doctor::repair(args).await?,
         cli::Commands::Doctor(args) => {
             let _ = cmd::doctor::run(args)?;
         }

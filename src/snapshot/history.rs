@@ -49,6 +49,9 @@ pub(crate) fn enabled() -> bool {
 }
 
 pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
+    if matches!(command, Commands::Doctor(args) if args.apply) {
+        return start(Action::Repair).map(Some);
+    }
     if !enabled() {
         return Ok(None);
     }
