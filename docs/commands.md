@@ -643,4 +643,9 @@ Options:
 | `--install` | Install migrated plugins immediately after writing `pez.toml`. |
 
 Migration skips `jorgebucaran/fisher`, ignores comments and blank lines, and
-preserves supported `@ref` suffixes from `fish_plugins`.
+preserves supported `@ref` suffixes from `fish_plugins`. If the same plugin
+appears more than once, the last valid entry wins. Both preview and migration
+summarize skipped entries by line number and reason, including duplicates,
+invalid sources and retained settings. The report omits the original lines
+so invalid URLs cannot disclose credentials. If all entries are skipped,
+even `--force` leaves the plugin list intact.
