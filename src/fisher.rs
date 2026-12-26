@@ -17,8 +17,10 @@ pub(crate) fn inventory(contents: &str, target: &Path) -> Result<(BTreeSet<PathB
                 .is_some_and(|v| !v.is_empty()),
             "invalid fisher record"
         );
+        let mut has_file = false;
         for field in fields {
             if let Some(value) = field.strip_prefix("file=") {
+                has_file = true;
                 if let Some(path) = asset(value, target)? {
                     paths.insert(path);
                 } else {
@@ -28,6 +30,7 @@ pub(crate) fn inventory(contents: &str, target: &Path) -> Result<(BTreeSet<PathB
                 ensure!(field.starts_with("commit="), "unknown fisher field");
             }
         }
+        ensure!(has_file, "fisher record has no files");
     }
 
     Ok((paths, outside))

@@ -663,9 +663,12 @@ target files, duplicate destinations and theme assets. Only remote plugins
 require cached repositories.
 When the fish startup directory contains [Fisher 5 records](https://github.com/jorgebucaran/fisher/blob/5.0.0/functions/fisher.fish),
 `fisher_files` warns about paths in the install target listed by both
-managers, missing recorded assets or an unreadable inventory. It skips
-paths outside the target. It does not run fisher or inspect universal
-variables from older installations. See the [migration guide](migrate-from-fisher.md).
+managers, including files under a directory claimed by Fisher. It reports
+missing or nonregular files and counts outside paths without inspecting
+them. An empty or unreadable inventory also raises a warning. If a nonempty
+`fish_plugins` exists without records, ownership is unknown. This can
+happen on a new machine or with Fisher 4. The check never runs Fisher or
+reads universal variables. See the [migration guide](migrate-from-fisher.md).
 
 The `repos` check compares the checkout origin and HEAD with each lock
 entry without fetching. Missing checkouts and mismatches cause warnings.
