@@ -27,6 +27,13 @@ editors do not participate in locking. If an operation was interrupted,
 inspect the affected files and run `pez verify` and `pez doctor --strict`
 before retrying. File locks alone cannot recover an interrupted write.
 
+## Operation history
+
+Set `PEZ_HISTORY=1` to opt in to [backups for plugin operations](commands.md#history).
+History lives in the private `.pez+snapshots` directory under the pez data
+directory. Each recorded command locks the data, configuration and target
+directories. Keep this content out of bug reports and version control.
+
 ## Interrupted operations
 
 Before replacing files during install or upgrade, or staging removals

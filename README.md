@@ -20,6 +20,7 @@ result with `pez doctor` before removing another plugin manager.
 - A lockfile with installed commits and SHA-256 hashes of copied files
 - [`pez config validate`](docs/commands.md#config-validate) to check configuration offline
 - [`pez status`](docs/commands.md#status) to compare configuration, checkouts and installed files
+- [`pez history`](docs/commands.md#history) to inspect operations recorded with `PEZ_HISTORY=1`
 - [`pez snapshot create`](docs/commands.md#snapshot) to back up verified files and pez state on the development branch
 - [`pez plan`](docs/commands.md#plan) to preview installs, upgrades and removals together
 - [`pez diff --conf-d`](docs/commands.md#diff) to review startup code before upgrading

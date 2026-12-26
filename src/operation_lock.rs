@@ -14,7 +14,9 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         ) => return Ok(Vec::new()),
         Commands::Init => vec![utils::load_pez_config_dir()?],
         Commands::Migrate(args) if args.dry_run => return Ok(Vec::new()),
-        Commands::Migrate(args) if !args.install => vec![utils::load_pez_config_dir()?],
+        Commands::Migrate(args) if !args.install && !crate::snapshot::history::enabled() => {
+            vec![utils::load_pez_config_dir()?]
+        }
         Commands::Install(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Upgrade(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Uninstall(args) if args.preview.dry_run => return Ok(Vec::new()),
@@ -43,7 +45,8 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
                 Ok(Vec::new())
             };
         }
-        Commands::Diff(_)
+        Commands::History { .. }
+        | Commands::Diff(_)
         | Commands::Plan { .. }
         | Commands::Config(_)
         | Commands::Lock { .. }

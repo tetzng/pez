@@ -72,7 +72,19 @@ pub async fn run() -> anyhow::Result<()> {
         .init();
 
     let _locks = operation_lock::acquire(&cli.command)?;
-    match &cli.command {
+    let backup = snapshot::history::begin(&cli.command)?;
+    let result = execute(&cli.command).await;
+    if let Some(backup) = backup
+        && let Err(err) = backup.finish(result.is_ok())
+    {
+        tracing::warn!("Could not finish history. Inspect the incomplete backup: {err:#}");
+    }
+    result
+}
+
+async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
+    match command {
+        cli::Commands::History { format } => snapshot::history::show(format.is_some())?,
         cli::Commands::Snapshot(command) => snapshot::run(command)?,
         cli::Commands::Init => {
             cmd::init::run()?;

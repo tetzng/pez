@@ -67,6 +67,12 @@ pub(crate) enum SnapshotCommand {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum Commands {
+    #[command(about = "List recorded plugin operations for the current setup")]
+    History {
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
+
     #[command(subcommand, about = "Save and inspect named backups")]
     Snapshot(SnapshotCommand),
 
