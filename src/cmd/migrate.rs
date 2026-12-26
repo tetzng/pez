@@ -31,7 +31,7 @@ impl MigratedEntry {
     }
 }
 
-fn parse_entry(line: usize, raw: &str) -> Result<MigratedEntry, &'static str> {
+fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, &'static str> {
     if raw.ends_with('@') {
         return Err("empty ref. Supply a ref or remove the trailing @");
     }
@@ -45,6 +45,23 @@ fn parse_entry(line: usize, raw: &str) -> Result<MigratedEntry, &'static str> {
     if url_path.is_some_and(|(_, path)| path.contains('@')) {
         return Err("URL with a ref. Set the selector separately in pez.toml");
     }
+    let converted;
+    let raw = if ssh_urls && raw.starts_with("git@") {
+        let reason = "unsupported SCP path. Check the SSH URL manually";
+        crate::models::check_remote_url(raw).map_err(|_| reason)?;
+        let (host, path) = raw.split_once(':').ok_or(reason)?;
+        let path = path.strip_prefix('/').unwrap_or(path);
+        if path
+            .split('/')
+            .any(|part| crate::models::validate_repo_segment(part).is_err())
+        {
+            return Err(reason);
+        }
+        converted = format!("ssh://{host}/{path}");
+        &converted
+    } else {
+        raw
+    };
     let resolved = InstallTarget::from_raw(raw)
         .resolve()
         .map_err(|_| "invalid source or ref. Check the path, repository or credential-free URL")?;
@@ -66,7 +83,7 @@ struct MigrationInput {
 }
 
 impl MigrationInput {
-    fn read(reader: impl BufRead) -> anyhow::Result<Self> {
+    fn read(reader: impl BufRead, ssh_urls: bool) -> anyhow::Result<Self> {
         let mut input = Self::default();
         for (index, line) in reader.lines().enumerate() {
             let number = index + 1;
@@ -75,7 +92,7 @@ impl MigrationInput {
             if raw.is_empty() || raw.starts_with('#') {
                 continue;
             }
-            match parse_entry(number, raw) {
+            match parse_entry(number, raw, ssh_urls) {
                 Ok(entry) => {
                     if let Some(old) = input
                         .entries
@@ -238,6 +255,9 @@ fn suggested_migrate_command(args: &MigrateArgs) -> String {
     if args.force {
         command.push_str(" --force");
     }
+    if args.ssh_urls {
+        command.push_str(" --ssh-urls");
+    }
     if args.install {
         command.push_str(" --install");
     }
@@ -304,7 +324,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
     );
 
     let file = fs::File::open(&fisher_plugins_path)?;
-    let mut input = MigrationInput::read(BufReader::new(file))?;
+    let mut input = MigrationInput::read(BufReader::new(file), args.ssh_urls)?;
     if input.entries.is_empty() {
         input.report_skipped();
         warn!("{}No valid entries to migrate.", Emoji("⚠ ", ""));
@@ -469,6 +489,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -555,6 +576,7 @@ mod tests {
         fs::write(&fish_plugins_path, "joseluisq/gitnow@2.13.0\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -607,6 +629,7 @@ mod tests {
         fs::write(&fish_plugins_path, "joseluisq/gitnow@2.13.0\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -660,6 +683,7 @@ mod tests {
         fs::write(&fish_plugins_path, "IlanCosman/tide\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -695,6 +719,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -735,6 +760,7 @@ mod tests {
         fs::write(&fish_plugins_path, "git@bitbucket.org:team/pkg.git\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -778,6 +804,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/repo@\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -810,6 +837,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -857,6 +885,7 @@ mod tests {
         fs::write(&fish_plugins_path, "bitbucket.org/team/pkg@2.0.0\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -905,6 +934,7 @@ mod tests {
         fs::write(&fish_plugins_path, "bitbucket.org/team/pkg\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -1122,6 +1152,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -1155,6 +1186,7 @@ mod tests {
         fs::write(&fish_plugins_path, "# comment\n\nowner/repo\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,
@@ -1197,6 +1229,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/new@1.0.0\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: true,
             force: true,
             install: false,
@@ -1238,6 +1271,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/new\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: true,
             force: false,
             install: false,
@@ -1270,6 +1304,7 @@ mod tests {
         assert!(!env.lock_file_path.exists());
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: true,
             force: false,
             install: true,
@@ -1296,6 +1331,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/repo\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: true,
             force: false,
             install: false,
@@ -1331,6 +1367,7 @@ mod tests {
         fs::write(&fish_plugins_path, source_dir.to_string_lossy().to_string()).unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: true,
@@ -1380,6 +1417,7 @@ mod tests {
         assert!(!env.lock_file_path.exists());
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: true,
@@ -1401,6 +1439,7 @@ mod tests {
         fs::write(&fish_plugins_path, "jorgebucaran/fisher\n").unwrap();
 
         let args = MigrateArgs {
+            ssh_urls: false,
             dry_run: false,
             force: false,
             install: false,

@@ -791,6 +791,7 @@ Options:
 | --- | --- |
 | `--dry-run` | Print the planned config changes without writing files. |
 | `--force` | Replace the current plugin list instead of merging into it. |
+| `--ssh-urls` | Convert supported `git@host:owner/repo.git` entries to `ssh://git@host/owner/repo.git`. Review the [path rules](migrate-from-fisher.md#ssh-paths) first. |
 | `--install` | Install migrated plugins immediately after writing `pez.toml`. |
 
 The dry run validates the resulting configuration without creating the

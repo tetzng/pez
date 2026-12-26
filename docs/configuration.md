@@ -130,8 +130,9 @@ Rules:
 - `repo = "owner/repo"` resolves to GitHub.
 - `repo = "host/owner/repo"` resolves to `https://host/owner/repo`.
 - A host and path without a scheme use HTTPS. SCP-style SSH remotes such
-  as `git@host:owner/repo.git` retain their SSH syntax across migration,
-  installation and config reloads.
+  as `git@host:owner/repo.git` retain their SSH syntax across installation
+  and config reloads. Migration preserves it unless you request
+  [`--ssh-urls`](migrate-from-fisher.md#ssh-paths).
 - Use a URL without embedded credentials, query parameters or fragments.
   The SSH user `git` is allowed. Keep passwords and access tokens out of
   command arguments, shell history and configuration.
