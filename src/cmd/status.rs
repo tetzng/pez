@@ -1,7 +1,7 @@
 use crate::{
     cli,
     git::{self, CacheStatus},
-    lock_file::{self, FileStatus, Plugin},
+    lock_file::{self, Plugin},
     utils,
 };
 use serde_derive::Serialize;
@@ -60,13 +60,7 @@ impl Row {
 fn row(plugin: &Plugin, lock: &'static str, data: &Path, fish: &Path) -> Row {
     let mut counts = FileCounts::new();
     for file in &plugin.files {
-        let state = match file.status(fish) {
-            Ok(FileStatus::Verified) => "verified",
-            Ok(FileStatus::Modified) => "modified",
-            Ok(FileStatus::Missing) => "missing",
-            Ok(FileStatus::Unverified(_)) => "unverified",
-            Err(_) => "unsafe",
-        };
+        let state = lock_file::file_status_label(&file.status(fish));
         *counts.entry(state).or_default() += 1;
     }
     Row {

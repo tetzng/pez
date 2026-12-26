@@ -60,9 +60,20 @@ fn check_file<T>(
 }
 
 fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
-    let (config_check, _) = check_file("config", utils::load_optional_config());
+    let (config_check, config) = check_file("config", utils::load_optional_config());
     let (lock_check, lock) = check_file("lock_file", utils::load_optional_lock_file());
     let mut checks = vec![config_check, lock_check];
+    if let (Some(config), Some(lock)) = (config, &lock) {
+        let result = lock.check_config(&config);
+        checks.push(DoctorCheck {
+            name: "config_lock",
+            status: if result.is_ok() { "ok" } else { "warn" },
+            details: match result {
+                Ok(()) => "configuration matches the lockfile".into(),
+                Err(err) => format!("{err} (run pez status for details)"),
+            },
+        });
+    }
     if let Err(err) = crate::recovery::check() {
         checks.push(DoctorCheck {
             name: "recovery",
@@ -112,11 +123,8 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
         let mut issues = Vec::new();
         let mut invalid = false;
         for plugin in &lock_file.plugins {
-            if git::is_local_source(&plugin.source) {
-                continue;
-            }
             let state = git::cache_status(&pez_data_dir, plugin);
-            if state != git::CacheStatus::Ready {
+            if !matches!(state, git::CacheStatus::Ready | git::CacheStatus::Local) {
                 invalid |= matches!(state, git::CacheStatus::Invalid | git::CacheStatus::Unsafe);
                 issues.push(format!("{}: {}", state.label(), plugin.repo));
             }
@@ -139,81 +147,93 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
             },
         });
 
-        let mut missing_files = vec![];
-        let mut dest_set: HashSet<path::PathBuf> = HashSet::new();
-        let mut duplicates = vec![];
-        for p in &lock_file.plugins {
-            for f in &p.files {
-                let dest = f.get_path(&fish_config_dir);
-                if !dest.exists() {
-                    missing_files.push(dest.display().to_string());
-                }
-                if !dest_set.insert(dest.clone()) {
-                    duplicates.push(dest.display().to_string());
-                }
-            }
-        }
-        checks.push(DoctorCheck {
-            name: "target_files",
-            status: if missing_files.is_empty() {
-                "ok"
-            } else {
-                "warn"
-            },
-            details: if missing_files.is_empty() {
-                "all present".to_string()
-            } else {
-                format!("missing: {}", missing_files.join(", "))
-            },
-        });
-        checks.push(check_file_integrity(&lock_file, &fish_config_dir));
-        checks.push(DoctorCheck {
-            name: "duplicates",
-            status: if duplicates.is_empty() { "ok" } else { "error" },
-            details: if duplicates.is_empty() {
-                "no conflicts".to_string()
-            } else {
-                format!("conflicting destinations: {}", duplicates.join(", "))
-            },
-        });
-        checks.push(check_theme_assets(&lock_file, &fish_config_dir));
+        checks.extend(check_tracked_files(&lock_file, &fish_config_dir));
     }
 
     Ok(checks)
 }
 
-fn check_file_integrity(lock: &LockFile, root: &path::Path) -> DoctorCheck {
+fn check_tracked_files(lock: &LockFile, root: &path::Path) -> [DoctorCheck; 4] {
+    let mut paths = HashSet::new();
+    let mut duplicates = Vec::new();
     let mut issues = Vec::new();
     let mut has_error = false;
-    for file in lock.plugins.iter().flat_map(|plugin| &plugin.files) {
-        let problem = match file.status(root) {
-            Ok(FileStatus::Verified) => continue,
-            Ok(FileStatus::Missing) => "missing",
-            Ok(FileStatus::Unverified(_)) => "unverified",
-            Ok(FileStatus::Modified) => {
-                has_error = true;
-                "modified"
+    let mut unavailable = Vec::new();
+    let mut themes = Vec::new();
+    let mut has_themes = false;
+    for plugin in &lock.plugins {
+        if plugin.files.is_empty() {
+            issues.push(format!("no tracked files: {}", plugin.repo));
+        }
+        for file in &plugin.files {
+            let path = file.get_path(root);
+            if !paths.insert(path.clone()) {
+                duplicates.push(path.display().to_string());
             }
-            Err(_) => {
-                has_error = true;
-                "unsafe"
+            let theme = file.dir == TargetDir::Themes;
+            has_themes |= theme;
+            let result = file.status(root);
+            if matches!(result, Ok(FileStatus::Verified)) {
+                continue;
             }
-        };
-        issues.push(format!("{problem}: {}", file.get_path(root).display()));
+            let label = crate::lock_file::file_status_label(&result);
+            let problem = format!("{label}: {}", path.display());
+            if matches!(result, Ok(FileStatus::Missing) | Err(_)) {
+                unavailable.push(problem.clone());
+                if theme {
+                    themes.push(problem.clone());
+                }
+            }
+            has_error |= matches!(result, Ok(FileStatus::Modified) | Err(_));
+            issues.push(problem);
+        }
     }
-    DoctorCheck {
-        name: "file_integrity",
-        status: if has_error {
-            "error"
-        } else if !issues.is_empty() {
-            "warn"
-        } else {
-            "ok"
+    [
+        availability("target_files", &unavailable, "all present"),
+        DoctorCheck {
+            name: "file_integrity",
+            status: if has_error {
+                "error"
+            } else if issues.is_empty() {
+                "ok"
+            } else {
+                "warn"
+            },
+            details: if issues.is_empty() {
+                "all tracked files verified".into()
+            } else {
+                format!("{} (run pez verify for details)", issues.join(", "))
+            },
         },
+        DoctorCheck {
+            name: "duplicates",
+            status: if duplicates.is_empty() { "ok" } else { "error" },
+            details: if duplicates.is_empty() {
+                "no conflicts".into()
+            } else {
+                format!("conflicting destinations: {}", duplicates.join(", "))
+            },
+        },
+        availability(
+            "theme_assets",
+            &themes,
+            if has_themes {
+                "all theme assets are present"
+            } else {
+                "no theme assets recorded in lock file"
+            },
+        ),
+    ]
+}
+
+fn availability(name: &'static str, issues: &[String], ok: &str) -> DoctorCheck {
+    DoctorCheck {
+        name,
+        status: if issues.is_empty() { "ok" } else { "warn" },
         details: if issues.is_empty() {
-            "all tracked files verified".into()
+            ok.into()
         } else {
-            format!("{} (run `pez verify` for details)", issues.join(", "))
+            issues.join(", ")
         },
     }
 }
@@ -322,46 +342,6 @@ fn check_install_layout(fish_config_dir: &path::Path) -> DoctorCheck {
                 "ready (missing dirs will be created on install: {})",
                 missing_dirs.join(", ")
             ),
-        }
-    }
-}
-
-fn check_theme_assets(lock_file: &LockFile, fish_config_dir: &path::Path) -> DoctorCheck {
-    let mut missing = Vec::new();
-    let mut tracked_theme_count = 0usize;
-
-    for plugin in &lock_file.plugins {
-        for file in &plugin.files {
-            if file.dir != TargetDir::Themes {
-                continue;
-            }
-            tracked_theme_count += 1;
-            let dest = fish_config_dir.join(file.dir.as_str()).join(&file.name);
-            if !dest.exists() {
-                missing.push(dest.display().to_string());
-            }
-        }
-    }
-
-    if tracked_theme_count == 0 {
-        return DoctorCheck {
-            name: "theme_assets",
-            status: "ok",
-            details: "no theme assets recorded in lock file".to_string(),
-        };
-    }
-
-    if missing.is_empty() {
-        DoctorCheck {
-            name: "theme_assets",
-            status: "ok",
-            details: "all theme assets are present".to_string(),
-        }
-    } else {
-        DoctorCheck {
-            name: "theme_assets",
-            status: "warn",
-            details: format!("missing: {}", missing.join(", ")),
         }
     }
 }
