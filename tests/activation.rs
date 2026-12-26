@@ -75,15 +75,12 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         0,
         "one_source one_install",
     );
+    check("pez --jobs 1 upgrade -v local/two", 0, "");
+    check("pez --jobs 1 upgrade", 0, "");
     check(
-        "pez --jobs 1 upgrade -v local/two",
+        "test (pez install --help | string collect) = (command pez install --help | string collect)",
         0,
-        "two_source two_update",
-    );
-    check(
-        "pez --jobs 1 upgrade",
-        0,
-        "one_source one_update two_source two_update",
+        "",
     );
     check("pez install --locked", 0, "");
     check("pez install --offline", 0, "");
@@ -99,7 +96,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     let original = fs::read(&hook).unwrap();
     fs::write(&hook, "set -ga hooks edited_hook\n").unwrap();
     check("pez uninstall -f local/one", 1, "");
-    check("pez upgrade", 0, "two_source two_update");
+    check("pez upgrade", 0, "");
     assert_eq!(
         fs::read_to_string(&hook).unwrap(),
         "set -ga hooks edited_hook\n"
@@ -111,7 +108,6 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         0,
         "one_source one_install",
     );
-    check("pez upgrade local/nonexistent", 1, "");
     check("printf '' | pez uninstall --stdin --force", 1, "");
     check(
         r#"printf "local/two\nlocal/one" | pez --jobs 1 uninstall --stdin --force"#,
@@ -128,4 +124,43 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "set -ga hooks sourced\nfunction unrelated --on-event 'foo bar_install'\n set -ga hooks wrong_event\nend\n",
     ).unwrap();
     check("pez install ./odd", 0, "sourced");
+
+    let remote = home.join("owner/remote");
+    let repo = git2::Repository::init(&remote).unwrap();
+    repo.set_head("refs/heads/main").unwrap();
+    fs::create_dir_all(remote.join("conf.d")).unwrap();
+    let commit = |value: &str| {
+        let file = Path::new("conf.d/remote.fish");
+        fs::write(remote.join(file), format!(
+            "set -ga hooks {value}\nfunction remote_update --on-event remote_update\n    set -ga hooks updated\nend\n"
+        )).unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(file).unwrap();
+        let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+        let author = git2::Signature::now("tester", "tester@example.com").unwrap();
+        let parent = repo.head().ok().map(|head| head.peel_to_commit().unwrap());
+        repo.commit(
+            Some("HEAD"),
+            &author,
+            &author,
+            value,
+            &tree,
+            &parent.iter().collect::<Vec<_>>(),
+        )
+        .unwrap();
+    };
+    commit("initial");
+    let url = url::Url::from_file_path(&remote).unwrap();
+    let install = format!("pez install '{url}'");
+    check(&install, 0, "initial");
+    check(&install, 0, "");
+    check(&format!("{install} ./odd"), 0, "sourced");
+    check("pez upgrade", 0, "");
+    commit("second");
+    check("pez upgrade", 0, "second updated");
+    check("pez upgrade owner/remote", 0, "");
+    check("pez upgrade local/nonexistent", 1, "");
+    commit("third");
+    check("pez upgrade owner/remote local/missing", 1, "");
+    check("pez upgrade owner/remote", 0, "");
 }

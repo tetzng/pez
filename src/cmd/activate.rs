@@ -8,6 +8,15 @@ pub(crate) fn run_fish() -> String {
     script
 }
 
+pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
+    use std::io::Write;
+    if std::env::var("PEZ_SUPPRESS_EMIT").as_deref() == Ok("fish-v1")
+        && let Err(err) = write!(std::io::stdout().lock(), "pez:changed:{repo}\0")
+    {
+        tracing::warn!("Failed to report a change to fish: {err}");
+    }
+}
+
 fn fish_script() -> String {
     let version = env!("CARGO_PKG_VERSION");
     format!(
@@ -38,9 +47,10 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
         set -l subcmd $argv[1]
         set -l globals $args
         set -e globals[-(count $argv)..-1]
-        set -l lookup $globals files --verified-only --format null --dir conf.d --from $subcmd -- $argv[2..-1]
+        set -l lookup $globals files --verified-only --format null --dir conf.d --from $subcmd --
 
         if test "$subcmd" = uninstall
+            set -a lookup $argv[2..-1]
             set -l input /dev/null
             if argparse v/verbose jobs= f/force stdin -- $argv[2..-1] 2>/dev/null
                 and set -q _flag_stdin
@@ -61,13 +71,24 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
             return $exit_status
         end
 
-        PEZ_SUPPRESS_EMIT=1 command pez $args
-        or return $status
+        set -l output (PEZ_SUPPRESS_EMIT=fish-v1 command pez $args | string split0)
+        set -l result $pipestatus[1]
+        set -q output[1]
+        or return $result
+        set -l changed (string replace -rf '^pez:changed:' '' -- $output)
+        if not set -q changed[1]
+            printf '%s' $output
+            return $result
+        end
+        if test $result -ne 0
+            return $result
+        end
+
         set -l phase install
         if test "$subcmd" = upgrade
             set phase update
         end
-        __pez_fish_source_and_emit $phase (command pez $lookup | string split0)
+        __pez_fish_source_and_emit $phase (command pez $lookup -- $changed | string split0)
         return 0
     end
 end

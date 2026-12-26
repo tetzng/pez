@@ -431,9 +431,12 @@ pez activate fish | source
 Prints a fish wrapper for `pez` so install, upgrade, and uninstall hooks can run
 in the current shell.
 
-- After a successful `install` or `upgrade`, the wrapper sources the selected
-  `conf.d` files and emits `<stem>_install` or `<stem>_update`. With no explicit
-  targets, it considers all current lockfile entries.
+- After a successful `install` or `upgrade`, the wrapper sources `conf.d`
+  files and emits `<stem>_install` or `<stem>_update` only for plugins
+  whose files the command installed or replaced. Skipped installs,
+  local or up-to-date upgrades and selector-only changes run no hooks.
+  If a batch fails, the wrapper skips all post-command hooks, including
+  those for plugins that succeeded in the same batch.
 - The wrapper uses `--verified-only` for every phase. It skips missing,
   modified, unverified and unsafe hook files. This only affects files sourced
   by the wrapper. fish can load `conf.d` files independently at startup.
@@ -443,7 +446,7 @@ in the current shell.
 - The wrapper passes the original arguments to `pez` and uses `pez files --from`
   to select hooks. Quote paths with spaces, as in
   `pez --jobs 2 install './my plugins/theme'`.
-- The wrapper sets `PEZ_SUPPRESS_EMIT=1` for the wrapped command to avoid
+- The wrapper sets `PEZ_SUPPRESS_EMIT` for the wrapped command to avoid
   duplicate out-of-process events. It returns the command's exit status.
 
 The wrapper and out-of-process hooks emit events only for nonempty file
