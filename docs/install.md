@@ -217,14 +217,18 @@ Inconsistent tool locks and failed lookups fail the job. Run
 to reproduce the report. Review compatibility and checksums before changing
 pins. Test all supported systems before updating `flake.lock`.
 
-The Actions policy allows the exact commit of `actions/attest` pinned in
-the [release workflow](../.github/workflows/release.yml). When upgrading
-that action, verify the new commit and update its allowlist entry before
-merging. Keep full-length SHA pinning enabled.
+In the Actions allowlist, pin `actions/attest` and
+`rust-lang/crates-io-auth-action` to the commits in the
+[release workflow](../.github/workflows/release.yml).
+When upgrading either action, verify the new commit and update its
+allowlist entry before merging. Keep full-length SHA pinning enabled.
 
 Run the [Release workflow](../.github/workflows/release.yml) manually on
 `main` to test all seven [build targets](../.github/release/release.py).
-Manual runs skip attestation, publication, and the Homebrew update.
+Both manual and tag runs list the crate contents, dry-run Cargo publication,
+verify the archived commit and install the extracted package offline.
+Manual runs skip attestation, publication, the Homebrew update and
+crates.io authentication.
 Both manual and tag runs check the commit before building. It must be on
 `main` and have successful CI and Security push runs on that exact SHA.
 The plan checks the GitHub Actions app, workflow path, check suite and
@@ -243,20 +247,22 @@ runs can still produce different binaries.
 
 After packaging, each target runner extracts its own archive, checks the
 README and license, and runs the packaged executable. Attestation requires
-all seven smoke tests to succeed.
+all seven smoke tests and the Cargo package check to succeed.
 Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.
 
 To publish, tag a trusted commit with `v` followed by the exact version in
 `Cargo.toml`, for example `v0.7.0`. A separate job attests each file in
-`release-assets` before publication. Only that job has `id-token: write`
-and `attestations: write`. The attestation remains in
+`release-assets` before publication. Only that job has `attestations: write`.
+The attestation and crates.io jobs both have `id-token: write`.
+The attestation remains in
 [Sigstore's public transparency log](https://docs.github.com/en/actions/concepts/security/artifact-attestations)
 even if publication later fails.
 
 Only the GitHub release job has `contents: write`.
 Stable releases also update `Formula/pez.rb` in
-`tetzng/homebrew-pez`. Prereleases skip the tap update.
+`tetzng/homebrew-pez`. Prereleases skip both the tap update and
+crates.io publication.
 Updates to the tap run one at a time. Retrying an older release or the
 identical formula leaves the tap unchanged. If the same version has
 different contents, compare the published checksums and the tap in a PR
@@ -269,6 +275,25 @@ Restrict the `homebrew` environment to tags matching `v*`. Store
 `HOMEBREW_TAP_TOKEN` as a secret in that environment and grant it
 write access to contents only in `tetzng/homebrew-pez`. Remove any
 repository-level copy after migrating the secret.
+
+### Set up Trusted Publishing
+
+Before the first stable tag, create the `crates-io` environment in
+`tetzng/pez`. Under **Selected branches and tags**, add only a **Tag**
+rule for `v*`. Leave the environment free of secrets. As a crate owner,
+open [pez settings](https://crates.io/crates/pez/settings), choose
+**Trusted Publishing** → **Add** and select **GitHub**. Use owner
+`tetzng`, repository `pez`, workflow filename `release.yml` and
+environment `crates-io`. Include the environment even though the field
+is optional. Do not store a crates.io API token in GitHub.
+
+After a stable GitHub release succeeds, the crates.io job runs independently
+of Homebrew. It repackages the same commit with the pinned compiler and
+compares the SHA-256 with the archive installed in this run. It skips
+authentication if that version already has the same checksum on crates.io.
+A yanked version or a checksum mismatch stops the job. Only the publish
+step receives the short-lived token. The job skips a second build so no
+dependency build scripts run with publishing credentials.
 
 ### Recovering a failed release
 

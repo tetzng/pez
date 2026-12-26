@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tarfile
 import tomllib
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -176,6 +177,33 @@ def package(root, version):
     (assets / "pez.rb").write_text(formula.format(version=version, sha=checksums))
 
 
+def crate_published(version, checksum):
+    request = urllib.request.Request(
+        "https://index.crates.io/3/p/pez",
+        headers={"User-Agent": "pez-release (https://github.com/tetzng/pez)"},
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        entries = [json.loads(line) for line in response]
+    if not entries or any(entry["name"] != "pez" for entry in entries):
+        raise ValueError("Unexpected crates.io index for pez")
+    matches = [entry for entry in entries if entry["vers"] == version]
+    if not matches:
+        return False
+    entry, = matches
+    if entry["yanked"] is not False or entry["cksum"] != checksum:
+        raise ValueError(f"pez {version} is yanked or has a different checksum on crates.io")
+    return True
+
+
+def check_crate(version, archive, checksum):
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != checksum:
+        raise ValueError("The crate differs from the archive tested in this run")
+    if crate_published(version, checksum):
+        print(f"pez {version} is already published. Skipping upload.", file=sys.stderr)
+        return False
+    return True
+
+
 def stable_version(formula):
     versions = re.findall(r'^\s*version\s+"([^"]+)"\s*$', formula.decode(), re.MULTILINE)
     if len(versions) != 1 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9A-Za-z.-]+)?", versions[0]):
@@ -228,9 +256,15 @@ if __name__ == "__main__":
             for target in TARGETS:
                 check_binary(target, staging / "inputs" / target / binary(target))
             package(staging, version)
+        case ["check-crate"]:
+            if os.environ["GITHUB_EVENT_NAME"] != "push" or release["prerelease"]:
+                raise ValueError("Only stable release tags can publish to crates.io")
+            archive = ROOT / "target" / "package" / f"pez-{version}.crate"
+            publish = check_crate(version, archive, os.environ["CRATE_CHECKSUM"])
+            print(f"publish={json.dumps(publish)}")
         case ["update-tap"]:
             if os.environ["GITHUB_EVENT_NAME"] != "push" or release["prerelease"]:
                 raise ValueError("Only stable release tags can update the tap")
             update_tap((ROOT / "assets" / "pez.rb").read_bytes(), f"v{version}")
         case _:
-            sys.exit("Usage: release.py plan|package|update-tap")
+            sys.exit("Usage: release.py plan|package|check-crate|update-tap")

@@ -243,3 +243,40 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: python3 -B .github/release/release.py update-tap
+
+  crates-io:
+    name: Publish to crates.io
+    needs: [plan, publish, crate]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'tetzng/pez' &&
+      needs.publish.result == 'success' && needs.plan.outputs.prerelease == 'false'
+    environment: crates-io
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # Exchange the GitHub OIDC identity for a short-lived crates.io token.
+    env:
+      RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the package against the tested archive and registry
+        id: check
+        env:
+          CRATE_CHECKSUM: ${{ needs.crate.outputs.checksum }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          cargo package -p pez --locked --no-verify
+          python3 -B .github/release/release.py check-crate >> "$GITHUB_OUTPUT"
+      - name: Authenticate with crates.io
+        if: steps.check.outputs.publish == 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish the verified package
+        if: steps.check.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish -p pez --locked --registry crates-io --no-verify

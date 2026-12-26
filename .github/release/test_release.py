@@ -26,6 +26,39 @@ class TagTests(unittest.TestCase):
                 release.plan("1.2.3", event, ref)
 
 
+class CrateTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.archive = Path(directory.name) / "pez-1.2.3.crate"
+        self.archive.write_bytes(b"tested crate")
+        self.checksum = hashlib.sha256(self.archive.read_bytes()).hexdigest()
+        self.entry = {"name": "pez", "vers": "1.2.3", "cksum": self.checksum, "yanked": False}
+
+    def should_publish(self, *entries):
+        with patch("release.urllib.request.urlopen") as fetch:
+            fetch.return_value.__enter__.return_value = [json.dumps(entry) for entry in entries]
+            return release.check_crate("1.2.3", self.archive, self.checksum)
+
+    def test_only_publish_an_absent_version(self):
+        older = dict(self.entry, vers="1.2.2")
+        self.assertTrue(self.should_publish(older))
+        self.assertFalse(self.should_publish(older, self.entry))
+
+    def test_fail_closed_on_an_ambiguous_or_conflicting_index(self):
+        for entries in [[], [dict(self.entry, name="other")], [self.entry, self.entry],
+                        [dict(self.entry, yanked=True)], [dict(self.entry, cksum="0" * 64)]]:
+            with self.subTest(entries=entries), self.assertRaises(ValueError):
+                self.should_publish(*entries)
+
+    def test_do_not_query_the_registry_if_the_archive_changed(self):
+        self.archive.write_bytes(b"different crate")
+        with patch("release.urllib.request.urlopen") as fetch:
+            with self.assertRaisesRegex(ValueError, "differs"):
+                release.check_crate("1.2.3", self.archive, self.checksum)
+            fetch.assert_not_called()
+
+
 class MainChecks(unittest.TestCase):
     sha = "a" * 40
 
