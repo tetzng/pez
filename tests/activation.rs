@@ -228,6 +228,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     commit("second");
     check("pez upgrade --dry-run --format json", 0, "");
     check("pez plan --json", 0, "");
+    check("pez diff --install --conf-d", 0, "");
     check("pez diff --conf-d owner/remote", 0, "");
     assert!(
         fs::read_to_string(target.join("conf.d/remote.fish"))

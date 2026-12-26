@@ -3,7 +3,7 @@ use crate::{
     cli::DiffArgs,
     copy::CopyPlan,
     lock_file::{self, Plugin},
-    plan::FileChange,
+    plan::{Change, FileChange},
     utils,
 };
 use anyhow::{Context, Result};
@@ -12,6 +12,9 @@ use std::{collections::HashSet, fs, path::Path};
 pub(crate) async fn run(args: &DiffArgs) -> Result<()> {
     crate::recovery::check()?;
     let (mut config, _) = utils::load_config()?;
+    if args.install {
+        return crate::cmd::install::diff(args, &config);
+    }
     let (installed, _) = utils::load_lock_file()?;
     installed.index()?;
     let root = utils::load_fish_config_dir()?;
@@ -38,18 +41,34 @@ pub(crate) async fn run(args: &DiffArgs) -> Result<()> {
         };
         let change = plan_upgrade(&upgrade, &root, &mut next, &mut copies)?;
         let source = upgrade.repo.workdir().context("Missing preview checkout")?;
-        println!(
-            "{repo}  {} -> {}",
-            upgrade.installed.commit_sha, upgrade.commit
-        );
-        let mut files = change.files;
-        files.sort_by(|a, b| a.path.cmp(&b.path));
-        for file in files {
-            if args.conf_d && !file.startup {
-                continue;
-            }
-            show_file(&file, &root, source, upgrade.installed, args.stat)?;
+        show(args, &root, source, Some(upgrade.installed), change)?;
+    }
+    Ok(())
+}
+
+pub(in crate::cmd) fn show(
+    args: &DiffArgs,
+    root: &Path,
+    source: &Path,
+    installed: Option<&Plugin>,
+    mut change: Change,
+) -> Result<()> {
+    println!(
+        "{}  {} -> {}",
+        change.repo,
+        change.from.as_deref().unwrap_or("new").escape_debug(),
+        change
+            .to
+            .as_deref()
+            .context("Missing candidate revision")?
+            .escape_debug()
+    );
+    change.files.sort_by(|a, b| a.path.cmp(&b.path));
+    for file in change.files {
+        if args.conf_d && !file.startup {
+            continue;
         }
+        show_file(&file, root, source, installed, args.stat)?;
     }
     Ok(())
 }
@@ -58,7 +77,7 @@ fn show_file(
     file: &FileChange,
     root: &Path,
     source: &Path,
-    installed: &Plugin,
+    installed: Option<&Plugin>,
     stat: bool,
 ) -> Result<()> {
     let path = file.path.strip_prefix(root)?;
@@ -66,6 +85,7 @@ fn show_file(
         vec![]
     } else {
         let expected = installed
+            .context("Missing installed plugin")?
             .files
             .iter()
             .find(|entry| entry.get_path(root) == file.path)

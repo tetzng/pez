@@ -1217,6 +1217,63 @@ fn cli_requires_explicit_review_of_existing_unverified_files() {
 }
 
 #[test]
+fn cli_diff_reads_install_candidates_before_creating_a_lockfile() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let local = make_local_plugin(root, "local");
+    let marker = root.join("executed");
+    fs::write(
+        local.join("conf.d/local.fish"),
+        format!("touch '{}'\n", marker.display()),
+    )
+    .unwrap();
+    let origin = root.join("owner/remote");
+    let repo = git2::Repository::init(&origin).unwrap();
+    fs::create_dir_all(origin.join("conf.d")).unwrap();
+    fs::write(origin.join("conf.d/remote.fish"), "echo remote\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(Path::new("conf.d/remote.fish")).unwrap();
+    index.write().unwrap();
+    let first = commit_plugin(&origin, "echo function\n");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let specs = format!(
+        "[[plugins]]\npath = '{}'\n[[plugins]]\nurl = '{url}'\ncommit = '{first}'\n",
+        local.display()
+    );
+    fs::write(root.join("pez.toml"), &specs).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let all = run(&["diff", "--install", "--conf-d"]);
+    assert_success(&all, "review initial install");
+    let text = String::from_utf8(all.stdout).unwrap();
+    for expected in [&first[..], "+touch", "+echo remote", "conf.d/remote.fish"] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains("functions/"));
+    let one = run(&["diff", "--stat", "--install", "owner/remote"]);
+    assert_success(&one, "review a single plugin");
+    let text = String::from_utf8(one.stdout).unwrap();
+    assert!(text.contains("functions/remote.fish") && text.contains("+1 -0"));
+    assert!(!text.contains("touch") && !text.contains("echo") && !text.contains("local/local"));
+    assert!(
+        !run(&["diff", "--install", "unknown/plugin"])
+            .status
+            .success()
+    );
+    assert!(!fish.exists() && !data.exists() && !marker.exists());
+    assert!(!root.join("pez-lock.toml").exists());
+    assert_eq!(fs::read_to_string(root.join("pez.toml")).unwrap(), specs);
+    fs::create_dir_all(fish.join("conf.d")).unwrap();
+    let personal = fish.join("conf.d/local.fish");
+    fs::write(&personal, "personal").unwrap();
+    let blocked = run(&["diff", "--install", "local/local"]);
+    assert!(!blocked.status.success());
+    assert!(!output_text(&blocked).contains("personal"));
+    assert_eq!(fs::read_to_string(personal).unwrap(), "personal");
+}
+
+#[test]
 fn cli_diff_reviews_only_managed_assets_without_running_them() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

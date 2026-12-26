@@ -15,6 +15,7 @@ use std::{collections::HashSet, fs, path};
 use tracing::{debug, info, warn};
 
 mod preview;
+pub(super) use preview::diff;
 
 pub(crate) async fn plan(format: Option<crate::cli::ReportFormat>) -> anyhow::Result<()> {
     let args = InstallArgs {

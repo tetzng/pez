@@ -11,6 +11,51 @@ use crate::{
 };
 use anyhow::{Context, Result};
 
+pub(in crate::cmd) fn diff(args: &crate::cli::DiffArgs, config: &config::Config) -> Result<()> {
+    let (lock, _) = utils::load_optional_lock_file()?;
+    let lock = lock.unwrap_or_else(lock_file::init);
+    lock.index()?;
+    let root = utils::load_fish_config_dir()?;
+    let data = utils::load_pez_data_dir()?;
+    let specs = config.plugins.as_deref().unwrap_or_default();
+    let targets = specs
+        .iter()
+        .map(config::PluginSpec::to_resolved)
+        .collect::<Result<Vec<_>>>()?;
+    for repo in &args.plugins {
+        anyhow::ensure!(
+            targets.iter().any(|t| t.plugin_repo == *repo),
+            "Plugin is not configured: {repo}"
+        );
+    }
+    check_cache_paths(&lock, &targets, &data)?;
+    let mut copies = CopyPlan::new(&root, &lock);
+    for (spec, target) in specs.iter().zip(&targets) {
+        let repo = &target.plugin_repo;
+        if !args.plugins.is_empty() && !args.plugins.contains(repo) {
+            continue;
+        }
+        let previous = lock.get_plugin_by_repo(repo);
+        let Some(mut entry) = prepare_plugin_from_resolved(
+            &spec.get_name()?,
+            target,
+            previous,
+            false,
+            &data,
+            ExistingRepoPolicy::InstallAll,
+            true,
+        )?
+        else {
+            continue;
+        };
+        plan_entry(&mut entry, &lock, &root, &mut copies)?;
+        let mut change = Change::new(repo, "install");
+        change.compare(&root, previous, &entry.plugin)?;
+        crate::cmd::upgrade::diff::show(args, &root, entry.source_dir(), previous, change)?;
+    }
+    Ok(())
+}
+
 pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()> {
     crate::recovery::check()?;
     if args.locked || args.offline {

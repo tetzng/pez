@@ -128,7 +128,7 @@ pub(crate) enum Commands {
     /// Uninstall fish plugin(s)
     Uninstall(UninstallArgs),
 
-    #[command(about = "Review installed files against a proposed Git upgrade")]
+    #[command(about = "Review proposed plugin files before an upgrade or install")]
     Diff(DiffArgs),
 
     /// Upgrade installed fish plugin(s)
@@ -221,8 +221,14 @@ pub(crate) struct UninstallArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct DiffArgs {
-    #[arg(help = "Installed repositories, or all configured plugins when omitted")]
+    #[arg(help = "Repository IDs, or all configured plugins when omitted")]
     pub(crate) plugins: Vec<PluginRepo>,
+
+    #[arg(
+        long,
+        help = "Review configured install candidates instead of upgrades"
+    )]
+    pub(crate) install: bool,
 
     #[arg(long, help = "Show only startup files in conf.d")]
     pub(crate) conf_d: bool,

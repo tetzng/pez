@@ -449,16 +449,24 @@ Pin the reviewed commit in `pez.toml` to avoid a moving target.
 pez diff owner/plugin
 pez diff --conf-d
 pez diff --stat --conf-d owner/plugin
+pez diff --install --conf-d
 ```
 
-Review the proposed Git upgrade without applying it. With no arguments,
-pez checks configured plugins. Local paths and up-to-date plugins follow
-the same skip rules as `upgrade`. Candidate selection can contact the
-remote and uses the same temporary checkout as `upgrade --dry-run`.
-No candidate files are sourced.
+Use `--install` to review the files a configured install would copy, even
+before the first lockfile exists. Add `--conf-d` to read startup code without
+running it. The install preview includes local sources and skips cached
+plugins just like `pez install`. An optional repository ID selects a
+configured plugin. Run the full preview to check for conflicts across
+all candidates. Review the selected commit before installing.
 
-Each comparison identifies both commits. The patch covers only the
-assets pez would install, replace or remove. Missing installed files
+By default, review the proposed Git upgrade without applying it. With no
+arguments, pez checks configured plugins. Local paths and up-to-date
+plugins follow the same skip rules as `upgrade`. Both modes can contact
+remotes and use temporary checkouts. Neither sources candidate files.
+
+The heading shows the previous revision or `new` and the candidate
+revision. Local sources use `local` in place of a Git commit. The patch
+covers only the assets pez would install, replace or remove. Missing files
 appear as additions. Files with identical bytes are omitted. Binary files
 are identified without printing their contents. Unsafe, modified and
 unverified installed files block the comparison. Use `pez verify` to
@@ -470,7 +478,7 @@ inspect those paths first.
 
 This output is for review. Control characters are escaped for display.
 To keep a moving branch or tag from selecting a different commit later,
-set `commit` in `pez.toml` to the reviewed ID before upgrading.
+set `commit` in `pez.toml` to the reviewed ID before installing or upgrading.
 
 ## status
 
