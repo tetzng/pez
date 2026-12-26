@@ -39,7 +39,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: rustc --version | grep -F "rustc $RELEASE_VERSION "
-      - run: cargo test --locked --workspace --all-features
+      - run: bash .github/check.sh cargo test --locked --workspace --all-features
   windows:
     name: Windows plugin operations
     runs-on: windows-2022
@@ -50,8 +50,9 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
       - name: Test plugin operations with local Git remotes
+        shell: bash
         run: >-
-          cargo test --locked --all-features --test cli_main -- --exact
+          bash .github/check.sh cargo test --locked --all-features --test cli_main -- --exact
           cli_init_creates_config
           cli_list_json_returns_empty_arrays
           cli_list_rejects_invalid_or_unreadable_lock
@@ -93,8 +94,8 @@ jobs:
           fi
       - name: Run workspace tests on macOS
         if: runner.os == 'macOS'
-        run: cargo test --locked --workspace --all-features
-      - run: cargo test --locked --all-features --test activation -- --ignored
+        run: bash .github/check.sh cargo test --locked --workspace --all-features
+      - run: bash .github/check.sh cargo test --locked --all-features --test activation -- --ignored
   formatting:
     name: cargo fmt
     runs-on: ubuntu-latest
@@ -121,11 +122,11 @@ jobs:
         with:
           components: clippy
       - name: clippy "No Default Features"
-        run: cargo clippy --locked -p pez --no-default-features --all-targets
+        run: bash .github/check.sh cargo clippy --locked -p pez --no-default-features --all-targets
       - name: clippy "Default"
-        run: cargo clippy --locked --workspace --all-targets
+        run: bash .github/check.sh cargo clippy --locked --workspace --all-targets
       - name: clippy "All Features"
-        run: cargo clippy --locked --workspace --all-features --all-targets
+        run: bash .github/check.sh cargo clippy --locked --workspace --all-features --all-targets
   schema_check:
     name: config schema
     runs-on: ubuntu-latest
@@ -136,9 +137,9 @@ jobs:
           persist-credentials: false
       - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
       - name: regenerate schema
-        run: cargo run --locked -p xtask -- gen-config-schema
+        run: bash .github/check.sh cargo run --locked -p xtask -- gen-config-schema
       - name: check schema up to date
-        run: git diff --exit-code -- config.schema.json
+        run: bash .github/check.sh git diff --exit-code -- config.schema.json
   nix:
     name: nix flake
     runs-on: ubuntu-latest

@@ -166,6 +166,7 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
   cargo audit --deny warnings
   cargo deny --locked --workspace --all-features check --hide-inclusion-graph bans licenses sources
   actionlint
+  shellcheck .github/check.sh
   zizmor --strict-collection .
   python3 -B -m unittest discover -s .github/release
 '
