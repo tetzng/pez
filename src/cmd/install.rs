@@ -419,6 +419,7 @@ fn sync_plugin_files(
         previous.commit();
     }
     for entry in &prepared {
+        super::activate::report_changed(&entry.plugin.repo);
         emit_event(&entry.plugin, &utils::Event::Install)?;
     }
     Ok(())

@@ -277,7 +277,9 @@ Without activation, these events are emitted out of process. Source
 pez activate fish | source
 ```
 
-The activation wrapper sets `PEZ_SUPPRESS_EMIT=1` to avoid duplicate events.
+The activation wrapper sets `PEZ_SUPPRESS_EMIT` to avoid duplicate events.
+After install and upgrade it selects only plugins whose files were applied.
+Restart fish after updating pez to load the current wrapper.
 
 ## Environment Variables
 
