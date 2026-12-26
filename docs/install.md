@@ -109,6 +109,17 @@ nix develop .#
 The Nix shell provides the Rust toolchain, `rustfmt`, `clippy`, and fish from
 the pinned flake input. Outside Nix, use your normal Rust toolchain.
 
+CI runs the workspace tests on stable, beta, nightly and the exact
+[release compiler](../.github/release/rust-version). The release workflow
+reads the same version for all seven targets. To run the pinned tests locally
+in a POSIX shell, use the version from that file.
+
+```sh
+version="$(tr -d '\r' < .github/release/rust-version)"
+rustup toolchain install "$version" --profile minimal
+cargo +"$version" test --locked --workspace --all-features
+```
+
 With fish on your `PATH`, run the activation test that CI runs on Linux and macOS.
 
 ```sh
