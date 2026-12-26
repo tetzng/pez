@@ -6,6 +6,7 @@ mod cli;
 mod cmd;
 mod config;
 mod copy;
+mod fisher;
 mod git;
 mod lock_file;
 mod models;

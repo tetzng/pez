@@ -44,7 +44,14 @@ pub(crate) enum ConfigCommand {
 #[derive(Subcommand, Debug)]
 pub(crate) enum SnapshotCommand {
     #[command(about = "Save private copies of pez state and verified installed files")]
-    Create { name: String },
+    Create {
+        name: String,
+        #[arg(
+            long,
+            help = "Also save config.fish, fish_plugins, fisher_records and recorded assets"
+        )]
+        fisher: bool,
+    },
     #[command(about = "Restore missing files from a named snapshot")]
     Restore {
         name: String,

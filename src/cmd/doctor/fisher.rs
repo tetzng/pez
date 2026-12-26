@@ -1,11 +1,7 @@
 use super::DoctorCheck;
-use crate::{lock_file::LockFile, models::TargetDir, utils};
-use anyhow::{Result, ensure};
-use std::{
-    collections::{BTreeSet, HashMap},
-    fs, io,
-    path::{Component, Path, PathBuf},
-};
+use crate::{lock_file::LockFile, utils};
+use anyhow::Result;
+use std::{collections::HashMap, fs, io, path::Path};
 
 pub(super) fn check(runtime: &Path, target: &Path, lock: Option<&LockFile>) -> Option<DoctorCheck> {
     let records = runtime.join("fisher_records");
@@ -49,22 +45,7 @@ fn compare(contents: &str, target: &Path, lock: Option<&LockFile>) -> Result<Vec
             owners.insert(file.get_path(target), &plugin.repo);
         }
     }
-    let mut paths = BTreeSet::new();
-    for line in contents.lines().filter(|line| !line.trim().is_empty()) {
-        let mut fields = line.split_ascii_whitespace();
-        ensure!(
-            fields.next().is_some_and(|v| v.starts_with("plugin=")),
-            "invalid fisher record"
-        );
-        for field in fields {
-            if let Some(value) = field.strip_prefix("file=")
-                && let Some(path) = asset(value, target)?
-            {
-                paths.insert(path);
-            }
-        }
-    }
-
+    let (paths, _) = crate::fisher::inventory(contents, target)?;
     let mut issues = Vec::new();
     for path in paths {
         let relative = path.strip_prefix(target)?.to_string_lossy();
@@ -78,32 +59,4 @@ fn compare(contents: &str, target: &Path, lock: Option<&LockFile>) -> Result<Vec
         }
     }
     Ok(issues)
-}
-
-fn asset(encoded: &str, target: &Path) -> Result<Option<PathBuf>> {
-    let decoded = percent_encoding::percent_decode_str(encoded).decode_utf8()?;
-    let path = match decoded.strip_prefix("~/") {
-        Some(relative) => {
-            PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("missing HOME"))?)
-                .join(relative)
-        }
-        None => PathBuf::from(decoded.as_ref()),
-    };
-    ensure!(path.is_absolute(), "expected an absolute path");
-    let Ok(relative) = path.strip_prefix(target) else {
-        return Ok(None);
-    };
-    let mut parts = relative.components();
-    let Some(Component::Normal(dir)) = parts.next() else {
-        anyhow::bail!("invalid asset directory")
-    };
-    ensure!(
-        dir.to_str()
-            .and_then(|name| name.parse::<TargetDir>().ok())
-            .is_some()
-            && matches!(parts.next(), Some(Component::Normal(_)))
-            && parts.next().is_none(),
-        "invalid fisher asset"
-    );
-    Ok(Some(path))
 }
