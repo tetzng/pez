@@ -9,11 +9,10 @@ installed state in `pez-lock.toml`.
 Status: experimental. Back up your fish config before migrating, and verify the
 result with `pez doctor` before removing another plugin manager.
 
-> **Unreleased on main** — Build from source for `pez status`, `pez plan`, `pez diff`,
-> `pez lock --check`,
-> `--no-hooks`, dry runs for install, upgrade and uninstall, and the locked,
-> offline and frozen install modes. See the [v0.6.0 guide](https://github.com/tetzng/pez/tree/v0.6.0)
-> for the current release.
+> **Development branch** — [v0.6.0](https://github.com/tetzng/pez/tree/v0.6.0)
+> has a separate command reference. Build from this checkout to use status,
+> change plans and diffs, locked or offline installs, snapshots, rollback,
+> offline repairs and the new global options.
 
 ## Why pez?
 
@@ -21,7 +20,8 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez config validate`](docs/commands.md#config-validate) to check configuration offline
 - [`pez status`](docs/commands.md#status) to compare configuration, checkouts and installed files
 - [`pez history`](docs/commands.md#history) to inspect operations recorded with `PEZ_HISTORY=1`
-- [`pez snapshot create`](docs/commands.md#snapshot) to back up verified files and pez state on the development branch
+- [`pez snapshot create`](docs/commands.md#snapshot) to back up verified files and pez state
+- [`pez rollback`](docs/commands.md#rollback) to review an undo before applying it
 - [`pez plan`](docs/commands.md#plan) to preview installs, upgrades and removals together
 - [`pez diff --conf-d`](docs/commands.md#diff) to review startup code before upgrading
 - [`pez lock --check`](docs/commands.md#lock) to detect drift between the config and lockfile
@@ -29,7 +29,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez install --offline`](docs/commands.md#restore-from-the-lockfile) to restore from existing checkouts without fetching
 - [`pez verify`](docs/commands.md#verify) to find local edits and missing files
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
-- `doctor` checks for missing files, duplicate destinations, and theme assets
+- [`pez doctor --fix`](docs/commands.md#repair-missing-files-offline) to preview recovery of missing files
 - `doctor`, `files`, `list --outdated`, `upgrade`, and `prune` commands for routine maintenance
 - A guided migration path from fisher
 
@@ -124,7 +124,7 @@ pez doctor
 
 Only remove fisher after the migrated setup looks correct.
 
-Details: [docs/migrate-from-fisher.md](docs/migrate-from-fisher.md)
+Read the [migration guide](docs/migrate-from-fisher.md) for backup and recovery steps.
 
 ## Docs
 

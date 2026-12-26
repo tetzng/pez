@@ -552,6 +552,9 @@ pub(crate) struct MigrateArgs {
 }
 
 #[cfg(test)]
+mod reference;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::tests_support::log::env_lock;

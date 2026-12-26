@@ -4,7 +4,10 @@
 pez [OPTIONS] <COMMAND>
 ```
 
-Global options:
+This reference tracks the development branch. For the current stable release,
+see the [v0.6.0 reference](https://github.com/tetzng/pez/blob/v0.6.0/docs/commands.md).
+
+Global options apply before or after the subcommand.
 
 | Option | Meaning |
 | --- | --- |
