@@ -363,6 +363,20 @@ pub(crate) struct StatusArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct DoctorArgs {
+    #[arg(
+        long,
+        conflicts_with = "strict",
+        help = "Preview restoring missing tracked files from local sources"
+    )]
+    pub(crate) fix: bool,
+
+    #[arg(
+        long,
+        requires = "fix",
+        help = "Back up the current state, apply the offline repair and run diagnostics"
+    )]
+    pub(crate) apply: bool,
+
     /// Output format. JSON includes each check's name, status, and details
     #[arg(long, value_enum)]
     pub(crate) format: Option<ReportFormat>,

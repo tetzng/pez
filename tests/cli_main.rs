@@ -1624,6 +1624,56 @@ fn cli_rollback_applies_only_the_reviewed_change_and_records_a_reverse_backup() 
 }
 
 #[test]
+fn cli_doctor_fix_is_an_offline_preview_until_explicitly_applied() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let plugin = make_local_plugin(root, "recover");
+    let preview = ["doctor", "--fix", "--format", "json"];
+    let apply = ["doctor", "--fix", "--apply", "--format", "json"];
+    assert!(!run(&preview).status.success());
+    assert!(!config.exists() && !fish.exists() && !data.exists());
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let asset = fish.join("conf.d/recover.fish");
+    let lock = fs::read(config.join("pez-lock.toml")).unwrap();
+    fs::remove_file(&asset).unwrap();
+    let plan = run(&preview);
+    assert_success(&plan, "preview repair");
+    let json = parse_json_stdout(&plan);
+    assert_eq!(json["changes"][0]["files"][0]["action"], "add");
+    assert_eq!(json["changes"][0]["files"][0]["startup"], true);
+    assert!(!asset.exists());
+    assert!(!run(&["doctor", "--apply"]).status.success());
+    assert!(!run(&["doctor", "--fix", "--strict"]).status.success());
+    let entries = || parse_json_stdout(&run(&["history", "--format", "json"]));
+    assert_eq!(entries(), serde_json::json!([]));
+
+    fs::write(&asset, "personal").unwrap();
+    assert!(!run(&apply).status.success());
+    assert_eq!(fs::read_to_string(&asset).unwrap(), "personal");
+    fs::remove_file(&asset).unwrap();
+    let repaired = run(&apply);
+    assert_success(&repaired, "apply repair");
+    assert!(
+        parse_json_stdout(&repaired)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|check| check["name"] == "file_integrity" && check["status"] == "ok")
+    );
+    assert_eq!(fs::read(config.join("pez-lock.toml")).unwrap(), lock);
+    assert_eq!(fs::read_to_string(&asset).unwrap(), "echo installed\n");
+    let log = entries();
+    assert_eq!(log[0]["command"], "repair");
+    let id = log[0]["id"].as_str().unwrap();
+    assert_success(&run(&["rollback", "--apply", id]), "undo doctor repair");
+    assert!(!asset.exists());
+}
+
+#[test]
 fn cli_offline_repairs_can_be_reversed_even_when_files_were_missing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

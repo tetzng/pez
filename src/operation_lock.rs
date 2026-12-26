@@ -21,7 +21,8 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         Commands::Upgrade(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Uninstall(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Prune(args) if args.dry_run => return Ok(Vec::new()),
-        Commands::Rollback { apply: Some(_), .. }
+        Commands::Doctor(crate::cli::DoctorArgs { apply: true, .. })
+        | Commands::Rollback { apply: Some(_), .. }
         | Commands::Snapshot(_)
         | Commands::Install(_)
         | Commands::Uninstall(_)

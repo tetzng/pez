@@ -624,6 +624,7 @@ the entire lockfile unchanged.
 
 ```sh
 pez doctor [--format json] [--strict]
+pez doctor --fix [--apply] [--format json]
 ```
 
 Checks setup state and reports common problems.
@@ -661,6 +662,22 @@ has a `name`, a `status` (`ok`, `warn`, or `error`), and `details`.
 By default, a completed report exits successfully even when it lists problems.
 With `--strict`, pez prints the same report and then exits with a nonzero status
 if any check reports a warning or error.
+
+### Repair missing files offline
+
+Run `pez doctor --fix` to preview missing file repairs. With `--format json`
+the preview uses the [install plan](#install) format. Review every proposed
+path, especially startup files. The preview never runs hooks or writes
+a backup.
+
+`pez doctor --fix --apply` saves a [repair backup](#history) even when
+history is disabled, rechecks the inputs and restores missing files using
+the same checks as `pez install --frozen`. Edited files, unknown hashes,
+a missing remote cache or a source mismatch stop the repair. The command
+does not fetch repositories, run hooks or change the configuration or lockfile.
+It prints the normal doctor report afterward. Check any remaining warnings
+with `pez doctor --strict` separately. Use [rollback](#rollback) to undo the
+recorded changes.
 
 ## files
 

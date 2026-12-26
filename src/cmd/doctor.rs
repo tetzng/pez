@@ -18,6 +18,26 @@ pub(crate) struct DoctorCheck {
     details: String,
 }
 
+pub(crate) async fn repair(args: &cli::DoctorArgs) -> anyhow::Result<()> {
+    let install = cli::InstallArgs {
+        offline: true,
+        preview: cli::PreviewArgs {
+            dry_run: !args.apply,
+            format: if args.apply {
+                None
+            } else {
+                args.format.clone()
+            },
+        },
+        ..Default::default()
+    };
+    super::install::run(&install).await?;
+    if args.apply {
+        run(args)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn run(args: &cli::DoctorArgs) -> anyhow::Result<Vec<DoctorCheck>> {
     let checks = collect_checks()?;
 
@@ -695,6 +715,8 @@ mod tests {
             let args = cli::DoctorArgs {
                 format: None,
                 strict: false,
+                fix: false,
+                apply: false,
             };
             let (logs, result) = capture_logs(|| run(&args));
             let checks = result.unwrap();
