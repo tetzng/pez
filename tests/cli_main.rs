@@ -647,7 +647,31 @@ fn pruning_all_plugins_requires_confirmation_even_with_force() {
         let before = fs::read(&lock).unwrap();
         let installed = target_dir.join("conf.d/keep.fish");
 
-        assert_success(&run(&["prune", "--dry-run", "--force"]), "preview");
+        let plain = run(&["prune", "--dry-run", "--force"]);
+        assert_success(&plain, "preview");
+        assert!(
+            String::from_utf8(plain.stdout)
+                .unwrap()
+                .contains("remove local/keep")
+        );
+        let to_remove = run(&["prune", "--dry-run", "--force", "--format", "json"]);
+        assert_success(&to_remove, "preview JSON");
+        let report = parse_json_stdout(&to_remove);
+        assert_eq!(report["operation"], "prune");
+        assert_eq!(report["requires_confirmation"], true);
+        assert_eq!(report["changes"][0]["files"][0]["startup"], true);
+        let skip = run(&["prune", "--dry-run", "--format", "json"]);
+        assert_success(&skip, "preview skip");
+        assert_eq!(parse_json_stdout(&skip)["changes"][0]["action"], "skip");
+        fs::write(&installed, "edited").unwrap();
+        let blocked = run(&["prune", "--dry-run", "--force", "--format", "json"]);
+        assert!(!blocked.status.success());
+        assert_eq!(
+            parse_json_stdout(&blocked)["changes"][0]["reason"],
+            "file_conflict"
+        );
+        assert_eq!(fs::read(&lock).unwrap(), before);
+        fs::write(&installed, "echo installed\n").unwrap();
         for args in [
             &["prune", "--force"][..],
             &["install", "--prune", "--force"][..],

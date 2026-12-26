@@ -100,18 +100,9 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
     config.validate()?;
     let mut requires_confirmation = false;
     if args.prune {
-        let unused = crate::cmd::prune::find_unused_plugins(&config, &lock)?;
-        requires_confirmation = targets.is_empty() && !unused.is_empty();
-        for plugin in unused {
-            let repo = &plugin.repo;
-            changes.push(
-                match crate::cmd::uninstall::preview_removal(repo, &lock, args.force) {
-                    Ok(change) => change,
-                    Err(("missing_cache", _)) => Change::new(repo, "skip"),
-                    Err(blocker) => Change::blocked(repo, blocker),
-                },
-            );
-        }
+        let prune = crate::cmd::prune::preview(args.force, &config, &lock)?;
+        requires_confirmation = prune.requires_confirmation;
+        changes.extend(prune.changes);
     }
     Plan {
         requires_confirmation,
