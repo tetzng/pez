@@ -1,0 +1,33 @@
+name: Maintenance
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  dependabot:
+    name: Dependabot activity
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read # Distinguish scheduled scans from individual PR refreshes.
+      pull-requests: read # Check queue depth and PR age without modifying them.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check update activity and open pull requests
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/maintenance/dependabot.py | tee -a "$GITHUB_STEP_SUMMARY"
