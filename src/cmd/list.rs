@@ -192,14 +192,9 @@ fn get_outdated_plugins(
         let selection = target.map_or(resolver::Selection::DefaultHead, |t| {
             resolver::selection_from_ref_kind(&t.ref_kind)
         });
-        let repo_path = data_dir.join(plugin.repo.as_str());
-        utils::check_managed_path(&data_dir, &repo_path)?;
-        let repo = git2::Repository::open(&repo_path).with_context(|| {
-            format!(
-                "Cannot open cache for {} at {}",
-                plugin.repo,
-                repo_path.display()
-            )
+        crate::models::check_remote_url(&plugin.source)?;
+        let repo = git::open_cache(&data_dir, plugin).map_err(|status| {
+            anyhow::anyhow!("Cannot open cache for {} ({})", plugin.repo, status.label())
         })?;
         let latest = git::resolve_selection(&repo, &selection).with_context(|| {
             format!(

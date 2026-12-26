@@ -919,6 +919,62 @@ fn cli_requires_explicit_review_of_existing_unverified_files() {
 }
 
 #[test]
+fn cli_update_checks_refuse_an_unexpected_cached_origin() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let path = root.join("owner/plugin");
+    let pin = commit_plugin(&path, "installed");
+    let url = url::Url::from_file_path(&path).unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!("[[plugins]]\nurl = '{url}'\n"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install"]), "install");
+    let lock = root.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let repo = git2::Repository::open(data.join("owner/plugin")).unwrap();
+    let other = root.join("other/plugin");
+    let other_head = commit_plugin(&other, "unexpected");
+    let other_url = url::Url::from_file_path(&other).unwrap();
+    repo.remote_set_url("origin", other_url.as_str()).unwrap();
+    for args in [
+        &["list", "--outdated", "--format", "json"][..],
+        &["upgrade"],
+    ] {
+        let out = run(args);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(
+            output_text(&out).contains("origin mismatch"),
+            "{}",
+            output_text(&out)
+        );
+        assert!(
+            repo.find_commit(git2::Oid::from_str(&other_head).unwrap())
+                .is_err()
+        );
+    }
+    assert_eq!(repo.head().unwrap().target().unwrap().to_string(), pin);
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/plugin.fish")).unwrap(),
+        "installed"
+    );
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    repo.remote_set_url("origin", url.as_str()).unwrap();
+    let head = commit_plugin(&path, "newer");
+    assert_success(&run(&["list", "--outdated"]), "outdated");
+    repo.set_head_detached(git2::Oid::from_str(&head).unwrap())
+        .unwrap();
+    let out = run(&["upgrade"]);
+    assert!(!out.status.success());
+    assert!(output_text(&out).contains("revision mismatch"));
+    assert_eq!(fs::read(&lock).unwrap(), before);
+}
+
+#[test]
 fn cli_upgrade_preserves_edits_and_the_previous_revision() {
     let tmp = tempdir().unwrap();
     let (config, data, fish) = install_batch(tmp.path());

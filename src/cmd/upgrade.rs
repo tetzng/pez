@@ -163,13 +163,23 @@ async fn prepare_upgrade<'a>(
         return Ok(None);
     }
 
-    let ref_kind = config
-        .target_for(plugin_repo)?
-        .map_or(resolver::RefKind::None, |target| target.ref_kind);
+    let repo = git::locked_checkout(&data_dir, installed).map_err(|status| {
+        anyhow::anyhow!(
+            "Cannot upgrade {plugin_repo} from cache ({}). Run pez status",
+            status.label()
+        )
+    })?;
+    let target = config.target_for(plugin_repo)?;
+    if let Some(target) = &target {
+        anyhow::ensure!(
+            target.source == installed.source,
+            "Configured source differs from the lock for {plugin_repo}"
+        );
+    }
+    let ref_kind = target.map_or(resolver::RefKind::None, |target| target.ref_kind);
     let id = plugin_repo.clone();
     let locked = installed.commit_sha.clone();
     let (repo, commit, selector) = tokio::task::spawn_blocking(move || {
-        let repo = git2::Repository::open(path)?;
         let commit = resolve_upgrade_commit(&repo, &id, &ref_kind)?;
         if let resolver::RefKind::Tag(tag) = &ref_kind
             && commit != locked
@@ -397,7 +407,7 @@ mod tests {
 
     fn init_origin_with_two_commits() -> (tempfile::TempDir, PathBuf, String, String) {
         let tmp = tempfile::tempdir().unwrap();
-        let origin_path = tmp.path().join("origin.git");
+        let origin_path = tmp.path().join("owner/upgrade.git");
         let workdir_path = tmp.path().join("work");
         let origin = git2::Repository::init_bare(&origin_path).unwrap();
         let work = git2::Repository::init(&workdir_path).unwrap();
@@ -467,6 +477,7 @@ mod tests {
         _origin_tmp: tempfile::TempDir,
         env: TestEnvironmentSetup,
         repo: PluginRepo,
+        source: String,
         first_commit: String,
         second_commit: String,
     }
@@ -481,14 +492,16 @@ mod tests {
                 repo: "upgrade".into(),
             };
             let repo_path = env.data_dir.join(repo.as_str());
-            crate::git::clone_repository(origin_path.to_str().unwrap(), &repo_path).unwrap();
+            let source = url::Url::from_file_path(&origin_path).unwrap().to_string();
+            let cache = crate::git::clone_repository(&source, &repo_path).unwrap();
+            crate::git::checkout_commit(&cache, &first).unwrap();
 
             let config = if include_in_config {
                 config::Config {
                     plugins: Some(vec![config::PluginSpec {
                         name: None,
-                        source: config::PluginSource::Repo {
-                            repo: repo.clone(),
+                        source: config::PluginSource::Url {
+                            url: source.clone(),
                             version: None,
                             branch: None,
                             tag: None,
@@ -506,7 +519,7 @@ mod tests {
                 plugins: vec![crate::lock_file::Plugin {
                     name: "upgrade".into(),
                     repo: repo.clone(),
-                    source: repo.default_remote_source(),
+                    source: source.clone(),
                     commit_sha: first.clone(),
                     selector: None,
                     files: vec![
@@ -528,6 +541,7 @@ mod tests {
                 _origin_tmp: origin_tmp,
                 env,
                 repo,
+                source,
                 first_commit: first,
                 second_commit: second,
             }
@@ -552,7 +566,7 @@ mod tests {
 
         // Local origin + work repo with one commit on main
         let tmp = tempfile::tempdir().unwrap();
-        let origin_path = tmp.path().join("origin.git");
+        let origin_path = tmp.path().join("owner/pkg.git");
         let workdir_path = tmp.path().join("work");
         let origin = git2::Repository::init_bare(&origin_path).unwrap();
         let work = git2::Repository::init(&workdir_path).unwrap();
@@ -588,14 +602,15 @@ mod tests {
             repo: "pkg".into(),
         };
         let repo_path = env.data_dir.join(repo.as_str());
-        crate::git::clone_repository(origin_path.to_str().unwrap(), &repo_path).unwrap();
+        let source = url::Url::from_file_path(&origin_path).unwrap().to_string();
+        crate::git::clone_repository(&source, &repo_path).unwrap();
 
         env.setup_lock_file(LockFile {
             version: 1,
             plugins: vec![crate::lock_file::Plugin {
                 name: "pkg".into(),
                 repo: repo.clone(),
-                source: "https://example.com/owner/pkg".into(),
+                source: source.clone(),
                 commit_sha: commit_oid.to_string(),
                 selector: None,
                 files: vec![PluginFile {
@@ -608,8 +623,8 @@ mod tests {
         env.setup_config(config::Config {
             plugins: Some(vec![config::PluginSpec {
                 name: None,
-                source: config::PluginSource::Repo {
-                    repo: repo.clone(),
+                source: config::PluginSource::Url {
+                    url: source.clone(),
                     version: None,
                     branch: None,
                     tag: None,
@@ -671,8 +686,8 @@ mod tests {
         fixture.env.setup_config(config::Config {
             plugins: Some(vec![config::PluginSpec {
                 name: None,
-                source: config::PluginSource::Repo {
-                    repo: fixture.repo.clone(),
+                source: config::PluginSource::Url {
+                    url: fixture.source.clone(),
                     version: None,
                     branch: Some("pinned".into()),
                     tag: None,
@@ -709,8 +724,8 @@ mod tests {
         fixture.env.setup_config(config::Config {
             plugins: Some(vec![config::PluginSpec {
                 name: None,
-                source: config::PluginSource::Repo {
-                    repo: fixture.repo.clone(),
+                source: config::PluginSource::Url {
+                    url: fixture.source.clone(),
                     version: None,
                     branch: Some("missing-branch".into()),
                     tag: None,
