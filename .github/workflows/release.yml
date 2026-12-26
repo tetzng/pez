@@ -71,7 +71,7 @@ jobs:
           jq -e --arg sha "$GITHUB_SHA" '.git.sha1 == $sha and (.git.dirty != true)' "$source_dir/.cargo_vcs_info.json"
           cargo install --locked --offline --path "$source_dir" --root "$scratch/install"
           "$scratch/install/bin/pez" --version | grep -Fx "pez $VERSION"
-          shasum -a 256 "$archive" | awk '{print "checksum=" $1}' >> "$GITHUB_OUTPUT"
+          shasum -a 256 "$archive" | awk '{print "checksum=" $1}' | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.target }}
@@ -280,3 +280,31 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: cargo publish -p pez --locked --registry crates-io --no-verify
+
+  distribution:
+    name: Verify stable distribution
+    needs: [plan, crate, publish, homebrew, crates-io]
+    if: >-
+      github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'tetzng/pez' &&
+      needs.publish.result == 'success' && needs.plan.outputs.prerelease == 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare GitHub Releases, Homebrew and crates.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CRATE_CHECKSUM: ${{ needs.crate.outputs.checksum }}
+        run: python3 -B .github/release/release.py verify-distribution
+      - name: Install the exact release from crates.io
+        shell: bash
+        env:
+          RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.rust }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          prefix="$(mktemp -d "$RUNNER_TEMP/pez.XXXXXXXX")"
+          cargo install --locked --version "=$VERSION" --registry crates-io --root "$prefix" pez
+          "$prefix/bin/pez" --version | grep -Fx "pez $VERSION"

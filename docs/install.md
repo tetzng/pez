@@ -65,16 +65,26 @@ of truth. After verification, place `pez` or `pez.exe` on your `PATH`.
 
 ## Install with Cargo
 
-From this repository checkout, use the checked-in dependency versions.
+Install the latest stable [crates.io package](https://crates.io/crates/pez)
+using its published lockfile.
+
+```sh
+cargo install --locked pez
+pez --version
+```
+
+Check the printed version before using the examples. GitHub Releases
+and Homebrew shipped 0.6.0 without a corresponding crate. Starting with
+0.7.0, stable releases target all three channels. A channel can lag during
+publication or recovery. To select a specific published version, use
+`cargo install --locked --version '=0.7.0' pez` once that version appears.
+
+For an unreleased version, run the following from the source checkout.
 
 ```sh
 cargo install --locked --path .
 pez --version
 ```
-
-`cargo install pez` installs the [crates.io version](https://crates.io/crates/pez),
-which can be older than the latest GitHub release. Use the documentation
-for the version printed by `pez --version`.
 
 ## Run with Nix
 
@@ -295,6 +305,13 @@ A yanked version or a checksum mismatch stops the job. Only the publish
 step receives the short-lived token. The job skips a second build so no
 dependency build scripts run with publishing credentials.
 
+After both distribution jobs succeed, **Verify stable distribution** checks
+the latest GitHub release, the tap version and the latest stable crate
+against the tag. It waits briefly for the crates.io API and index to agree,
+checks the published archive digest, installs that exact version with
+`--locked` in a temporary directory and checks `pez --version`. This
+read-only job has no publishing credentials.
+
 ### Recovering a failed release
 
 1. Check the failing job and the exact commit. If checks on `main` were
@@ -304,8 +321,8 @@ dependency build scripts run with publishing credentials.
    and archive contents. Retry transient failures for the same commit.
    If signing fails, check the action allowlist, OIDC permissions and
    artifact availability. Keep publication blocked until signing succeeds.
-3. If publication fails, inspect both drafts and published releases. A
-   failed workflow can already have created a release. Compare every asset
+3. If GitHub publication fails, inspect drafts and published releases.
+   A failed workflow can already have created a release. Compare every asset
    with the checksums and attestations from that run. If nothing exists
    and the verified artifacts are still available, retry the failed job.
    Resolve a partial draft before publishing. Use a new patch version for
@@ -315,3 +332,17 @@ dependency build scripts run with publishing credentials.
    failed Homebrew job alone. If artifacts have expired, submit the verified
    `pez.rb` to the tap in a PR and run its platform tests. Keep the GitHub
    release and tag unchanged.
+5. If **Publish to crates.io** fails or times out, first check the
+   [pez index](https://index.crates.io/3/p/pez) for the exact `vers`.
+   Check `yanked` and compare `cksum` with the SHA-256 from **Verify Cargo
+   package** in the same run. Allow time for the index to update.
+   If the version is missing, check the publisher settings and action
+   allowlist, then retry only the failed job. If the digest matches and
+   the version is active, rerunning that job skips upload and lets the
+   dependent check proceed. Stop on a mismatch or a yanked version.
+   Investigate before preparing a new version. Published crates cannot
+   be overwritten.
+6. If only **Verify stable distribution** fails, compare the three versions
+   first. For a propagation delay, retry only that check. If a newer
+   stable release has superseded this run, verify the newer release instead.
+   Leave successful releases, packages and tap updates in place.

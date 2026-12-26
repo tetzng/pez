@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import tomllib
 import urllib.request
 import zipfile
@@ -28,6 +29,8 @@ REQUIRED = {
     ".github/workflows/security.yaml": {"security checks"},
 }
 ACTIONS_APP = 15368
+TAP_FORMULA = "repos/tetzng/homebrew-pez/contents/Formula/pez.rb"
+CRATES_HEADERS = {"User-Agent": "pez-release (https://github.com/tetzng/pez)"}
 
 
 def github(path):
@@ -180,7 +183,7 @@ def package(root, version):
 def crate_published(version, checksum):
     request = urllib.request.Request(
         "https://index.crates.io/3/p/pez",
-        headers={"User-Agent": "pez-release (https://github.com/tetzng/pez)"},
+        headers=CRATES_HEADERS,
     )
     with urllib.request.urlopen(request, timeout=20) as response:
         entries = [json.loads(line) for line in response]
@@ -211,13 +214,41 @@ def stable_version(formula):
     return versions[0]
 
 
+def read_tap():
+    return json.loads(subprocess.check_output(["gh", "api", TAP_FORMULA]))
+
+
+def latest_crate():
+    request = urllib.request.Request(
+        "https://crates.io/api/v1/crates/pez",
+        headers=CRATES_HEADERS,
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)["crate"]["max_stable_version"]
+
+
+def verify_distribution(version, checksum):
+    tag = github("releases/latest")["tag_name"]
+    tap = stable_version(base64.b64decode(read_tap()["content"]))
+    if tag != f"v{version}" or tap != version:
+        raise ValueError(f"Expected {version}, found GitHub {tag} and Homebrew {tap}")
+
+    for attempt in range(6):
+        if attempt:
+            time.sleep(10)
+        latest = latest_crate()
+        if latest == version and crate_published(version, checksum):
+            print(f"GitHub {tag}, Homebrew {tap} and crates.io {latest} match the release.")
+            return
+    raise ValueError(f"Expected {version} in the crates.io index and API, latest stable is {latest}")
+
+
 def update_tap(candidate, tag):
     version = stable_version(candidate)
     if tag != f"v{version}":
         raise ValueError("The Homebrew formula does not match the release tag")
 
-    endpoint = "repos/tetzng/homebrew-pez/contents/Formula/pez.rb"
-    response = json.loads(subprocess.check_output(["gh", "api", endpoint]))
+    response = read_tap()
     current = base64.b64decode(response["content"])
     installed = stable_version(current)
     if current == candidate:
@@ -238,7 +269,7 @@ def update_tap(candidate, tag):
         "content": base64.b64encode(candidate).decode(),
     }
     subprocess.run(
-        ["gh", "api", endpoint, "--method", "PUT", "--input", "-", "--silent"],
+        ["gh", "api", TAP_FORMULA, "--method", "PUT", "--input", "-", "--silent"],
         input=json.dumps(payload), text=True, check=True,
     )
 
@@ -262,9 +293,13 @@ if __name__ == "__main__":
             archive = ROOT / "target" / "package" / f"pez-{version}.crate"
             publish = check_crate(version, archive, os.environ["CRATE_CHECKSUM"])
             print(f"publish={json.dumps(publish)}")
+        case ["verify-distribution"]:
+            if os.environ["GITHUB_EVENT_NAME"] != "push" or release["prerelease"]:
+                raise ValueError("Only stable release tags can verify distribution")
+            verify_distribution(version, os.environ["CRATE_CHECKSUM"])
         case ["update-tap"]:
             if os.environ["GITHUB_EVENT_NAME"] != "push" or release["prerelease"]:
                 raise ValueError("Only stable release tags can update the tap")
             update_tap((ROOT / "assets" / "pez.rb").read_bytes(), f"v{version}")
         case _:
-            sys.exit("Usage: release.py plan|package|check-crate|update-tap")
+            sys.exit("Usage: release.py plan|package|check-crate|update-tap|verify-distribution")

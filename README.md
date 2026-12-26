@@ -48,11 +48,13 @@ On macOS or Linux, install the binary and fish completions with Homebrew.
 brew install tetzng/pez/pez
 ```
 
-To use the commands in this guide, build from this checkout with Cargo.
-The [crates.io package](https://crates.io/crates/pez) can be older.
+Check [crates.io](https://crates.io/crates/pez) for the version you need.
+The registry has no 0.6.0 package. If 0.7.0 is unavailable, use
+[the source checkout](docs/install.md#install-with-cargo) for this guide.
+These commands install the latest stable crate and show its version.
 
 ```sh
-cargo install --locked --path .
+cargo install --locked pez
 pez --version
 ```
 
