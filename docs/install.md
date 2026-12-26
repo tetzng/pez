@@ -181,6 +181,13 @@ with a bare `*` requirement, registries other than crates.io, and Git sources.
 Its [license list](../deny.toml) covers the current workspace dependencies.
 Review any new license requirements before expanding the list.
 
+On pull requests, the Security job summary compares the base `Cargo.lock`
+with the proposed merge. It lists external package additions, removals,
+version changes and new or resolved duplicates. A package is direct if
+either lockfile lists it under a workspace package. Review the lockfile
+diff itself for source and checksum changes. To trace a duplicate locally,
+run `cargo tree --locked --workspace --all-features --target all -i NAME@VERSION`.
+
 The daily [Maintenance workflow](../.github/workflows/maintenance.yaml)
 checks the Cargo and GitHub Actions queues independently. It fails when a
 successful Dependabot root scan is missing for seven days, a PR has been
