@@ -30,6 +30,11 @@ notes and test automation against the exact build before switching.
 
 ## 0.7.0
 
+Use [status](commands.md#status) to check an installation offline and
+[plan](commands.md#plan) to preview changes. You can now inspect startup
+code before the first install, restore missing files from a lockfile
+and undo recorded changes with [rollback](commands.md#rollback).
+
 Stop other writers first. Back up `pez.toml`, `pez-lock.toml`, the plugin
 cache and your fish files together. Keep your current binary until you
 finish verifying the upgrade. If you are upgrading from a version before
@@ -46,9 +51,9 @@ outside the Nix shell. To install a binary, use
 
 ### Inspect the installation
 
-- Start with `pez status` and `pez lock --check`. An older lockfile can lack
-  the selector needed to verify a branch, tag or version. Review the
-  [recorded commit](configuration.md#pez-locktoml) before resolving it again.
+- Start with `pez status`, `pez verify` and `pez lock --check`. If the last
+  command reports `No recorded selector`, follow the
+  [0.6.0 lockfile steps](#missing-git-selectors) below.
 - After reviewing startup code, run `pez activate fish | source` and
   `pez activate fish --check` in each active shell. Old wrappers may miss
   events. Use `--no-hooks` to suppress events for a single command.
@@ -64,6 +69,31 @@ outside the Nix shell. To install a binary, use
   wins for a version selector. Choose `branch` or `tag` to make it explicit.
 - Check file and cache names that differ only in case. On a shared
   destination, resolve ownership before retrying an operation.
+
+### Missing Git selectors
+
+In 0.6.0, pez recorded the Git commit but omitted the branch, tag or
+version used to select it. Even if every file passes `pez verify`,
+`pez status` can report lock drift and `pez install --locked` can stop.
+Review the plugin's `commit_sha` in [`pez-lock.toml`](configuration.md#pez-locktoml)
+before proceeding.
+
+- **Keep the exact commit.** In that plugin's `pez.toml` entry, replace
+  `branch`, `tag` or `version` with `commit` set to the full reviewed ID.
+  Run `pez lock --check` again. This works offline.
+- **Keep tracking the configured reference.** Replace `owner/plugin` with
+  the affected repository and run
+  `pez upgrade --dry-run --format json owner/plugin`. This can contact
+  the remote. Look for `action` set to `selector` with matching `from`
+  and `to` commits. If the commit stays the same,
+  `pez upgrade owner/plugin` records the selector without copying files
+  or running hooks.
+
+The real upgrade resolves the reference again. If it moves, the command
+can change installed files. Review [the proposed changes](commands.md#diff)
+before accepting a new revision. A [moved tag](commands.md#upgrade)
+requires separate review. Repeat `pez lock --check` and `pez status`
+afterward.
 
 ### Backups and repairs
 
