@@ -22,6 +22,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         id: setup
@@ -47,3 +48,11 @@ jobs:
       - name: Test maintenance tooling
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: python3 -B -m unittest discover -s .github/maintenance
+      - name: Summarize Cargo dependency changes
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git show "$BASE_SHA:Cargo.lock" |
+            python3 -B .github/maintenance/lock_changes.py >> "$GITHUB_STEP_SUMMARY"
