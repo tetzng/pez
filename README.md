@@ -113,6 +113,7 @@ Use the low-risk path:
 
 ```fish
 pez activate fish | source
+pez migrate --dry-run
 pez migrate
 pez install
 pez list --format table
