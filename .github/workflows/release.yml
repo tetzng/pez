@@ -25,16 +25,53 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       version: ${{ steps.plan.outputs.version }}
       prerelease: ${{ steps.plan.outputs.prerelease }}
+      rust: ${{ steps.plan.outputs.rust }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: plan
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          rust="$(tr -d '\r' < .github/release/rust-version)"
+          [[ "$rust" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'rust=%s\n' "$rust" >> "$GITHUB_OUTPUT"
           python3 .github/release/release.py plan >> "$GITHUB_OUTPUT"
+
+  crate:
+    name: Verify Cargo package
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.rust }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    outputs:
+      checksum: ${{ steps.verify.outputs.checksum }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the release compiler
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - name: Check the package and install from its archive
+        id: verify
+        shell: bash
+        run: |
+          cargo package -p pez --locked --list
+          cargo publish -p pez --locked --dry-run
+          cargo package -p pez --locked --no-verify
+          archive="target/package/pez-$VERSION.crate"
+          scratch="$(mktemp -d "$RUNNER_TEMP/pez.XXXXXXXX")"
+          tar -xzf "$archive" -C "$scratch"
+          source_dir="$scratch/pez-$VERSION"
+          jq -e --arg sha "$GITHUB_SHA" '.git.sha1 == $sha and (.git.dirty != true)' "$source_dir/.cargo_vcs_info.json"
+          cargo install --locked --offline --path "$source_dir" --root "$scratch/install"
+          "$scratch/install/bin/pez" --version | grep -Fx "pez $VERSION"
+          shasum -a 256 "$archive" | awk '{print "checksum=" $1}' >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.target }}
@@ -45,6 +82,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
+      RUSTUP_TOOLCHAIN: ${{ needs.plan.outputs.rust }}
       TARGET: ${{ matrix.target }}
       BINARY: ${{ matrix.binary }}
       VERSION: ${{ needs.plan.outputs.version }}
@@ -63,9 +101,6 @@ jobs:
           sudo apt-get install --no-install-recommends -y musl-tools
       - name: Build and check the binary
         run: |
-          RUSTUP_TOOLCHAIN="$(tr -d '\r' < .github/release/rust-version)"
-          [[ "$RUSTUP_TOOLCHAIN" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          export RUSTUP_TOOLCHAIN
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET" --no-self-update
           cargo build --locked --release --bin pez --target "$TARGET"
           "target/$TARGET/release/$BINARY" --version | grep -Fx "pez $VERSION"
@@ -138,7 +173,7 @@ jobs:
   attest:
     name: Attest release assets
     if: github.event_name == 'push' && github.ref_type == 'tag' && github.repository == 'tetzng/pez'
-    needs: [package, smoke]
+    needs: [package, smoke, crate]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

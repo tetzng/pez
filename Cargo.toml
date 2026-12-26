@@ -8,6 +8,16 @@ repository = "https://github.com/tetzng/pez"
 license = "MIT"
 keywords = ["fish", "plugin", "manager"]
 categories = ["command-line-utilities"]
+include = [
+    "/src/**/*.rs",
+    "/tests/**/*.rs",
+    "/docs/**/*.md",
+    "/Cargo.lock",
+    "/LICENSE",
+    "/README.md",
+    "/SECURITY.md",
+    "/config.schema.json",
+]
 
 [workspace]
 members = [".", "xtask"]
