@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-24.04, ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,6 +81,16 @@ jobs:
       - name: Install fish on macOS
         if: runner.os == 'macOS'
         run: brew install fish
+      - name: Report the tested fish version
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.os }}
+        run: |
+          version="$(fish --version)"
+          printf 'Testing %s on %s\n' "$version" "$PLATFORM" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$PLATFORM" == ubuntu-24.04 ]]; then
+            [[ "$version" == *" 3.7."* ]]
+          fi
       - name: Run workspace tests on macOS
         if: runner.os == 'macOS'
         run: cargo test --locked --workspace --all-features
