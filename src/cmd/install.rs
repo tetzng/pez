@@ -66,7 +66,7 @@ async fn install(targets: &[InstallTarget], force: &bool) -> anyhow::Result<()> 
         .iter()
         .map(|t| t.resolve())
         .collect::<anyhow::Result<Vec<_>>>()?;
-    check_cache_paths(&lock_file, &resolved)?;
+    check_cache_paths(&lock_file, &resolved, &pez_data_dir)?;
     let prepared = clone_plugins(&resolved, *force, lock_file.clone(), &pez_data_dir).await?;
 
     sync_plugin_files(
@@ -186,19 +186,26 @@ impl PreparedInstall {
     }
 }
 
-fn check_cache_paths(lock: &LockFile, targets: &[ResolvedInstallTarget]) -> anyhow::Result<()> {
-    let mut paths = HashSet::new();
+fn check_cache_paths(
+    lock: &LockFile,
+    targets: &[ResolvedInstallTarget],
+    data: &path::Path,
+) -> anyhow::Result<()> {
+    let case = utils::PathCase::at(data);
+    let mut paths = std::collections::HashMap::new();
     for target in targets {
-        lock.check_cache_path(&target.plugin_repo)?;
-        paths.insert(path::PathBuf::from(target.plugin_repo.as_str()));
+        let repo = &target.plugin_repo;
+        lock.check_cache_path(repo, case)?;
+        let key = case.key(path::Path::new(&repo.as_str()));
+        if let Some(previous) = paths.insert(key, repo)
+            && previous != repo
+        {
+            anyhow::bail!("Cannot install overlapping cache paths {previous} and {repo}");
+        }
     }
-    for path in &paths {
-        if let Some(parent) = path.ancestors().skip(1).find(|p| paths.contains(*p)) {
-            anyhow::bail!(
-                "Cannot install overlapping cache paths {} and {}",
-                parent.display(),
-                path.display()
-            );
+    for (path, repo) in &paths {
+        if let Some(parent) = path.ancestors().skip(1).find_map(|p| paths.get(p)) {
+            anyhow::bail!("Cannot install overlapping cache paths {parent} and {repo}");
         }
     }
     Ok(())
@@ -596,7 +603,7 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
         .iter()
         .map(|spec| spec.to_resolved())
         .collect::<anyhow::Result<Vec<_>>>()?;
-    check_cache_paths(&lock_file, &targets)?;
+    check_cache_paths(&lock_file, &targets, &pez_data_dir)?;
     let mut prepared = Vec::new();
     for (spec, resolved) in specs.iter().zip(targets) {
         if let Some(entry) = prepare_plugin_from_resolved(

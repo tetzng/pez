@@ -34,6 +34,10 @@ impl LockFile {
             .as_deref()
             .map(crate::utils::PathCase::at)
             .unwrap_or_default();
+        let cache_case = crate::utils::load_pez_data_dir()
+            .as_deref()
+            .map(crate::utils::PathCase::at)
+            .unwrap_or_default();
         let mut entries = std::collections::HashMap::new();
         let mut files = std::collections::HashSet::new();
         for plugin in &self.plugins {
@@ -42,7 +46,7 @@ impl LockFile {
                 entries.insert(repo.as_str(), plugin).is_none(),
                 "Duplicate lock entry for {repo}"
             );
-            self.check_cache_path(repo)?;
+            self.check_cache_path(repo, cache_case)?;
             for file in &plugin.files {
                 let path = file.get_path(path::Path::new(""));
                 anyhow::ensure!(
@@ -126,13 +130,17 @@ impl LockFile {
         self.plugins.retain(|p| p.source != source);
     }
 
-    pub(crate) fn check_cache_path(&self, repo: &PluginRepo) -> anyhow::Result<()> {
-        let candidate = path::PathBuf::from(repo.as_str());
+    pub(crate) fn check_cache_path(
+        &self,
+        repo: &PluginRepo,
+        case: crate::utils::PathCase,
+    ) -> anyhow::Result<()> {
+        let candidate = case.key(path::Path::new(&repo.as_str()));
         for plugin in &self.plugins {
             if plugin.repo == *repo {
                 continue;
             }
-            let other = path::PathBuf::from(plugin.repo.as_str());
+            let other = case.key(path::Path::new(&plugin.repo.as_str()));
             if candidate.starts_with(&other) || other.starts_with(&candidate) {
                 anyhow::bail!(
                     "Cannot change overlapping cache paths for {} and {}",
@@ -185,9 +193,10 @@ impl LockFile {
         fish_dir: &path::Path,
         data_dir: &path::Path,
     ) -> anyhow::Result<()> {
+        let case = crate::utils::PathCase::at(data_dir);
         for plugin in plugins {
             self.check_files_before_change(plugin, fish_dir)?;
-            self.check_cache_path(&plugin.repo)?;
+            self.check_cache_path(&plugin.repo, case)?;
             crate::utils::check_managed_path(data_dir, &data_dir.join(plugin.repo.as_str()))?;
         }
         Ok(())

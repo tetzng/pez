@@ -41,7 +41,7 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
             .map(config::PluginSpec::to_resolved)
             .collect::<Result<Vec<_>>>()?
     };
-    check_cache_paths(&lock, &targets)?;
+    check_cache_paths(&lock, &targets, &data)?;
     let mut copies = CopyPlan::new(&root, &lock);
     let mut next = lock.clone();
     let mut changes = Vec::new();

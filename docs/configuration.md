@@ -237,7 +237,9 @@ pez stops on an unsupported version or a malformed checksum.
 Before removing files, pez checks for shared paths and symlinks below the
 configured fish and cache directories. Cache directories must also be
 separate. For example, `forge/team` cannot be a cache root alongside
-`forge/team/child`. Resolve conflicts before retrying.
+`forge/team/child`. On a case-insensitive data volume, this also applies
+to `Forge/Team` and `FORGE/team/child`. The cache and fish directories can
+have different case rules. Resolve conflicts before retrying.
 
 Local plugins use `commit_sha = "local"`. They are skipped by `upgrade` and
 excluded from outdated comparisons.
