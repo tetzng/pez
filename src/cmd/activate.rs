@@ -18,12 +18,56 @@ pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     }
 }
 
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-1");
+
+pub(super) enum FishWrapper {
+    Active,
+    Unconfirmed,
+    Mismatch,
+}
+
+impl FishWrapper {
+    pub(super) fn current() -> Self {
+        match std::env::var_os("PEZ_ACTIVE_FISH_VERSION") {
+            None => Self::Unconfirmed,
+            Some(version) if version == WRAPPER_VERSION => Self::Active,
+            Some(_) => Self::Mismatch,
+        }
+    }
+
+    pub(super) fn message(&self) -> &'static str {
+        match self {
+            Self::Active => "current fish wrapper is active",
+            Self::Unconfirmed => {
+                "current fish wrapper unconfirmed. Run `pez activate fish | source` in fish, then `pez activate fish --check`"
+            }
+            Self::Mismatch => {
+                "fish wrapper version mismatch. Reload with `pez activate fish | source`"
+            }
+        }
+    }
+}
+
+pub(crate) fn check_fish() -> anyhow::Result<()> {
+    let wrapper = FishWrapper::current();
+    anyhow::ensure!(
+        matches!(wrapper, FishWrapper::Active),
+        "{}",
+        wrapper.message()
+    );
+    println!("{}", wrapper.message());
+    Ok(())
+}
+
 fn fish_script() -> String {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = WRAPPER_VERSION;
     format!(
         r#"
 set -l __pez_version "{version}"
-if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__pez_version"
+if not set -q __pez_activate_version
+    or test "$__pez_activate_version" != "$__pez_version"
+    or not functions -q pez
+    or not functions -q __pez_fish_source_and_emit
     set -g __pez_activate_version $__pez_version
 
     function __pez_fish_source_and_emit --argument-names phase
@@ -42,6 +86,11 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
         if not argparse --stop-nonopt v/verbose jobs= no-hooks -- $argv 2>/dev/null
             or set -q _flag_no_hooks
             or not contains -- "$argv[1]" install upgrade uninstall
+            if contains -- "$argv[1]" activate doctor
+                set -lx PEZ_ACTIVE_FISH_VERSION "$__pez_activate_version"
+                command pez $args
+                return $status
+            end
             command pez $args
             return $status
         end

@@ -53,6 +53,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
                 {command} >/dev/null
                 set -l result $status
                 set -q PEZ_SUPPRESS_EMIT; and exit 125
+                set -q PEZ_ACTIVE_FISH_VERSION; and exit 124
                 echo $hooks
                 exit $result
                 "#
@@ -69,6 +70,33 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         assert!(!home.join("extra-shell").exists(), "{command} spawned fish");
     };
 
+    check("pez activate fish --check", 0, "");
+    check("command pez activate fish --check", 1, "");
+    check(
+        "functions -e pez; command pez activate fish | source; pez activate fish --check",
+        0,
+        "",
+    );
+    check(
+        "set -g __pez_activate_version old; pez activate fish --check",
+        1,
+        "",
+    );
+    check(
+        "set -g __pez_activate_version old; pez activate fish | source; pez --jobs 2 activate fish --check",
+        0,
+        "",
+    );
+    check(
+        "pez doctor --format json | string match -q '*current fish wrapper is active*'",
+        0,
+        "",
+    );
+    check(
+        "set -g __pez_activate_version old; pez doctor --format json | string match -q '*fish wrapper version mismatch*'",
+        0,
+        "",
+    );
     check(
         "pez -vv --jobs=1 install --force './my plugins/one' './my plugins/two'",
         0,

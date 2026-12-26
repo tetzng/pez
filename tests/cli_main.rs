@@ -526,6 +526,22 @@ fn cli_doctor_strict_accepts_local_plugins_without_a_cache() {
     );
     assert_success(&doctor, "doctor --strict");
     let checks = parse_json_stdout(&doctor);
+    let readiness = checks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "event_hook_readiness")
+        .unwrap();
+    assert!(
+        readiness["details"]
+            .as_str()
+            .unwrap()
+            .contains("unconfirmed")
+    );
+    let raw = run_pez(&["activate", "fish", "--check"], &config, &data, &fish);
+    assert_eq!(raw.status.code(), Some(1));
+    assert!(raw.stdout.is_empty());
+    assert!(output_text(&raw).contains("unconfirmed"));
     assert!(
         checks
             .as_array()
