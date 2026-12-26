@@ -155,6 +155,9 @@ pub(crate) struct UninstallArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct UpgradeArgs {
+    #[command(flatten)]
+    pub(crate) preview: PreviewArgs,
+
     /// Repo in the format `owner/repo` or `host/owner/repo`
     pub(crate) plugins: Option<Vec<crate::models::PluginRepo>>,
 }

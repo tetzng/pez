@@ -919,6 +919,80 @@ fn cli_requires_explicit_review_of_existing_unverified_files() {
 }
 
 #[test]
+fn cli_upgrade_preview_inspects_revisions_without_fetching_into_the_cache() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let cache = git2::Repository::open(data.join("owner/a")).unwrap();
+    let head = cache.head().unwrap().target().unwrap();
+    let lock = config.join("pez-lock.toml");
+    let toml = config.join("pez.toml");
+    let before = (fs::read(&toml).unwrap(), fs::read(&lock).unwrap());
+    let file = fish.join("functions/a.fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let proposed = commit_plugin(&root.join("owner/a"), "updated");
+    let preview = [
+        "upgrade",
+        "--dry-run",
+        "--format",
+        "json",
+        "owner/a",
+        "owner/b",
+    ];
+    let first = run(&preview);
+    assert_success(&first, "upgrade preview");
+    let report = parse_json_stdout(&first);
+    let change = &report["changes"][0];
+    assert_eq!(change["from"], head.to_string());
+    assert_eq!(change["to"], proposed);
+    assert_eq!(change["action"], "upgrade");
+    assert_eq!(
+        change["files"],
+        serde_json::json!([{"path":file,"action":"replace","startup":false}])
+    );
+    assert_eq!(report["changes"][1]["action"], "skip");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "original");
+    assert_eq!(cache.head().unwrap().target(), Some(head));
+    assert!(cache.find_reference("refs/pez/heads/main").is_err());
+    assert!(
+        cache
+            .find_commit(git2::Oid::from_str(&proposed).unwrap())
+            .is_err()
+    );
+    assert_eq!((fs::read(&toml).unwrap(), fs::read(&lock).unwrap()), before);
+    fs::write(&file, "edits").unwrap();
+    let out = run(&preview);
+    assert!(!out.status.success());
+    assert_eq!(
+        parse_json_stdout(&out)["changes"][0]["reason"],
+        "file_conflict"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "edits");
+    fs::write(&file, "original").unwrap();
+    fs::write(&toml, "plugins = []").unwrap();
+    let out = run(&[
+        "upgrade",
+        "--dry-run",
+        "--format",
+        "json",
+        "owner/missing",
+        "owner/a",
+    ]);
+    assert!(!out.status.success());
+    let plan = parse_json_stdout(&out);
+    assert_eq!(plan["changes"][0]["action"], "blocked");
+    assert_eq!(plan["changes"][1]["config"], true);
+    assert_eq!(fs::read_to_string(&toml).unwrap(), "plugins = []");
+    fs::write(&toml, before.0).unwrap();
+    assert_success(&run(&["upgrade", "owner/a"]), "upgrade");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "updated");
+    assert_eq!(
+        cache.head().unwrap().target().unwrap().to_string(),
+        proposed
+    );
+}
+
+#[test]
 fn cli_update_checks_refuse_an_unexpected_cached_origin() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
