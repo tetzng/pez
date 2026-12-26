@@ -552,6 +552,10 @@ pub(crate) struct MigrateArgs {
     #[arg(long)]
     pub(crate) force: bool,
 
+    /// Convert supported git@host:path entries to explicit SSH URLs
+    #[arg(long)]
+    pub(crate) ssh_urls: bool,
+
     /// Immediately install migrated plugins
     #[arg(long)]
     pub(crate) install: bool,

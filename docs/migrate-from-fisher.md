@@ -135,9 +135,24 @@ Use `--force` only when you want the imported list to replace the current
 - URL-style fisher entries with ambiguous `@ref` suffixes may be ignored. Convert
   them to shorthand form or write explicit `url` entries in `pez.toml`.
 - SCP-style SSH entries such as `git@host:owner/repo.git` keep their SSH
-  syntax. Migration skips URLs with embedded credentials, queries or
+  syntax by default. Migration skips URLs with embedded credentials, queries or
   fragments. Check the reported line numbers in `fish_plugins` and use
   URLs without secrets before retrying.
+
+## SSH paths
+
+Run `pez migrate --dry-run --ssh-urls` to preview explicit SSH URLs. For
+example, `git@host:group/team/repo.git` becomes
+`ssh://git@host/group/team/repo.git`. This only affects imported sources.
+Existing SSH URLs and `fish_plugins` are unchanged.
+
+Check the path on your host before applying `pez migrate --ssh-urls`.
+A server can resolve the [SCP form](https://git-scm.com/docs/git-clone#_git_urls)
+relative to the login directory and the URL form from the root. Keep the
+default when these refer to different repositories. Conversion skips home
+shortcuts, empty or dot segments and paths outside the repository naming
+rules. Check any skipped lines manually. After reviewing the result, use
+`pez install`, `pez list --format table` and `pez doctor`.
 
 ## Rollback
 

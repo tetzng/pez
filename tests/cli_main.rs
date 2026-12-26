@@ -2428,6 +2428,46 @@ fn cli_snapshot_keeps_private_verified_copies_and_lists_only_this_setup() {
 }
 
 #[test]
+fn cli_migrate_ssh_urls_is_explicit_and_preserves_nested_paths() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("pez.toml");
+    let input = "git@code.example:team/sub/pkg.git\ngit@code.example:/org/other.git\nssh://git@host.example/org/plain.git\nowner/name@v1\n";
+    fs::write(root.join("fish_plugins"), input).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    let normal = run(&["migrate", "--dry-run"]);
+    assert_success(&normal, "default preview");
+    assert!(output_text(&normal).contains("git@code.example:team/sub/pkg.git"));
+    let input = format!(
+        "{input}git@host.example:secret/../org/danger.git\ngit@host.example:org/leak.git@secret\ngit@host.example:org/repo?secret\ngit@host.example:~/team/private.git\n"
+    );
+    fs::write(root.join("fish_plugins"), &input).unwrap();
+    let preview = run(&["migrate", "--ssh-urls", "--dry-run", "--install"]);
+    assert_success(&preview, "SSH preview");
+    let plan = output_text(&preview);
+    assert!(plan.contains("pez migrate --ssh-urls --install"));
+    assert!(plan.contains("Skipped 4 entries") && !plan.contains("secret"));
+    assert!(!config.exists() && !root.join("data").exists());
+    let applied = run(&["migrate", "--ssh-urls"]);
+    assert_success(&applied, "SSH migration");
+    let saved = fs::read_to_string(&config).unwrap();
+    for url in [
+        "ssh://git@code.example/team/sub/pkg.git",
+        "ssh://git@code.example/org/other.git",
+        "ssh://git@host.example/org/plain.git",
+    ] {
+        assert!(plan.contains(url) && saved.contains(url), "{plan}\n{saved}");
+    }
+    assert!(!saved.contains("secret") && saved.contains("v1"));
+    assert_eq!(
+        fs::read_to_string(root.join("fish_plugins")).unwrap(),
+        input
+    );
+    assert_success(&run(&["migrate", "--ssh-urls"]), "repeat");
+    assert_eq!(fs::read_to_string(&config).unwrap(), saved);
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

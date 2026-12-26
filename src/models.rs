@@ -151,7 +151,7 @@ impl std::str::FromStr for PluginRepo {
     }
 }
 
-fn validate_repo_segment(segment: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_repo_segment(segment: &str) -> Result<(), &'static str> {
     let re = Regex::new(r"^[a-zA-Z0-9_.-]+$").unwrap();
     if re.is_match(segment) && !segment.ends_with('.') {
         Ok(())
