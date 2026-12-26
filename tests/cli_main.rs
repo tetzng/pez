@@ -410,6 +410,82 @@ fn cli_list_rejects_invalid_or_unreadable_lock() {
 }
 
 #[test]
+fn cli_doctor_report_only_shares_platform_and_check_results() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("PRIVATE_HOME");
+    let data = root.join("PRIVATE_CACHE");
+    let fish = root.join("fish");
+    fs::create_dir_all(&fish).unwrap();
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let source = "https://private-host.example/PRIVATE_OWNER/PRIVATE_PLUGIN";
+    let input = format!("[[plugins]]\nurl = '{source}'\n");
+    let entry = format!(
+        "version = 2\n[[plugins]]\nname = 'PRIVATE_NAME'\nrepo = 'private-host.example/PRIVATE_OWNER/PRIVATE_PLUGIN'\nsource = '{source}'\ncommit_sha = 'abcdef0'\nfiles = []\n"
+    );
+    fs::write(&config, &input).unwrap();
+    fs::write(&lock, &entry).unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &root, &data, &fish);
+        cmd.env("RUST_LOG", "trace")
+            .env("HOME", &root)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let detailed = run(&["doctor", "--format", "json"]);
+    assert_success(&detailed, "detailed checks");
+    let checks = parse_json_stdout(&detailed);
+    assert!(
+        checks
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "repos")
+    );
+    let statuses: Vec<Value> = checks
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| serde_json::json!({"name": c["name"], "status": c["status"]}))
+        .collect();
+    let expected = serde_json::json!({
+        "schema_version": 1,
+        "pez_version": env!("CARGO_PKG_VERSION"),
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "checks": statuses,
+    });
+    let output = run(&["doctor", "--report"]);
+    assert_success(&output, "report");
+    assert_eq!(parse_json_stdout(&output), expected);
+    assert!(output.stderr.is_empty());
+    let strict = run(&["doctor", "--report", "--format", "json", "--strict"]);
+    assert!(!strict.status.success());
+    assert_eq!(parse_json_stdout(&strict), expected);
+    for out in [&output, &strict] {
+        let text = output_text(out);
+        assert!(
+            !text.contains("PRIVATE") && !text.contains("abcdef0") && !text.contains("https://")
+        );
+    }
+    assert!(
+        !run(&["doctor", "--report", "--fix", "--apply"])
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(&config).unwrap(), input);
+    assert_eq!(fs::read_to_string(lock).unwrap(), entry);
+    assert!(!data.exists());
+    fs::write(config, "plugins = PRIVATE_BAD_TOML").unwrap();
+    let invalid = run(&["doctor", "--report"]);
+    assert_success(&invalid, "invalid config report");
+    assert_eq!(parse_json_stdout(&invalid)["checks"][0]["status"], "error");
+    assert!(!output_text(&invalid).contains("PRIVATE"));
+}
+
+#[test]
 fn cli_doctor_distinguishes_missing_invalid_and_unreadable_files() {
     for (problem, expected) in [
         ("not found", "warn"),

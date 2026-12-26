@@ -642,6 +642,7 @@ the entire lockfile unchanged.
 
 ```sh
 pez doctor [--format json] [--strict]
+pez doctor --report [--strict]
 pez doctor --fix [--apply] [--format json]
 ```
 
@@ -680,6 +681,19 @@ has a `name`, a `status` (`ok`, `warn`, or `error`), and `details`.
 By default, a completed report exits successfully even when it lists problems.
 With `--strict`, pez prints the same report and then exits with a nonzero status
 if any check reports a warning or error.
+
+### Share a diagnostic summary
+
+Run `pez doctor --report` to print a JSON object with `schema_version` (1),
+`pez_version`, `os`, `arch` and `checks`. Each check includes only its fixed
+name and status. This omits paths, plugin names, URLs, commits, environment
+values and free-form errors. Review the output before sharing it. The
+platform and the presence of optional checks can still reveal setup details.
+
+The report disables tracing even with `RUST_LOG` set. Share only standard
+output. The usual `--strict` exit rules still apply. The report cannot be
+combined with repairs. Use `pez doctor --format json` locally for the full
+details and keep that output private.
 
 ### Repair missing files offline
 
