@@ -531,6 +531,12 @@ diagnostics for scripts. Use `pez activate fish --check` to require a live wrapp
 Other checks cover fish directories, install layout, missing
 target files, duplicate destinations and theme assets. Only remote plugins
 require cached repositories.
+When the fish startup directory contains [Fisher 5 records](https://github.com/jorgebucaran/fisher/blob/5.0.0/functions/fisher.fish),
+`fisher_files` warns about paths in the install target listed by both
+managers, missing recorded assets or an unreadable inventory. It skips
+paths outside the target. It does not run fisher or inspect universal
+variables from older installations. See the [migration guide](migrate-from-fisher.md).
+
 The `repos` check compares the checkout origin and HEAD with each lock
 entry without fetching. Missing checkouts and mismatches cause warnings.
 Unreadable, invalid or unsafe checkouts cause errors. The report omits

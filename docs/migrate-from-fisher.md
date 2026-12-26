@@ -47,6 +47,20 @@ the backed-up file out of the active fish directory before retrying
 `pez install`. Avoid running fisher updates while verifying the migration.
 Run `pez list --format table` and `pez doctor` before retiring fisher.
 
+## Verify file ownership
+
+On the development branch, `pez doctor` reads the
+[Fisher 5 inventory](https://github.com/jorgebucaran/fisher/blob/5.0.0/functions/fisher.fish)
+in the runtime fish config directory when available. Look for `fisher_files`.
+The check compares recorded paths under the install target with the
+lockfile, including functions, completions, startup scripts and themes.
+
+A shared path means both managers list it. Either record could be stale.
+Check the backup, `pez files --all` and `pez verify` before removing anything.
+A missing path may be a file you moved aside intentionally. Files outside
+the install target are ignored. Without `fisher_records`, compare your backup
+manually. A line in `fish_plugins` alone does not establish file ownership.
+
 ## Faster Flow
 
 Use `--install` when `pez migrate --dry-run` shows entries that do not need
