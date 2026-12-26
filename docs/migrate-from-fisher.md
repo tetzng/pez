@@ -1,38 +1,46 @@
-# Migrate from fisher
+# Migrate from Fisher
 
-pez can import fisher's `fish_plugins` into `pez.toml`. Keep the migration
-reversible until `pez doctor` reports a setup you trust.
+`pez migrate` imports the plugin list into `pez.toml`. It leaves Fisher's
+ownership records and existing files in place.
 
-## Recommended Flow
+**Pause Fisher installs, updates and removals, including dotfiles jobs.**
+[Fisher 5](https://github.com/jorgebucaran/fisher/releases/tag/5.0.0)
+can adopt identical files already installed by pez. A later Fisher removal
+can delete them. Moving Fisher files aside and reinstalling with pez also
+leaves the old records pointing at the new files.
 
-1. Back up your fish config.
-2. Enable current-shell activation.
+## Recommended flow
+
+1. Make a private backup of the full fish configuration, including
+   `fish_variables`, custom plugin directories and any existing pez config,
+   lockfile and cache. Do this before the first Fisher 5 command. Even
+   `fisher --version` can convert Fisher 4 universal variables to
+   `fisher_records` and erase the old per-plugin variables.
+2. Try the migration in a separate fish setup first. Copy only the reviewed
+   `fish_plugins` into a clean fish configuration directory. Keep its data,
+   cache and install target separate from your live setup. Check the
+   [directory overrides](configuration.md#locations) before continuing.
+3. Run `pez migrate --dry-run`. Compare every entry and skipped line with
+   `fish_plugins`. Review the [source and revision](#review-the-import)
+   before applying changes.
+4. Run `pez migrate` and inspect `pez.toml`. Review startup code with
+   `pez diff --install --conf-d` before a first install. This can fetch
+   remote code. Check that each destination has [one manager](#verify-file-ownership).
+5. In the reviewed setup, run these commands in fish.
 
 ```fish
 pez activate fish | source
-```
-
-3. Preview the import.
-
-```fish
-pez migrate --dry-run
-```
-
-4. Import `fish_plugins`.
-
-```fish
-pez migrate
-```
-
-5. Install and verify.
-
-```fish
 pez install
 pez list --format table
-pez doctor
+pez verify
+pez doctor --strict
 ```
 
-6. Remove or disable fisher only after verification.
+Check functions, completions, startup scripts and themes in a fresh shell.
+Review each warning. Persist [activation](configuration.md#hooks-and-activation)
+only after checking the startup files. Keep the previous setup backed up
+and inactive when switching. Never run `fisher list | fisher remove` on
+paths that pez now uses.
 
 ## Save a Fisher 5 backup
 
@@ -57,16 +65,16 @@ The restore leaves extra files in place and does not start a shell.
 
 ## If a file already exists
 
-An active fisher installation may already own some of the same paths. pez
-stops before copying plugin files when it finds a conflict. An import with
-`--install` may already have written the plugin list to `pez.toml`.
+Stop and compare it with the backup. Keep personal edits and remove the
+conflicting entry from the proposed configuration. A fresh pez install
+refuses an existing file even when its contents match. With `--install`,
+the config may already have been written.
 
-Compare the reported path with your backup and inspect `pez files --all`
-if you have a lockfile. Keep personal files in place and remove conflicting
-entries from `pez.toml`. For a file you intend to transfer from fisher, move
-the backed-up file out of the active fish directory before retrying
-`pez install`. Avoid running fisher updates while verifying the migration.
-Run `pez list --format table` and `pez doctor` before retiring fisher.
+If transferring a plugin in place, first verify the new setup separately.
+Resolve Fisher ownership while the old files still belong exclusively to
+Fisher, before installing their replacements. Fisher removal can run hooks
+and edit `fish_plugins`. If the paths are already shared or ownership is
+uncertain, leave both managers paused and use a clean target.
 
 ## Verify file ownership
 
@@ -79,43 +87,33 @@ lockfile, including functions, completions, startup scripts and themes.
 A shared path means both managers list it. On a case-insensitive target,
 different spellings can refer to the same file. The Fisher backup saves
 each destination once and keeps the lockfile spelling for shared files.
-Either record could be stale.
-Check the backup, `pez files --all` and `pez verify` before removing anything.
-A missing path may be a file you moved aside intentionally. Files outside
-the install target are ignored. Without `fisher_records`, compare your backup
-manually. A line in `fish_plugins` alone does not establish file ownership.
+Either record could be stale. Use `pez files --all` with an existing
+lockfile. Both `pez verify` and `pez status --strict` can pass while
+`pez doctor --strict` warns that both managers claim the same files.
 
-## Faster Flow
+An absent or empty inventory cannot establish ownership. Check your full
+backup even if the path check looks clear. A custom `fisher_path`, a
+directory listed as an asset or a [failed inventory write](https://github.com/jorgebucaran/fisher/issues/846)
+can leave files outside the scope of a snapshot. If files have already
+disappeared, inspect `pez verify` and preview repairs with `pez doctor --fix`
+before restoring anything.
 
-Use `--install` when `pez migrate --dry-run` shows entries that do not need
-manual edits before install:
+## Review the import
 
-```fish
-pez activate fish | source
-pez migrate --install
-pez list --format table
-pez doctor
-```
-
-## What migrate does
-
-- Reads fisher's `fish_plugins`.
-- Ignores blank lines and comments.
-- Skips `jorgebucaran/fisher`.
-- Merges imported entries into `pez.toml` by default.
-- Preserves supported ref suffixes such as `owner/repo@2.0.0`,
-  `owner/repo@tag:v1`, `owner/repo@branch:main`, and
-  `owner/repo@commit:<sha>`.
-
-Use `--force` only when you want the imported list to replace the current
-`pez.toml` plugin list.
-
-## What migrate does not do
-
-- It does not edit `config.fish` to persist activation.
-- It does not remove fisher from your shell config.
-- It does not recover manual edits inside plugin-managed files.
-- It does not sandbox or verify plugin code.
+- Check the location of `fish_plugins`. In pez 0.7.0 `PEZ_TARGET_DIR` also
+  changes where migration looks for this file.
+- Blank lines, comments and `jorgebucaran/fisher` are skipped. Check for
+  case variants of Fisher itself and duplicate repository or local names.
+- Check every skipped line, including subdirectory sources such as
+  `owner/repo//fish`, SourceHut names and nested groups. Never substitute
+  the repository root for a requested subdirectory.
+- In 0.7.0 a bare `@<SHA>` can become a version selector. Use an explicit
+  `commit` with the full reviewed ID in `pez.toml`. For an exact tag use
+  `tag = "v6"`. A `version = "v6"` selector can choose a branch or a
+  newer tag such as `v6.1.0`. Use `branch` for a branch.
+- The default import merges entries. In 0.7.0, even a successful preview
+  can skip every plugin. Avoid `--force` and `--install` on partial imports.
+  They can replace the list or install only the accepted subset.
 
 ## Command Mapping
 
@@ -123,7 +121,7 @@ Use `--force` only when you want the imported list to replace the current
 | --- | --- |
 | `fisher install owner/repo` | `pez install owner/repo` |
 | `fisher remove owner/repo` | `pez uninstall owner/repo` |
-| `fisher update` | `pez upgrade` |
+| `fisher update` | `pez upgrade` for Git plugins. Local paths are skipped. |
 | `fisher list` | `pez list --format table` |
 | Manual checks | `pez doctor` |
 
@@ -131,7 +129,11 @@ Use `--force` only when you want the imported list to replace the current
 
 - Without `pez activate fish | source`, install and upgrade still run, but
   hooks may not affect the current interactive shell.
-- fisher itself being absent from `pez.toml` is expected. `pez migrate` skips it.
+- Fisher 5 passes the plugin name, including any version, to install,
+  update and uninstall events. The pez 0.7.0 wrapper and direct commands
+  emit the event without arguments. Review handlers that use `$argv[1]`
+  or call Fisher. `--no-hooks` cannot prevent fish from loading `conf.d`
+  on the next startup.
 - URL-style fisher entries with ambiguous `@ref` suffixes may be ignored. Convert
   them to shorthand form or write explicit `url` entries in `pez.toml`.
 - SCP-style SSH entries such as `git@host:owner/repo.git` keep their SSH
@@ -156,20 +158,9 @@ rules. Check any skipped lines manually. After reviewing the result, use
 
 ## Rollback
 
-1. Keep the backed-up fisher files until the migration is verified.
-2. Remove migrated entries from `pez.toml`, or uninstall the migrated repos
-   explicitly.
-
-```fish
-pez uninstall owner/repo
-```
-
-3. If you removed entries from `pez.toml`, prune the lockfile-only plugins.
-
-```fish
-pez prune --force --yes
-```
-
-4. Remove or comment out `pez activate fish` from `config.fish`.
-5. Re-enable fisher.
-6. Restore `fish_plugins` from backup and run fisher's install flow.
+Stop both managers. If you used a separate setup, switch back to the
+untouched original. Otherwise save any new edits separately and restore
+the matching backup of the configuration, variables, plugin files and
+pez state together. Check the inventory and startup code before resuming
+Fisher. Restoring only `fish_plugins` cannot undo a transfer or reverse
+side effects of plugin code.

@@ -77,6 +77,10 @@ fn documented_shell_examples_parse_without_running_them() {
         ("README.md", README),
         ("docs/commands.md", REFERENCE),
         ("docs/install.md", include_str!("../../docs/install.md")),
+        (
+            "docs/migrate-from-fisher.md",
+            include_str!("../../docs/migrate-from-fisher.md"),
+        ),
     ] {
         let mut shell = false;
         let mut parsed = false;

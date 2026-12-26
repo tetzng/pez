@@ -110,20 +110,27 @@ interactive-shell guard. Run
 
 ## Migrate from fisher
 
-Use the low-risk path:
+Pause Fisher and back up your entire fish setup before switching. Follow
+the [migration guide](docs/migrate-from-fisher.md) in a clean target.
+Check every skipped entry and pin before installing.
 
 ```fish
 pez activate fish | source
 pez migrate --dry-run
+```
+
+After reviewing the preview and confirming exclusive ownership, run
+
+```fish
 pez migrate
 pez install
 pez list --format table
-pez doctor
+pez verify
+pez doctor --strict
 ```
 
-Only remove fisher after the migrated setup looks correct.
-
-Read the [migration guide](docs/migrate-from-fisher.md) for backup and recovery steps.
+Fisher 5 can claim identical files installed by pez. A later Fisher
+removal can delete them even when `pez verify` passes.
 
 ## Docs
 
@@ -142,7 +149,7 @@ Read the [migration guide](docs/migrate-from-fisher.md) for backup and recovery 
 
 pez installs code from third-party repositories into your fish configuration.
 It does not verify signatures or sandbox plugin code. Install plugins you trust,
-review migration changes before removing fisher, and keep `pez doctor` in your
+check ownership before changing managers, and keep `pez doctor` in your
 verification flow.
 
 `pez verify` compares installed files with a trusted `pez-lock.toml`. If an
