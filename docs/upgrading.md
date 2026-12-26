@@ -168,6 +168,6 @@ if a previous command stopped midway.
 - Refresh the [fish wrapper](commands.md#activate) with
   `pez activate fish | source` after reviewing startup scripts. The wrapper
   skips unverified hooks. Fish can still load these files at startup.
-- When migrating from fisher, run `pez migrate`, `pez install`,
-  `pez list --format table` and `pez doctor`. Keep fisher until the
-  [migration checks](migrate-from-fisher.md) pass.
+- Before migrating from Fisher, pause its updates and follow the
+  [migration guide](migrate-from-fisher.md). Never remove shared paths
+  through Fisher after installing their replacements with pez.
