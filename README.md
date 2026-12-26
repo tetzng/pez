@@ -128,7 +128,7 @@ Read the [migration guide](docs/migrate-from-fisher.md) for backup and recovery 
 
 ## Docs
 
-- [Upgrading from an earlier version](docs/upgrading.md)
+- [Upgrades and compatibility before 1.0](docs/upgrading.md)
 - [Getting started](docs/getting-started.md)
 - [Command reference](docs/commands.md)
 - [Configuration and lockfile](docs/configuration.md)

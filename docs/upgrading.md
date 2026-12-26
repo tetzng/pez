@@ -1,5 +1,50 @@
 # Upgrading pez
 
+## Compatibility before 1.0
+
+Use the documentation for the tag or commit you installed. A development
+build can share the last release's version number. Check `pez --help` and
+the relevant subcommand's help before using a new option. For security
+updates, see [supported versions](../SECURITY.md#supported-versions).
+
+### Changes after 0.6.0 on main
+
+- Start with `pez status` and `pez lock --check`. An older lockfile can lack
+  the selector needed to verify a branch, tag or version. Review the
+  [recorded commit](configuration.md#pez-locktoml) before resolving it again.
+- After reviewing startup code, run `pez activate fish | source` and
+  `pez activate fish --check` in each active shell. Old wrappers may miss
+  events. Use `--no-hooks` to suppress events for a single command.
+  Fish can still load startup files when a new shell opens.
+- Review `pez plan` and `pez diff --conf-d` before an update. Previews may
+  contact remotes. A ref can move between review and execution. Use a
+  reviewed full commit ID to pin a revision.
+- [History](commands.md#history) is opt-in for routine plugin changes.
+  Applying a repair or rollback saves a backup even when history is off.
+  Keep independent backups of the cache and fish configuration. Rollback
+  cannot undo Git checkout changes or side effects of plugin code.
+
+### Scripts and stored state
+
+Before 1.0, minor releases may change commands, flags and report formats.
+We aim to preserve documented behavior in patch releases. Safety fixes can
+reject inputs or operations that previously succeeded. Review the upgrade
+notes and test automation against the exact build before switching.
+
+- Pin the binary and use the [command reference](commands.md) for that
+  version. Parse documented JSON on standard output where available.
+  Allow extra fields and stop on unknown actions or statuses. Avoid
+  parsing logs, prompts, human-readable details, tables or help text.
+- Check the exit status even when a report is present. For example,
+  `status --strict`, `doctor --strict`, `verify` and blocked previews can
+  return a report with a nonzero exit. Input errors can fail before
+  producing any JSON. A failed batch can still change individual plugins.
+- Keep a trusted copy of the config and lockfile. The current reader
+  accepts lockfile versions 1 and 2 and rejects unknown versions. Saving
+  writes version 2. Never assume an older writer preserves newer fields.
+  Treat snapshot manifests, history and journals as internal formats.
+  Restore with the build that created them.
+
 ## 0.6.0
 
 If you already use pez, **review the files on disk before upgrading any
