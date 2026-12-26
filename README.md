@@ -56,7 +56,7 @@ cargo install --locked --path .
 pez --version
 ```
 
-With Nix flakes:
+Nix flakes support Apple silicon Macs and Linux (Arm64 and x86-64).
 
 ```sh
 nix run github:tetzng/pez -- --version

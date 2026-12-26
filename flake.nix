@@ -11,7 +11,6 @@
       systems = [
         "aarch64-darwin"
         "aarch64-linux"
-        "x86_64-darwin"
         "x86_64-linux"
       ];
 
@@ -44,20 +43,22 @@
             buildInputs =
               with pkgs;
               [
+                libgit2_2
+                openssl
                 zlib
               ]
               ++ lib.optionals stdenv.hostPlatform.isDarwin [
                 libiconv
               ];
 
-            meta = with pkgs.lib; {
+            meta = {
               description = cargoToml.package.description;
               homepage = cargoToml.package.repository;
               license =
                 licenseBySpdx.${cargoToml.package.license}
                   or (throw "Unsupported Cargo.toml license: ${cargoToml.package.license}");
               mainProgram = cargoToml.package.name;
-              platforms = platforms.unix;
+              platforms = systems;
             };
           };
         }
