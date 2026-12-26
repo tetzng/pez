@@ -13,15 +13,17 @@ use tracing::{error, info, warn};
 
 #[derive(Clone)]
 struct MigratedEntry {
+    line: usize,
     raw: String,
     resolved: ResolvedInstallTarget,
     spec: PluginSpec,
 }
 
 impl MigratedEntry {
-    fn new(raw: String, resolved: ResolvedInstallTarget) -> Self {
+    fn new(line: usize, raw: String, resolved: ResolvedInstallTarget) -> Self {
         let spec = config::PluginSpec::from_resolved(&resolved);
         Self {
+            line,
             raw,
             resolved,
             spec,
@@ -29,19 +31,85 @@ impl MigratedEntry {
     }
 }
 
-fn dedup_entries(entries: Vec<MigratedEntry>) -> Vec<MigratedEntry> {
-    let mut unique: Vec<MigratedEntry> = Vec::new();
-    for entry in entries {
-        if let Some(pos) = unique
-            .iter()
-            .position(|existing| existing.resolved.plugin_repo == entry.resolved.plugin_repo)
-        {
-            unique[pos] = entry;
-        } else {
-            unique.push(entry);
+fn parse_entry(line: usize, raw: &str) -> Result<MigratedEntry, &'static str> {
+    if raw.ends_with('@') {
+        return Err("empty ref. Supply a ref or remove the trailing @");
+    }
+    let url_path = raw
+        .strip_prefix("git@")
+        .and_then(|scp| scp.split_once(':'))
+        .or_else(|| {
+            raw.split_once("://")
+                .and_then(|(_, rest)| rest.split_once('/'))
+        });
+    if url_path.is_some_and(|(_, path)| path.contains('@')) {
+        return Err("URL with a ref. Set the selector separately in pez.toml");
+    }
+    let resolved = InstallTarget::from_raw(raw)
+        .resolve()
+        .map_err(|_| "invalid source or ref. Check the path, repository or credential-free URL")?;
+    if resolved.plugin_repo.owner == "jorgebucaran" && resolved.plugin_repo.repo == "fisher" {
+        return Err("fisher manages plugins and is not imported");
+    }
+    let entry = MigratedEntry::new(line, raw.to_owned(), resolved);
+    entry
+        .spec
+        .to_resolved()
+        .map_err(|_| "invalid selector or source. Check the ref and path")?;
+    Ok(entry)
+}
+
+#[derive(Default)]
+struct MigrationInput {
+    entries: Vec<MigratedEntry>,
+    skipped: std::collections::BTreeMap<usize, String>,
+}
+
+impl MigrationInput {
+    fn read(reader: impl BufRead) -> anyhow::Result<Self> {
+        let mut input = Self::default();
+        for (index, line) in reader.lines().enumerate() {
+            let number = index + 1;
+            let line = line?;
+            let raw = line.trim();
+            if raw.is_empty() || raw.starts_with('#') {
+                continue;
+            }
+            match parse_entry(number, raw) {
+                Ok(entry) => {
+                    if let Some(old) = input
+                        .entries
+                        .iter_mut()
+                        .find(|old| old.resolved.plugin_repo == entry.resolved.plugin_repo)
+                    {
+                        input.skipped.insert(
+                            old.line,
+                            format!("superseded by line {number} for the same plugin"),
+                        );
+                        *old = entry;
+                    } else {
+                        input.entries.push(entry);
+                    }
+                }
+                Err(reason) => {
+                    input.skipped.insert(number, reason.to_owned());
+                }
+            }
+        }
+        Ok(input)
+    }
+
+    fn report_skipped(&self) {
+        let count = self.skipped.len();
+        if count == 0 {
+            return;
+        }
+        let noun = if count == 1 { "entry" } else { "entries" };
+        warn!("Skipped {count} {noun} in fish_plugins");
+        for (number, reason) in &self.skipped {
+            warn!("  line {number}: {reason}");
         }
     }
-    unique
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -205,76 +273,14 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
     );
 
     let file = fs::File::open(&fisher_plugins_path)?;
-    let reader = BufReader::new(file);
-    let mut entries: Vec<MigratedEntry> = Vec::new();
-    for (index, line) in reader.lines().enumerate() {
-        let number = index + 1;
-        let line = line?;
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if let Some((_, suffix)) = trimmed.split_once('@')
-            && suffix.trim().is_empty()
-        {
-            warn!(
-                "{}Skipping entry with empty ref suffix on line {number}",
-                Emoji("⚠ ", "")
-            );
-            continue;
-        }
-        let looks_like_url =
-            trimmed.contains("://") || trimmed.starts_with("git@") || trimmed.starts_with("ssh://");
-        if looks_like_url {
-            let last_segment = if trimmed.starts_with("git@") {
-                let after_host = trimmed
-                    .split_once(':')
-                    .map(|(_, rest)| rest)
-                    .unwrap_or(trimmed);
-                after_host.rsplit('/').next().unwrap_or(after_host)
-            } else {
-                trimmed.rsplit('/').next().unwrap_or(trimmed)
-            };
-            if let Some((_, suffix)) = last_segment.split_once('@')
-                && !suffix.trim().is_empty()
-            {
-                warn!(
-                    "{}Skipping URL entry with ref suffix on line {number}",
-                    Emoji("⚠ ", "")
-                );
-                continue;
-            }
-        }
-
-        let target = InstallTarget::from_raw(trimmed);
-        match target.resolve() {
-            Ok(resolved) => {
-                if resolved.plugin_repo.owner == "jorgebucaran"
-                    && resolved.plugin_repo.repo == "fisher"
-                {
-                    continue;
-                }
-                entries.push(MigratedEntry::new(trimmed.to_string(), resolved));
-            }
-            Err(_) => warn!(
-                "{}Skipping unrecognized entry on line {number}",
-                Emoji("⚠ ", "")
-            ),
-        }
-    }
-
-    if entries.is_empty() {
+    let mut input = MigrationInput::read(BufReader::new(file))?;
+    if input.entries.is_empty() {
+        input.report_skipped();
         warn!("{}No valid entries to migrate.", Emoji("⚠ ", ""));
         print_next_steps(args, 0, false);
         return Ok(());
     }
-
-    let entries = dedup_entries(entries);
-    if entries.is_empty() {
-        warn!("{}No valid entries to migrate.", Emoji("⚠ ", ""));
-        print_next_steps(args, 0, false);
-        return Ok(());
-    }
+    let entries = &input.entries;
 
     let (mut cfg, cfg_path) = utils::load_or_create_config()?;
     let mut planned: Vec<MigratedEntry> = Vec::new();
@@ -287,7 +293,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
             cfg.plugins = Some(specs);
         }
     } else if let Some(list) = cfg.plugins.as_mut() {
-        for entry in &entries {
+        for entry in entries {
             let repo = &entry.resolved.plugin_repo;
             let existing_index = list.iter().position(|spec| {
                 spec.get_plugin_repo()
@@ -301,6 +307,13 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
                         existing.source = entry.spec.source.clone();
                     }
                     planned.push(entry.clone());
+                } else {
+                    let reason = if list[idx].source == entry.spec.source {
+                        "already configured"
+                    } else {
+                        "keeping the existing source or selector in pez.toml"
+                    };
+                    input.skipped.insert(entry.line, reason.to_owned());
                 }
             } else {
                 if args.dry_run {
@@ -319,6 +332,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
         }
     }
 
+    input.report_skipped();
     if args.dry_run {
         info!("{}Dry run: planned updates to pez.toml", Emoji("🧪 ", ""));
     } else {
@@ -670,14 +684,11 @@ mod tests {
         };
         let (logs, result) = crate::tests_support::log::capture_logs(|| run_migrate(&args));
         assert!(result.is_ok());
-        assert!(
-            logs.iter()
-                .any(|line| line.contains("Skipping URL entry with ref suffix"))
-        );
+        assert!(logs.iter().any(|line| line.contains("URL with a ref")));
         assert!(
             !logs
                 .iter()
-                .any(|line| line.contains("Skipping unrecognized entry"))
+                .any(|line| line.contains("invalid source or ref"))
         );
 
         let cfg = config::load(&env.config_path).unwrap();
@@ -788,14 +799,11 @@ mod tests {
         };
         let (logs, result) = crate::tests_support::log::capture_logs(|| run_migrate(&args));
         assert!(result.is_ok());
-        assert!(
-            logs.iter()
-                .any(|line| line.contains("Skipping URL entry with ref suffix"))
-        );
+        assert!(logs.iter().any(|line| line.contains("URL with a ref")));
         assert!(
             !logs
                 .iter()
-                .any(|line| line.contains("Skipping unrecognized entry"))
+                .any(|line| line.contains("invalid source or ref"))
         );
 
         let cfg = config::load(&env.config_path).unwrap();
@@ -1139,7 +1147,7 @@ mod tests {
         assert!(
             !logs
                 .iter()
-                .any(|line| line.contains("Skipping unrecognized entry"))
+                .any(|line| line.contains("invalid source or ref"))
         );
     }
 

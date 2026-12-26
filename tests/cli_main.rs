@@ -1474,6 +1474,47 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
 }
 
 #[test]
+fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("pez.toml");
+    let original = "[[plugins]]\nrepo='owner/keep'\nbranch='stable'\n";
+    fs::write(&config, original).unwrap();
+    let input = "# fisher\n\njorgebucaran/fisher\nowner/pkg@v1\nowner/bad@\nhttps://example.org/org/repo@v2\nhttps://USER_SECRET@github.com/owner/private\nowner/pkg@v2\nowner/keep\nowner/pkg@branch:a..b\n";
+    fs::write(root.join("fish_plugins"), input).unwrap();
+    for args in [&["migrate", "--dry-run"][..], &["migrate"]] {
+        let output = run_pez(args, root, &root.join("data"), root);
+        assert_success(&output, "migrate");
+        let log = output_text(&output);
+        assert!(!log.contains("USER_SECRET"));
+        assert!(log.contains("Skipped 7 entries"), "{log}");
+        let mut lines = log.lines();
+        for fragment in [
+            "line 3: fisher",
+            "line 4: superseded by line 8",
+            "line 5: empty ref",
+            "line 6: URL with a ref",
+            "line 7: invalid",
+            "line 9: keeping",
+            "line 10: invalid",
+        ] {
+            assert!(lines.any(|line| line.contains(fragment)), "{log}");
+        }
+        if args.len() == 2 {
+            assert_eq!(fs::read_to_string(&config).unwrap(), original);
+        }
+    }
+    let saved = fs::read_to_string(&config).unwrap();
+    assert!(saved.contains("v2") && saved.contains("stable"));
+    assert!(!saved.contains("USER_SECRET"));
+    fs::write(root.join("fish_plugins"), "jorgebucaran/fisher\nbad@\n").unwrap();
+    let output = run_pez(&["migrate", "--force"], root, &root.join("data"), root);
+    assert_success(&output, "skip all");
+    assert!(output_text(&output).contains("Skipped 2 entries"));
+    assert_eq!(fs::read_to_string(config).unwrap(), saved);
+}
+
+#[test]
 fn cli_migrate_install_list_doctor_flow() {
     let temp = tempdir().unwrap();
     let config_dir = temp.path().join("config");
