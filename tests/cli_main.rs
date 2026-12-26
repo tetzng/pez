@@ -961,19 +961,30 @@ fn cli_preserves_case_aliases_owned_by_another_plugin() {
         output_text(&verify).contains("Duplicate locked file"),
         insensitive
     );
-    let preview = run(&["uninstall", "--dry-run", "local/plugin"]);
+    let preview = run(&[
+        "uninstall",
+        "--dry-run",
+        "--force",
+        "--format",
+        "json",
+        "local/plugin",
+    ]);
     assert_eq!(
         preview.status.success(),
         !insensitive,
         "{}",
         output_text(&preview)
     );
+    let change = &parse_json_stdout(&preview)["changes"][0];
     if insensitive {
+        assert_eq!(change["reason"], "file_conflict");
         assert!(
             !run(&["uninstall", "--force", "local/plugin"])
                 .status
                 .success()
         );
+    } else {
+        assert_eq!(change["action"], "remove");
     }
     assert_eq!(fs::read(&lock).unwrap(), before);
     assert_eq!(fs::read_to_string(path).unwrap(), "echo installed\n");
