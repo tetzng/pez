@@ -1822,10 +1822,17 @@ fn verify_upgrade(named: bool) {
         let locked = read_plugins(&config.join("pez-lock.toml"));
         assert_eq!(configured.len(), BATCH.len(), "{args:?}");
         assert_eq!(locked.len(), BATCH.len(), "{args:?}");
+        assert_success(
+            &run_pez(&["lock", "--check"], &config, &data, &fish),
+            "upgraded lock",
+        );
         for (repo, commit) in BATCH.iter().zip(commits) {
-            if named {
-                assert!(configured.iter().any(|p| p["repo"].as_str() == Some(repo)));
-            }
+            let url = url::Url::from_file_path(tmp.path().join(repo)).unwrap();
+            assert!(
+                configured
+                    .iter()
+                    .any(|p| p["url"].as_str() == Some(url.as_str()))
+            );
             let plugin = locked
                 .iter()
                 .find(|p| p["repo"].as_str() == Some(repo))
@@ -1909,6 +1916,57 @@ fn cli_batch_upgrade_named() {
 #[test]
 fn cli_batch_upgrade_all() {
     verify_upgrade(false);
+}
+
+#[test]
+fn cli_upgrade_only_restores_config_for_installed_plugins() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let path = config.join("pez.toml");
+    let first = run(&["upgrade", "owner/missing"]);
+    assert!(!first.status.success());
+    assert!(!path.exists() && !config.join("pez-lock.toml").exists());
+
+    let origin = root.join("owner/remote");
+    let pin = commit_plugin(&origin, "pinned");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let local = make_local_plugin(root, "example");
+    fs::write(
+        &path,
+        format!(
+            "[[plugins]]\nurl = '{url}'\ncommit = '{pin}'\n\n[[plugins]]\npath = '{}'\n",
+            local.display()
+        ),
+    )
+    .unwrap();
+    assert_success(&run(&["install"]), "install");
+    let before = fs::read(&path).unwrap();
+    let lock = config.join("pez-lock.toml");
+    let locked = fs::read(&lock).unwrap();
+    let failed = run(&["upgrade", "owner/missing"]);
+    assert!(!failed.status.success());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(fs::read(&lock).unwrap(), locked);
+
+    commit_plugin(&origin, "newer");
+    fs::write(&path, "# keep this\nplugins = []\n").unwrap();
+    let batch = run(&["upgrade", "owner/missing", "owner/remote", "local/example"]);
+    assert!(!batch.status.success());
+    let restored = fs::read_to_string(&path).unwrap();
+    assert!(
+        restored.contains("# keep this") && !restored.contains("missing"),
+        "{restored}"
+    );
+    assert_success(&run(&["lock", "--check"]), "restored selectors");
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/remote.fish")).unwrap(),
+        "pinned"
+    );
+    assert_eq!(fs::read(lock).unwrap(), locked);
 }
 
 #[test]

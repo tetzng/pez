@@ -88,6 +88,8 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     check("pez install --help", 0, "");
     check("pez --help uninstall local/one", 0, "");
     check("pez uninstall --help local/one", 0, "");
+    check("pez upgrade local/nonexistent", 1, "");
+    check("pez upgrade", 0, "");
     check("pez remove local/one", 2, "");
     check("pez --jobs 0 uninstall local/one", 2, "");
     check("pez uninstall --bad local/one", 2, "");
@@ -159,7 +161,6 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     commit("second");
     check("pez upgrade", 0, "second updated");
     check("pez upgrade owner/remote", 0, "");
-    check("pez upgrade local/nonexistent", 1, "");
     commit("third");
     check("pez upgrade owner/remote local/missing", 1, "");
     check("pez upgrade owner/remote", 0, "");

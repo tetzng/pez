@@ -21,12 +21,22 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
     let mut repos = Vec::new();
     if let Some(plugins) = &args.plugins {
         let mut added = HashSet::new();
-        for plugin in plugins {
-            if config.ensure_plugin_for_repo(plugin) {
-                added.insert(plugin.as_str());
+        for repo in plugins {
+            if let Some(plugin) = installed.get_plugin_by_repo(repo) {
+                match restore_config_entry(&mut config, plugin) {
+                    Ok(true) => {
+                        added.insert(repo.as_str());
+                    }
+                    Ok(false) => {}
+                    Err(err) => {
+                        error!("Cannot restore config for {repo}: {err:#}");
+                        first_error.get_or_insert(err);
+                        continue;
+                    }
+                }
             }
+            repos.push(repo.clone());
         }
-        repos.extend_from_slice(plugins);
         if !added.is_empty()
             && let Err(err) = config.save(&config_path)
         {
@@ -78,6 +88,30 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
         Emoji("🎉 ", "")
     );
     Ok(())
+}
+
+fn restore_config_entry(config: &mut Config, plugin: &Plugin) -> anyhow::Result<bool> {
+    if config.target_for(&plugin.repo)?.is_some() {
+        return Ok(false);
+    }
+    let mut spec =
+        crate::config::PluginSpec::from_resolved(&crate::models::ResolvedInstallTarget {
+            plugin_repo: plugin.repo.clone(),
+            source: plugin.source.clone(),
+            ref_kind: plugin.selector.clone().unwrap_or(resolver::RefKind::None),
+            is_local: git::is_local_source(&plugin.source),
+        });
+    if plugin.name != plugin.repo.repo {
+        spec.name = Some(plugin.name.clone());
+    }
+    let target = spec.to_resolved()?;
+    anyhow::ensure!(
+        target.plugin_repo == plugin.repo,
+        "Source does not match the locked repository"
+    );
+    plugin.check_target(&target, &spec.get_name()?)?;
+    config.plugins.get_or_insert_with(Vec::new).push(spec);
+    Ok(true)
 }
 
 fn resolve_upgrade_commit(
@@ -472,7 +506,7 @@ mod tests {
                 plugins: vec![crate::lock_file::Plugin {
                     name: "upgrade".into(),
                     repo: repo.clone(),
-                    source: "https://example.com/owner/upgrade".into(),
+                    source: repo.default_remote_source(),
                     commit_sha: first.clone(),
                     selector: None,
                     files: vec![
