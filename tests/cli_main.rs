@@ -2681,6 +2681,80 @@ fn cli_migrate_refuses_ambiguous_local_names_before_writing() {
 }
 
 #[test]
+fn cli_migrate_preserves_commit_pins_and_flags_ambiguous_revisions() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("owner/plugin");
+    let original = commit_plugin(&path, "original");
+    let updated = commit_plugin(&path, "updated");
+    let origin = git2::Repository::open(&path).unwrap();
+    for (tag, sha) in [("v6", &original), ("v6.1.0", &updated)] {
+        let target = origin
+            .find_object(git2::Oid::from_str(sha).unwrap(), None)
+            .unwrap();
+        origin.tag_lightweight(tag, &target, false).unwrap();
+    }
+    let list = root.join("fish_plugins");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    let config = root.join("pez.toml");
+    fs::write(&list, "owner/short@abc1234\nowner/prefix@v6\nowner/head@latest\nowner/custom@stable\nowner/tag@tag:v6\nowner/branch@branch:stable\nowner/range@version:v6\n").unwrap();
+    let out = run(&["migrate", "--dry-run"]);
+    assert_success(&out, "review selectors");
+    let text = output_text(&out);
+    for fragment in [
+        "line 1: abbreviated",
+        "line 2: version",
+        "line 3: latest",
+        "line 4: version",
+        "owner/prefix@version:v6",
+    ] {
+        assert!(text.contains(fragment), "{text}");
+    }
+    for line in 5..=7 {
+        assert!(!text.contains(&format!("line {line}:")), "{text}");
+    }
+    assert!(!config.exists());
+
+    for (index, (selector, field, expected)) in [
+        (original.as_str(), "commit", "original"),
+        ("tag:v6", "tag", "original"),
+        ("v6", "version", "updated"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let work = root.join(index.to_string());
+        fs::create_dir(&work).unwrap();
+        fs::write(
+            work.join("fish_plugins"),
+            format!("owner/plugin@{selector}\n"),
+        )
+        .unwrap();
+        let run = |args: &[&str]| run_pez(args, &work, &work.join("data"), &work);
+        let preview = run(&["migrate", "--dry-run"]);
+        assert_success(&preview, "preview pin");
+        let value = selector.strip_prefix("tag:").unwrap_or(selector);
+        assert!(output_text(&preview).contains(&format!("owner/plugin@{field}:{value}")));
+        assert_success(&run(&["migrate"]), "import pin");
+        let config = work.join("pez.toml");
+        let mut saved: toml::Value = toml::from_str(&fs::read_to_string(&config).unwrap()).unwrap();
+        let spec = saved["plugins"][0].as_table_mut().unwrap();
+        assert_eq!(spec[field].as_str(), Some(value));
+        assert_eq!(spec.remove("repo").unwrap().as_str(), Some("owner/plugin"));
+        spec.insert(
+            "url".into(),
+            url::Url::from_file_path(&path).unwrap().to_string().into(),
+        );
+        fs::write(&config, toml::to_string(&saved).unwrap()).unwrap();
+        assert_success(&run(&["install"]), "install from local Git");
+        assert_eq!(
+            fs::read_to_string(work.join("functions/plugin.fish")).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
