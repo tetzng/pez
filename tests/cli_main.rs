@@ -64,6 +64,49 @@ fn parse_json_stdout(output: &Output) -> Value {
     })
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_no_hooks_suppresses_fish_for_just_one_command() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = make_local_plugin(root, "test-plugin");
+    let stub = root.join("fish");
+    fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOOK_LOG\"\n").unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    let log = root.join("events");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(
+            &mut cmd,
+            &root.join("config"),
+            &root.join("data"),
+            &root.join("target"),
+        );
+        cmd.env_remove("PEZ_SUPPRESS_EMIT")
+            .env("PATH", root)
+            .env("HOOK_LOG", &log)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert_success(
+        &run(&["install", "--no-hooks", plugin.to_str().unwrap()]),
+        "silent install",
+    );
+    assert!(!log.exists());
+    assert!(root.join("target/conf.d/test-plugin.fish").exists());
+    assert_success(
+        &run(&["uninstall", "--force", "local/test-plugin"]),
+        "normal uninstall",
+    );
+    assert!(
+        fs::read_to_string(log)
+            .unwrap()
+            .contains("test-plugin_uninstall")
+    );
+}
+
 #[test]
 fn cli_checks_git_timeout_before_starting_workers() {
     for value in ["0", "-1", "2147484", "bad"] {

@@ -24,6 +24,13 @@ pub(crate) struct Cli {
     #[arg(long, value_name = "N", value_parser = parse_jobs_override, global = true)]
     pub(crate) jobs: Option<usize>,
 
+    #[arg(
+        long,
+        global = true,
+        help = "Skip pez hook scripts and events for this command"
+    )]
+    pub(crate) no_hooks: bool,
+
     #[command(subcommand)]
     pub(crate) command: Commands,
 }

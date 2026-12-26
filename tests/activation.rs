@@ -164,4 +164,22 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     commit("third");
     check("pez upgrade owner/remote local/missing", 1, "");
     check("pez upgrade owner/remote", 0, "");
+    commit("fourth");
+    check("pez upgrade --no-hooks owner/remote", 0, "");
+    assert!(
+        fs::read_to_string(target.join("conf.d/remote.fish"))
+            .unwrap()
+            .contains("fourth")
+    );
+    check("pez --no-hooks install './my plugins/one'", 0, "");
+    check("pez install --no-hooks './my plugins/two'", 0, "");
+    check("pez --no-hooks uninstall --force local/one", 0, "");
+    check(
+        r#"printf 'local/two\n' | pez uninstall --stdin --no-hooks --force"#,
+        0,
+        "",
+    );
+    for name in ["one", "two"] {
+        assert!(!target.join(format!("conf.d/{name}.fish")).exists());
+    }
 }
