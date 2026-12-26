@@ -182,8 +182,10 @@ pez upgrade [PLUGINS]...
 ```
 
 Updates remote plugins. With no arguments, upgrades plugins listed in
-`pez.toml`. With arguments, upgrades the named repos and adds missing repos to
-`pez.toml` so future installs stay in sync.
+`pez.toml`. With arguments, upgrades the named installed repositories. If
+an installed plugin is missing from `pez.toml`, pez restores its source,
+name and recorded selector from the lockfile. An unknown repository fails
+without adding it to the config. Use `pez install` to add a new plugin.
 
 Rules:
 

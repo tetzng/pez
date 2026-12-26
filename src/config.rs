@@ -176,18 +176,6 @@ impl Config {
         plugin_specs.push(PluginSpec::from_resolved(resolved));
         true
     }
-
-    /// Ensure that the config contains a default entry for the provided repo.
-    /// Returns true when a new entry is inserted.
-    pub(crate) fn ensure_plugin_for_repo(&mut self, plugin_repo: &PluginRepo) -> bool {
-        let resolved = ResolvedInstallTarget {
-            plugin_repo: plugin_repo.clone(),
-            source: plugin_repo.default_remote_source(),
-            ref_kind: crate::resolver::RefKind::None,
-            is_local: false,
-        };
-        self.ensure_plugin_from_resolved(&resolved)
-    }
 }
 
 fn normalized_url(raw: &str) -> anyhow::Result<String> {
@@ -514,26 +502,6 @@ mod internal_tests {
         assert_eq!(config.plugins.as_ref().unwrap().len(), 1);
         assert!(!config.ensure_plugin_from_resolved(&resolved));
         assert_eq!(config.plugins.as_ref().unwrap().len(), 1);
-    }
-
-    #[test]
-    fn ensure_plugin_for_repo_inserts_default_spec() {
-        let mut config = Config { plugins: None };
-        let repo = PluginRepo {
-            host: None,
-            owner: "o".into(),
-            repo: "r".into(),
-        };
-
-        assert!(config.ensure_plugin_for_repo(&repo));
-        let specs = config.plugins.unwrap();
-        assert_eq!(specs.len(), 1);
-        match specs[0].source.clone() {
-            PluginSource::Repo {
-                repo: spec_repo, ..
-            } => assert_eq!(spec_repo, repo),
-            other => panic!("expected repo source, got {other:?}"),
-        }
     }
 }
 fn expand_tilde(p: &str) -> anyhow::Result<String> {
