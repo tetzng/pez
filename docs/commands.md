@@ -9,6 +9,7 @@ Global options:
 | Option | Meaning |
 | --- | --- |
 | `-v`, `--verbose` | Logs go to standard error at the info level by default. Use `-vv` for debug logs. |
+| `-q`, `--quiet` | Hide debug and informational logs, even with `RUST_LOG` set. Keep warnings, errors, confirmation prompts and command output. Conflicts with `--verbose`. |
 | `--jobs <N>` | Set the number of parallel jobs for explicit install clones, `upgrade`, `uninstall`, and `prune`. Must be at least 1. |
 | `--no-hooks` | Skip pez hook scripts and events for this command, including in an activated fish shell. |
 | `-h`, `--help` | Print help. |

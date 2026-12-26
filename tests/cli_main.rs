@@ -1528,6 +1528,80 @@ fn cli_install_rejects_missing_local_sources() {
 }
 
 #[test]
+fn cli_quiet_keeps_reports_warnings_and_failures() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let config = root.join("config");
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let plugin = make_local_plugin(root, "quiet");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("RUST_LOG", "debug").args(args).output().unwrap()
+    };
+    let install = run(&["--quiet", "install", plugin.to_str().unwrap()]);
+    assert_success(&install, "quiet install");
+    assert!(
+        install.stdout.is_empty() && install.stderr.is_empty(),
+        "{}",
+        output_text(&install)
+    );
+    assert!(!run(&["-qv", "status"]).status.success());
+    for args in [
+        &["status", "--format", "json"][..],
+        &["plan", "--json"],
+        &["prune", "--dry-run", "--format", "json"],
+        &["install", "--frozen", "--dry-run", "--format", "json"],
+        &["upgrade", "--dry-run", "--format", "json"],
+        &[
+            "uninstall",
+            "--dry-run",
+            "--force",
+            "--format",
+            "json",
+            "local/quiet",
+        ],
+        &["files", "--all", "--format", "json"],
+        &["doctor", "--format", "json"],
+        &["doctor", "--fix", "--format", "json"],
+        &["verify", "--format", "json"],
+        &["list", "--format", "json"],
+        &["list", "--outdated", "--format", "json"],
+        &["history", "--format", "json"],
+        &["snapshot", "list", "--format", "json"],
+    ] {
+        let regular = run(args);
+        assert_success(&regular, args[0]);
+        let mut opts = args.to_vec();
+        opts.push("-q");
+        let quiet = run(&opts);
+        assert_success(&quiet, args[0]);
+        assert_eq!(
+            parse_json_stdout(&quiet),
+            parse_json_stdout(&regular),
+            "{args:?}"
+        );
+        assert!(!String::from_utf8_lossy(&quiet.stderr).contains("DEBUG"));
+    }
+    let warn = run(&[
+        "uninstall",
+        "--dry-run",
+        "--force",
+        "--quiet",
+        "local/quiet",
+    ]);
+    assert!(String::from_utf8_lossy(&warn.stderr).contains("does not exist"));
+    let failed = run(&["-q", "uninstall", "local/missing"]);
+    assert!(!failed.status.success() && !failed.stderr.is_empty() && failed.stdout.is_empty());
+    fs::write(config.join("pez.toml"), "plugins=[]\n").unwrap();
+    let prune = run(&["prune", "--force", "-q", "--dry-run"]);
+    assert!(String::from_utf8_lossy(&prune.stdout).contains("remove local/quiet"));
+    assert!(!run(&["prune", "--force", "-q"]).status.success());
+    assert!(fish.join("conf.d/quiet.fish").exists());
+}
+
+#[test]
 fn cli_verbose_flags_keep_info_for_zero_and_one() {
     let temp = tempdir().unwrap();
     let config_dir = temp.path().join("config");

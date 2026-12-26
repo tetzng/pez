@@ -154,7 +154,11 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "",
     );
     assert!(hook.exists());
-    check("pez uninstall -f local/one", 0, "one_source one_uninstall");
+    check(
+        "pez uninstall -f -q local/one",
+        0,
+        "one_source one_uninstall",
+    );
     check(
         "pez install -- './my plugins/one'",
         0,
@@ -188,7 +192,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     ).unwrap();
     check("pez install --dry-run ./odd", 0, "");
     assert!(!target.join("conf.d/foo\nbar.fish").exists());
-    check("pez install ./odd", 0, "sourced");
+    check("pez --quiet install ./odd", 0, "sourced");
 
     let remote = home.join("owner/remote");
     let repo = git2::Repository::init(&remote).unwrap();
