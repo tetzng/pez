@@ -36,7 +36,7 @@ pez doctor
 
 ## Save a Fisher 5 backup
 
-Before migration, the development branch can copy the files in
+Before migration, pez 0.7.0 can copy the files in
 `fisher_records` together with `fish_plugins` and any `config.fish`:
 
 ```fish
@@ -70,7 +70,7 @@ Run `pez list --format table` and `pez doctor` before retiring fisher.
 
 ## Verify file ownership
 
-On the development branch, `pez doctor` reads the
+In pez 0.7.0, `pez doctor` reads the
 [Fisher 5 inventory](https://github.com/jorgebucaran/fisher/blob/5.0.0/functions/fisher.fish)
 in the runtime fish config directory when available. Look for `fisher_files`.
 The check compares recorded paths under the install target with the

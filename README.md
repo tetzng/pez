@@ -9,10 +9,10 @@ installed state in `pez-lock.toml`.
 Status: experimental. Back up your fish config before migrating, and verify the
 result with `pez doctor` before removing another plugin manager.
 
-> **Development branch** — [v0.6.0](https://github.com/tetzng/pez/tree/v0.6.0)
-> has a separate command reference. Build from this checkout to use status,
-> change plans and diffs, locked or offline installs, snapshots, rollback,
-> offline repairs and the new global options.
+> This guide covers **pez 0.7.0**. Check `pez --version` before using the
+> examples. For 0.6.0, use the [previous guide](https://github.com/tetzng/pez/tree/v0.6.0).
+> Check [GitHub Releases](https://github.com/tetzng/pez/releases) for published
+> versions or [build this checkout](docs/install.md#build-from-source).
 
 ## Why pez?
 
@@ -33,8 +33,9 @@ result with `pez doctor` before removing another plugin manager.
 - `doctor`, `files`, `list --outdated`, `upgrade`, and `prune` commands for routine maintenance
 - A guided migration path from fisher
 
-**Upgrading to 0.6.0?** Back up your fish configuration and
-[review files from older lockfiles](docs/upgrading.md) before changing plugins.
+**Upgrading to 0.7.0?** Back up your fish files, configuration, lockfile
+and cache together. [Review the upgrade steps](docs/upgrading.md#070)
+before changing plugins or reloading your shell.
 
 ## Install
 
@@ -47,16 +48,12 @@ On macOS or Linux, install the binary and fish completions with Homebrew.
 brew install tetzng/pez/pez
 ```
 
-With Cargo:
+To use the commands in this guide, build from this checkout with Cargo.
+The [crates.io package](https://crates.io/crates/pez) can be older.
 
 ```sh
-cargo install pez
-```
-
-From this checkout:
-
-```sh
-cargo install --path .
+cargo install --locked --path .
+pez --version
 ```
 
 With Nix flakes:
@@ -106,7 +103,7 @@ pez activate fish | source
 ```
 
 Persist that activation from `~/.config/fish/config.fish` inside an
-interactive-shell guard. On the development branch, run
+interactive-shell guard. Run
 `pez activate fish --check` to check the wrapper in your current shell.
 
 ## Migrate from fisher

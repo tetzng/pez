@@ -7,23 +7,6 @@ build can share the last release's version number. Check `pez --help` and
 the relevant subcommand's help before using a new option. For security
 updates, see [supported versions](../SECURITY.md#supported-versions).
 
-### Changes after 0.6.0 on main
-
-- Start with `pez status` and `pez lock --check`. An older lockfile can lack
-  the selector needed to verify a branch, tag or version. Review the
-  [recorded commit](configuration.md#pez-locktoml) before resolving it again.
-- After reviewing startup code, run `pez activate fish | source` and
-  `pez activate fish --check` in each active shell. Old wrappers may miss
-  events. Use `--no-hooks` to suppress events for a single command.
-  Fish can still load startup files when a new shell opens.
-- Review `pez plan` and `pez diff --conf-d` before an update. Previews may
-  contact remotes. A ref can move between review and execution. Use a
-  reviewed full commit ID to pin a revision.
-- [History](commands.md#history) is opt-in for routine plugin changes.
-  Applying a repair or rollback saves a backup even when history is off.
-  Keep independent backups of the cache and fish configuration. Rollback
-  cannot undo Git checkout changes or side effects of plugin code.
-
 ### Scripts and stored state
 
 Before 1.0, minor releases may change commands, flags and report formats.
@@ -44,6 +27,50 @@ notes and test automation against the exact build before switching.
   writes version 2. Never assume an older writer preserves newer fields.
   Treat snapshot manifests, history and journals as internal formats.
   Restore with the build that created them.
+
+## 0.7.0
+
+Stop other writers first. Back up `pez.toml`, `pez-lock.toml`, the plugin
+cache and your fish files together. Keep your current binary until you
+finish verifying the upgrade. If you are upgrading from a version before
+0.6.0, also follow the [0.6.0 checks](#060) for files without recorded hashes.
+
+### Inspect the installation
+
+- Start with `pez status` and `pez lock --check`. An older lockfile can lack
+  the selector needed to verify a branch, tag or version. Review the
+  [recorded commit](configuration.md#pez-locktoml) before resolving it again.
+- After reviewing startup code, run `pez activate fish | source` and
+  `pez activate fish --check` in each active shell. Old wrappers may miss
+  events. Use `--no-hooks` to suppress events for a single command.
+  Fish can still load startup files when a new shell opens.
+- Review `pez plan` and `pez diff --conf-d` before an update. Previews may
+  contact remotes. A ref can move between review and execution. Use a
+  reviewed full commit ID to pin a revision.
+- Use `pez diff --install --conf-d` before an initial install. Review
+  startup files even when you suppress hooks. Install and update events
+  run only for plugins changed by a successful command. Uninstall events
+  still precede removal. Run `pez status` after a failed batch.
+- Review a warning about matching branch and tag names. The branch still
+  wins for a version selector. Choose `branch` or `tag` to make it explicit.
+- Check file and cache names that differ only in case. On a shared
+  destination, resolve ownership before retrying an operation.
+
+### Backups and repairs
+
+- [History](commands.md#history) is opt-in for routine plugin changes.
+  Applying a repair or rollback saves a backup even when history is off.
+  Keep independent backups of the cache and fish configuration. Rollback
+  cannot undo Git checkout changes or side effects of plugin code.
+- `pez install --locked` fills missing files at the locked revision.
+  Use `pez doctor --fix` to preview an offline repair. Review it before
+  adding `--apply`. `pez rollback` previews the latest recorded change
+  and requires its ID to apply it.
+- Named [snapshots](commands.md#snapshot) restore missing files. Keep
+  backups private. For a Fisher migration, review the
+  [inventory and SSH paths](migrate-from-fisher.md) before switching.
+- For help, review `pez doctor --report` before sharing its output.
+  The detailed JSON diagnostics may expose personal paths and sources.
 
 ## 0.6.0
 
