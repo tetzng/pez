@@ -109,29 +109,33 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     checks.push(check_install_layout(&fish_config_dir));
 
     if let Some(lock_file) = lock {
-        let mut missing_repos = vec![];
-        for p in &lock_file.plugins {
-            if git::is_local_source(&p.source) {
+        let mut issues = Vec::new();
+        let mut invalid = false;
+        for plugin in &lock_file.plugins {
+            if git::is_local_source(&plugin.source) {
                 continue;
             }
-            let repo_path = pez_data_dir.join(p.repo.as_str());
-            if !repo_path.exists() {
-                missing_repos.push(p.repo.as_str());
+            let state = git::cache_status(&pez_data_dir, plugin);
+            if state != git::CacheStatus::Ready {
+                invalid |= matches!(state, git::CacheStatus::Invalid | git::CacheStatus::Unsafe);
+                issues.push(format!("{}: {}", state.label(), plugin.repo));
             }
         }
         checks.push(DoctorCheck {
             name: "repos",
-            status: if missing_repos.is_empty() {
+            status: if invalid {
+                "error"
+            } else if issues.is_empty() {
                 "ok"
             } else {
                 "warn"
             },
             details: if no_remote_plugins {
                 "no remote plugins".to_string()
-            } else if missing_repos.is_empty() {
+            } else if issues.is_empty() {
                 "all cloned".to_string()
             } else {
-                format!("missing: {}", missing_repos.join(", "))
+                issues.join(", ")
             },
         });
 

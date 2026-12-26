@@ -1246,6 +1246,58 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
 }
 
 #[test]
+fn cli_doctor_compares_cached_origin_and_head_without_fetching() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let path = root.join("owner/plugin");
+    let first = commit_plugin(&path, "original");
+    let latest = commit_plugin(&path, "latest");
+    let url = url::Url::from_file_path(&path).unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!("[[plugins]]\nurl = '{url}'\ncommit = '{first}'\n"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install"]), "install");
+    fs::rename(&path, root.join("offline")).unwrap();
+    let check = |status: &str, detail: &str| {
+        let output = run(&["doctor", "--format", "json"]);
+        assert_success(&output, "doctor");
+        assert!(!output_text(&output).contains("private-marker"));
+        let checks = parse_json_stdout(&output);
+        let repos = checks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "repos")
+            .unwrap();
+        assert_eq!(repos["status"], status, "{repos}");
+        assert!(
+            repos["details"].as_str().unwrap().contains(detail),
+            "{repos}"
+        );
+    };
+    check("ok", "all cloned");
+    let cache = data.join("owner/plugin");
+    let repo = git2::Repository::open(&cache).unwrap();
+    repo.set_head_detached(git2::Oid::from_str(&latest).unwrap())
+        .unwrap();
+    check("warn", "revision");
+    repo.remote_set_url("origin", "https://private-marker@example.org/owner/plugin")
+        .unwrap();
+    check("warn", "origin");
+    drop(repo);
+    fs::rename(&cache, root.join("saved")).unwrap();
+    fs::create_dir(&cache).unwrap();
+    check("error", "invalid");
+    fs::remove_dir(&cache).unwrap();
+    check("warn", "missing");
+}
+
+#[test]
 fn cli_offline_restores_use_only_the_existing_checkout() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
