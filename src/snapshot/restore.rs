@@ -20,7 +20,7 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
     let mut expected = BTreeMap::new();
     let mut actual = BTreeMap::new();
     let mut keys = BTreeSet::new();
-    let mut fisher_assets = Vec::new();
+    let mut records = None;
     for (i, file) in data.files.iter().enumerate() {
         let blob = dir.join(i.to_string());
         ensure!(hash(&blob)? == file.sha256, "Damaged snapshot file {i}");
@@ -44,11 +44,11 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
             Key::Asset(path) => {
                 actual.insert(path.clone(), file.sha256.clone());
             }
-            Key::FisherRecords => fisher_assets = super::fisher_assets(&blob)?,
+            Key::FisherRecords => records = Some(blob),
             Key::FishPlugins | Key::Startup => {}
         }
     }
-    let fisher = keys.contains(&Key::FisherRecords);
+    let fisher = records.is_some();
     ensure!(
         !fisher || data.command.is_none(),
         "Unexpected fisher records in automatic backup"
@@ -64,8 +64,8 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
             || keys.contains(&Key::Lock),
         "Empty snapshot"
     );
-    for asset in fisher_assets {
-        if !expected.contains_key(&asset) {
+    if let Some(records) = records {
+        for asset in super::fisher_assets(&records, expected.keys())? {
             ensure!(actual.remove(&asset).is_some(), "Missing fisher asset");
         }
     }
