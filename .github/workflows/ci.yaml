@@ -40,6 +40,27 @@ jobs:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: rustc --version | grep -F "rustc $RELEASE_VERSION "
       - run: cargo test --locked --workspace --all-features
+  windows:
+    name: Windows plugin operations
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Test plugin operations with local Git remotes
+        run: >-
+          cargo test --locked --all-features --test cli_main -- --exact
+          cli_init_creates_config
+          cli_list_json_returns_empty_arrays
+          cli_list_rejects_invalid_or_unreadable_lock
+          cli_install_rejects_overlapping_caches_before_cloning
+          cli_reports_cached_origin_and_head_without_fetching
+          cli_offline_restores_use_only_the_existing_checkout
+          cli_batch_upgrade_named
+          cli_batch_upgrade_all
+          cli_batch_uninstall_removes_every_entry
   activation:
     name: fish activation
     runs-on: ${{ matrix.os }}
