@@ -22,6 +22,11 @@ Include the affected version or commit, your operating system, the steps to
 reproduce the problem, and its impact. Remove tokens, private repository URLs,
 and personal data from any logs or configuration you share.
 
+For a summary without file paths, URLs or plugin names, use
+[`pez doctor --report`](docs/commands.md#share-a-diagnostic-summary).
+Review the platform and check results before including them in a report.
+Keep the full output of `pez doctor --format json` private.
+
 Treat lockfiles, backup directories, recovery journals and shell startup
 scripts as private. A minimal reproduction with a temporary plugin is
 usually enough.

@@ -379,6 +379,13 @@ pub(crate) struct StatusArgs {
 pub(crate) struct DoctorArgs {
     #[arg(
         long,
+        conflicts_with = "fix",
+        help = "Print a shareable JSON summary without paths or check details"
+    )]
+    pub(crate) report: bool,
+
+    #[arg(
+        long,
         conflicts_with = "strict",
         help = "Preview restoring missing tracked files from local sources"
     )]

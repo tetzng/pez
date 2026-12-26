@@ -41,11 +41,25 @@ pub(crate) async fn repair(args: &cli::DoctorArgs) -> anyhow::Result<()> {
 pub(crate) fn run(args: &cli::DoctorArgs) -> anyhow::Result<Vec<DoctorCheck>> {
     let checks = collect_checks()?;
 
-    match args.format {
-        Some(cli::ReportFormat::Json) => {
-            println!("{}", serde_json::to_string_pretty(&json!(checks))?);
+    match (args.report, &args.format) {
+        (true, _) => {
+            let results: Vec<_> = checks
+                .iter()
+                .map(|check| json!({ "name": check.name, "status": check.status }))
+                .collect();
+            let report = json!({
+                "schema_version": 1,
+                "pez_version": env!("CARGO_PKG_VERSION"),
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "checks": results,
+            });
+            println!("{}", serde_json::to_string_pretty(&report)?);
         }
-        None => {
+        (false, Some(cli::ReportFormat::Json)) => {
+            println!("{}", serde_json::to_string_pretty(&checks)?);
+        }
+        (false, None) => {
             info!("pez doctor checks:");
             for line in render_plain_lines(&checks) {
                 println!("{line}");
@@ -714,6 +728,7 @@ mod tests {
 
         with_env(&env, || {
             let args = cli::DoctorArgs {
+                report: false,
                 format: None,
                 strict: false,
                 fix: false,

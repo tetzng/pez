@@ -57,7 +57,9 @@ pub async fn run() -> anyhow::Result<()> {
         1 => Level::INFO,
         _ => Level::DEBUG,
     };
-    let filter = if cli.quiet {
+    let filter = if matches!(&cli.command, cli::Commands::Doctor(args) if args.report) {
+        "off".to_owned()
+    } else if cli.quiet {
         Level::WARN.as_str().to_lowercase()
     } else {
         std::env::var("RUST_LOG").unwrap_or_else(|_| level.as_str().to_lowercase())
