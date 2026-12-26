@@ -62,7 +62,7 @@ pub(crate) enum Commands {
     Upgrade(UpgradeArgs),
 
     #[command(about = "Compare configured, locked, cached and installed plugins offline")]
-    Status,
+    Status(StatusArgs),
 
     /// List installed fish plugins
     List(ListArgs),
@@ -242,6 +242,18 @@ pub(crate) struct ActivateArgs {
     /// Target shell for activation code
     #[arg(value_enum)]
     pub(crate) shell: ShellType,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct StatusArgs {
+    #[arg(long, value_enum, help = "Print a machine-readable report")]
+    pub(crate) format: Option<ReportFormat>,
+
+    #[arg(
+        long,
+        help = "Exit unsuccessfully after reporting missing or inconsistent state"
+    )]
+    pub(crate) strict: bool,
 }
 
 #[derive(Args, Debug)]

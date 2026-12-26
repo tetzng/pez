@@ -1314,7 +1314,69 @@ fn cli_status_compares_config_lock_and_installed_files_without_writing() {
 }
 
 #[test]
-fn cli_doctor_compares_cached_origin_and_head_without_fetching() {
+fn cli_status_json_keeps_strict_failures_machine_readable() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let status = |ok| {
+        let output = run(&["status", "--format", "json"]);
+        assert_success(&output, "status");
+        let strict = run(&["status", "--strict", "--format", "json"]);
+        assert_eq!(strict.status.success(), ok, "{}", output_text(&strict));
+        assert_eq!(strict.stdout, output.stdout);
+        parse_json_stdout(&strict)
+    };
+    assert_eq!(
+        status(false),
+        serde_json::json!({
+            "config_present": false, "lockfile_present": false, "recovery_clear": true, "plugins": []
+        })
+    );
+    fs::write(root.join("pez.toml"), "plugins = []").unwrap();
+    fs::write(root.join("pez-lock.toml"), "version = 2\nplugins = []").unwrap();
+    assert_eq!(status(true)["plugins"], serde_json::json!([]));
+    let path = make_local_plugin(root, "example");
+    assert_success(&run(&["install", path.to_str().unwrap()]), "install");
+    assert_eq!(
+        status(true)["plugins"],
+        serde_json::json!([
+            {"repo":"local/example", "lock":"matched", "cache":"local", "files":{"verified":1}}
+        ])
+    );
+    let lock = root.join("pez-lock.toml");
+    let original = fs::read_to_string(&lock).unwrap();
+    let mut empty: toml::Value = toml::from_str(&original).unwrap();
+    empty["plugins"][0]["files"] = toml::Value::Array(vec![]);
+    fs::write(&lock, toml::to_string(&empty).unwrap()).unwrap();
+    assert_eq!(status(false)["plugins"][0]["files"], serde_json::json!({}));
+    fs::write(&lock, original).unwrap();
+    let marker = root.join(".pez-recovery-test");
+    fs::create_dir(&marker).unwrap();
+    assert_eq!(status(false)["recovery_clear"], false);
+    fs::remove_dir(marker).unwrap();
+
+    fs::write(fish.join("conf.d/example.fish"), "local edits").unwrap();
+    assert_eq!(
+        status(false)["plugins"][0]["files"],
+        serde_json::json!({"modified":1})
+    );
+    fs::write(root.join("pez.toml"), "plugins = [{repo = 'a/new'}]").unwrap();
+    assert_eq!(
+        status(false)["plugins"],
+        serde_json::json!([
+            {"repo":"a/new","lock":"missing","cache":null,"files":null},
+            {"repo":"local/example","lock":"extra","cache":"local","files":{"modified":1}}
+        ])
+    );
+    fs::write(root.join("pez-lock.toml"), "invalid!").unwrap();
+    let invalid = run(&["status", "--format", "json"]);
+    assert!(!invalid.status.success() && invalid.stdout.is_empty());
+}
+
+#[test]
+fn cli_reports_cached_origin_and_head_without_fetching() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
     let data = root.join("data");
@@ -1331,7 +1393,16 @@ fn cli_doctor_compares_cached_origin_and_head_without_fetching() {
     let run = |args: &[&str]| run_pez(args, root, &data, &fish);
     assert_success(&run(&["install"]), "install");
     fs::rename(&path, root.join("offline")).unwrap();
-    let check = |status: &str, detail: &str| {
+    let check = |status: &str, detail: &str, cache: &str| {
+        let report = run(&["status", "--format", "json", "--strict"]);
+        assert_eq!(
+            report.status.success(),
+            status == "ok",
+            "{}",
+            output_text(&report)
+        );
+        assert!(!output_text(&report).contains("private-marker"));
+        assert_eq!(parse_json_stdout(&report)["plugins"][0]["cache"], cache);
         let output = run(&["doctor", "--format", "json"]);
         assert_success(&output, "doctor");
         assert!(!output_text(&output).contains("private-marker"));
@@ -1348,21 +1419,21 @@ fn cli_doctor_compares_cached_origin_and_head_without_fetching() {
             "{repos}"
         );
     };
-    check("ok", "all cloned");
+    check("ok", "all cloned", "ready");
     let cache = data.join("owner/plugin");
     let repo = git2::Repository::open(&cache).unwrap();
     repo.set_head_detached(git2::Oid::from_str(&latest).unwrap())
         .unwrap();
-    check("warn", "revision");
+    check("warn", "revision", "revision_mismatch");
     repo.remote_set_url("origin", "https://private-marker@example.org/owner/plugin")
         .unwrap();
-    check("warn", "origin");
+    check("warn", "origin", "origin_mismatch");
     drop(repo);
     fs::rename(&cache, root.join("saved")).unwrap();
     fs::create_dir(&cache).unwrap();
-    check("error", "invalid");
+    check("error", "invalid", "invalid");
     fs::remove_dir(&cache).unwrap();
-    check("warn", "missing");
+    check("warn", "missing", "missing");
 }
 
 #[test]

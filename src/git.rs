@@ -57,8 +57,10 @@ fn setup_fetch_options(callbacks: RemoteCallbacks<'static>) -> FetchOptions<'sta
     fetch_options
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde_derive::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub(crate) enum CacheStatus {
+    Local,
     Ready,
     Missing,
     OriginMismatch,
@@ -70,6 +72,7 @@ pub(crate) enum CacheStatus {
 impl CacheStatus {
     pub(crate) fn label(self) -> &'static str {
         match self {
+            Self::Local => "local",
             Self::Ready => "ready",
             Self::Missing => "missing",
             Self::OriginMismatch => "origin mismatch",
@@ -81,6 +84,9 @@ impl CacheStatus {
 }
 
 pub(crate) fn cache_status(root: &path::Path, plugin: &crate::lock_file::Plugin) -> CacheStatus {
+    if is_local_source(&plugin.source) {
+        return CacheStatus::Local;
+    }
     let path = root.join(plugin.repo.as_str());
     if crate::utils::check_managed_path(root, &path).is_err() {
         return CacheStatus::Unsafe;

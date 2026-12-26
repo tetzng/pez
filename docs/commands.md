@@ -210,6 +210,8 @@ Rules:
 
 ```sh
 pez status
+pez status --format json
+pez status --strict --format json
 ```
 
 Inspect plugins without fetching, writing files or running hooks. The table
@@ -227,6 +229,36 @@ includes every configured or locked repository, sorted by repository ID.
 Missing state files and pending recovery are reported separately. Invalid
 state files or ambiguous ownership stop the report. Like other read-only
 commands, status can see an operation in progress.
+
+With `--format json`, stdout contains one object. For example, a healthy
+local plugin with one installed file produces
+
+```json
+{
+  "config_present": true,
+  "lockfile_present": true,
+  "recovery_clear": true,
+  "plugins": [
+    {
+      "repo": "local/example",
+      "lock": "matched",
+      "cache": "local",
+      "files": { "verified": 1 }
+    }
+  ]
+}
+```
+
+The cache values are `local`, `ready`, `missing`, `origin_mismatch`,
+`revision_mismatch`, `invalid` and `unsafe`. File counts omit zeroes. Without
+a lock entry, both `cache` and `files` are `null`. An empty object for
+`files` means the entry tracks no files.
+
+`--strict` prints the same report, then exits unsuccessfully unless both
+state files exist, recovery is clear and each plugin matches the lock,
+has a ready cache or a local source, and tracks at least one file with
+all files verified. Two valid empty plugin lists pass. Errors that prevent
+building a report always exit unsuccessfully with a diagnostic on stderr.
 
 ## list
 
