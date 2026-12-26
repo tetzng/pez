@@ -104,6 +104,13 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "set -ga hooks edited_hook\n"
     );
     fs::write(&hook, original).unwrap();
+    check("pez uninstall --dry-run -f local/one", 0, "");
+    check(
+        r#"printf 'local/one\n' | pez uninstall --stdin -f --dry-run --format json"#,
+        0,
+        "",
+    );
+    assert!(hook.exists());
     check("pez uninstall -f local/one", 0, "one_source one_uninstall");
     check(
         "pez install -- './my plugins/one'",

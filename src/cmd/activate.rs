@@ -54,8 +54,9 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
         if test "$subcmd" = uninstall
             set -a lookup $argv[2..-1]
             set -l input /dev/null
-            if not argparse v/verbose jobs= f/force stdin no-hooks -- $argv[2..-1] 2>/dev/null
+            if not argparse v/verbose jobs= f/force stdin no-hooks dry-run format= -- $argv[2..-1] 2>/dev/null
                 or set -q _flag_no_hooks
+                or set -q _flag_dry_run
                 command pez $args
                 return $status
             end

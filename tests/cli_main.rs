@@ -1962,6 +1962,101 @@ fn cli_batch_upgrade_all() {
 }
 
 #[test]
+fn cli_uninstall_preview_reports_blockers_without_touching_state() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let config = root.join("config");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let preview = [
+        "uninstall",
+        "--dry-run",
+        "--format",
+        "json",
+        "local/example",
+    ];
+    let empty = run(&preview);
+    assert!(!empty.status.success());
+    assert_eq!(
+        parse_json_stdout(&empty)["changes"][0]["reason"],
+        "not_installed"
+    );
+    assert!(!data.exists() && !config.exists() && !fish.exists());
+    let plugin = make_local_plugin(root, "example");
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let lock = config.join("pez-lock.toml");
+    let toml = config.join("pez.toml");
+    let before = (fs::read(&lock).unwrap(), fs::read(&toml).unwrap());
+    let file = fish.join("conf.d/example.fish");
+    let missing = run(&preview);
+    assert!(!missing.status.success());
+    assert_eq!(
+        parse_json_stdout(&missing)["changes"][0]["reason"],
+        "missing_cache"
+    );
+    let mut forced = preview.to_vec();
+    forced.extend(["--force", "local/example"]);
+    let output = run(&forced);
+    assert_success(&output, "preview");
+    let report = parse_json_stdout(&output);
+    assert_eq!(report["operation"], "uninstall");
+    assert_eq!(report["changes"].as_array().unwrap().len(), 1);
+    let change = &report["changes"][0];
+    assert_eq!(change["action"], "remove");
+    assert_eq!(change["repo"], "local/example");
+    assert_eq!(change["config"], true);
+    assert_eq!(change["lockfile"], true);
+    assert!(change["cache"].is_null());
+    assert_eq!(
+        change["files"],
+        serde_json::json!([{"path":file,"action":"remove","startup":true}])
+    );
+    assert!(file.exists());
+    fs::write(&file, "my edits").unwrap();
+    let blocked = run(&forced);
+    assert!(!blocked.status.success());
+    assert_eq!(
+        parse_json_stdout(&blocked)["changes"][0]["reason"],
+        "file_conflict"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "my edits");
+    assert_eq!(before, (fs::read(lock).unwrap(), fs::read(toml).unwrap()));
+    assert!(
+        !run(&["uninstall", "--format", "json", "--force", "local/example"])
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn cli_uninstall_preview_matches_a_real_batch_removal() {
+    let tmp = tempdir().unwrap();
+    let (config, data, fish) = install_batch(tmp.path());
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let preview = run(&["uninstall", "--dry-run", "owner/a", "owner/missing"]);
+    assert!(!preview.status.success());
+    let text = String::from_utf8(preview.stdout).unwrap();
+    let file = fish.join("functions/a.fish");
+    let cache = data.join("owner/a");
+    assert!(
+        text.contains("remove owner/a")
+            && text.contains("owner/missing")
+            && text.contains("not_installed"),
+        "{text}"
+    );
+    assert!(text.contains(file.to_str().unwrap()) && text.contains(cache.to_str().unwrap()));
+    assert!(file.exists() && cache.exists());
+    assert!(
+        !run(&["uninstall", "owner/a", "owner/missing"])
+            .status
+            .success()
+    );
+    assert!(!file.exists() && !cache.exists());
+    assert_success(&run(&["lock", "--check"]), "remaining plugins");
+}
+
+#[test]
 fn cli_upgrade_only_restores_config_for_installed_plugins() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

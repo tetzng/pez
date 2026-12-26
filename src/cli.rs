@@ -119,8 +119,25 @@ pub(crate) struct InstallArgs {
     pub(crate) offline: bool,
 }
 
+#[derive(Args, Debug, Default)]
+pub(crate) struct PreviewArgs {
+    #[arg(long, help = "Preview changes without writing state or running hooks")]
+    pub(crate) dry_run: bool,
+
+    #[arg(
+        long,
+        value_enum,
+        requires = "dry_run",
+        help = "Output format for the preview"
+    )]
+    pub(crate) format: Option<ReportFormat>,
+}
+
 #[derive(Args, Debug)]
 pub(crate) struct UninstallArgs {
+    #[command(flatten)]
+    pub(crate) preview: PreviewArgs,
+
     /// Repo in the format `owner/repo` or `host/owner/repo`
     pub(crate) plugins: Option<Vec<crate::models::PluginRepo>>,
 

@@ -169,12 +169,36 @@ Options:
 | --- | --- |
 | `-f`, `--force` | Remove recorded files even if the cached repository is missing. |
 | `--stdin` | Read plugin repos from standard input, one per line. Blank lines and comments are ignored. |
+| `--dry-run` | Check the selected removals without writing files or running hooks. |
+| `--format json` | Print the dry run as a JSON object. Requires `--dry-run`. |
 
 Example:
 
 ```sh
 printf "owner/a\nowner/b\n" | pez uninstall --stdin
 ```
+
+### Preview removals
+
+```sh
+pez uninstall --dry-run owner/plugin
+pez uninstall --dry-run --format json owner/plugin
+```
+
+A preview lists each repository, the files and cache directory to remove
+and the state files that would change. It marks files under `conf.d` as
+startup files. Missing files are omitted. The same checks for ownership,
+local edits, unsafe paths and missing caches run again during removal.
+
+JSON contains an `operation` and an ordered `changes` array. Each entry has
+a `repo`, an `action` (`remove` or `blocked`), booleans for `config` and
+`lockfile`, a nullable `cache` path and a `files` array with `path`, `action`
+and `startup`. A blocked entry includes a `reason` such as `not_installed`,
+`file_conflict`, `missing_cache` or `cache_conflict`, and human-readable
+`details`. Any blocked entry causes a nonzero exit after the report.
+
+A preview takes no write lock. File permissions, concurrent changes and
+other runtime failures can affect the subsequent command.
 
 ## upgrade
 

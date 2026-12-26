@@ -174,7 +174,10 @@ fn build_from_argv(from: &FilesFrom, passthrough: &[String]) -> Vec<String> {
 fn should_skip_from_parse(from: &FilesFrom, passthrough: &[String]) -> anyhow::Result<bool> {
     let argv = build_from_argv(from, passthrough);
     match Cli::try_parse_from(argv) {
-        Ok(cli) => Ok(cli.no_hooks),
+        Ok(cli) => Ok(cli.no_hooks
+            || matches!(cli.command,
+                Commands::Uninstall(args) if args.preview.dry_run
+            )),
         Err(err) => {
             if is_display_help_or_version(&err) {
                 Ok(true)
