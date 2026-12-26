@@ -200,6 +200,15 @@ Review open PRs and check for paused updates or changes to the scan names.
 Individual PR refreshes do not count as root scans. Run the workflow
 manually on `main` to recheck. It never updates or closes PRs.
 
+Maintenance also compares mise, its locked tools and the release compiler
+with their stable GitHub releases. It flags a changed nixpkgs revision
+when the upstream commit is at least 30 days newer than the lock, allowing
+monthly review of the moving branch. Available updates produce warnings.
+Inconsistent tool locks and failed lookups fail the job. Run
+`python3 -B .github/maintenance/pins.py` with an authenticated GitHub CLI
+to reproduce the report. Review compatibility and checksums before changing
+pins. Test all supported systems before updating `flake.lock`.
+
 The Actions policy allows the exact commit of `actions/attest` pinned in
 the [release workflow](../.github/workflows/release.yml). When upgrading
 that action, verify the new commit and update its allowlist entry before
