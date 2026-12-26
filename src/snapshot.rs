@@ -309,6 +309,11 @@ fn capture(dir: Option<&Path>, command: Option<history::Action>) -> Result<Manif
                     .as_deref()
                     .context("Unverified file. Run pez verify before saving a snapshot")?;
                 let key = Key::Asset(file.get_path(Path::new("")));
+                if (dir.is_none() || command.is_some_and(history::Action::accepts_missing))
+                    && !key.path(&data.setup)?.try_exists()?
+                {
+                    continue;
+                }
                 save_file(&mut data, dir, key, Some(expected))?;
             }
         }

@@ -65,13 +65,18 @@ pez history
 pez history --format json
 ```
 
-Set `PEZ_HISTORY=1` on an operation to save a private backup before a normal
+Set `PEZ_HISTORY=1` on an operation to save a private backup before an
 install, upgrade, uninstall, prune or migration. Set it in your environment
 to record each of those commands. This is off by default because it saves
 configuration bytes and installed files. The [snapshot](#snapshot) safety
 checks apply. An incomplete or unverifiable installation can block a
-recorded command. Dry runs, locked and offline restores, and commands
-that only inspect the installation do not create history.
+recorded command. Dry runs and read-only commands do not create history.
+
+With `PEZ_HISTORY=1`, a locked or offline install records a `repair`.
+This backup can represent missing files. A subsequent rollback removes
+only restored files when their recorded contents and permissions still
+match. Changes to a Git checkout are outside this scope. Named snapshots
+still require all tracked files to be present.
 
 The report lists the latest operation first. Each row contains an ID,
 creation time in Unix seconds (JSON only), command and outcome. Outcomes

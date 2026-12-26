@@ -20,6 +20,13 @@ pub(super) enum Action {
     Prune,
     Migrate,
     Rollback,
+    Repair,
+}
+
+impl Action {
+    pub(super) fn accepts_missing(self) -> bool {
+        matches!(self, Self::Repair | Self::Rollback)
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,9 +53,10 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
         return Ok(None);
     }
     let action = match command {
-        Commands::Install(args) if !args.preview.dry_run && !args.locked && !args.offline => {
-            Action::Install
+        Commands::Install(args) if !args.preview.dry_run && (args.locked || args.offline) => {
+            Action::Repair
         }
+        Commands::Install(args) if !args.preview.dry_run => Action::Install,
         Commands::Upgrade(args) if !args.preview.dry_run => Action::Upgrade,
         Commands::Uninstall(args) if !args.preview.dry_run => Action::Uninstall,
         Commands::Prune(args) if !args.dry_run => Action::Prune,

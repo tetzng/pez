@@ -1624,6 +1624,46 @@ fn cli_rollback_applies_only_the_reviewed_change_and_records_a_reverse_backup() 
 }
 
 #[test]
+fn cli_offline_repairs_can_be_reversed_even_when_files_were_missing() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let plugin = make_local_plugin(root, "recover");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("PEZ_HISTORY", "1").args(args).output().unwrap()
+    };
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let asset = fish.join("conf.d/recover.fish");
+    let lock = fs::read(config.join("pez-lock.toml")).unwrap();
+    let latest = || {
+        parse_json_stdout(&run(&["history", "--format", "json"]))[0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = latest();
+    fs::remove_file(&asset).unwrap();
+    assert_success(&run(&["install", "--frozen", "--dry-run"]), "preview");
+    assert_eq!(latest(), first);
+    assert!(!run(&["snapshot", "create", "incomplete"]).status.success());
+    assert_success(&run(&["install", "--frozen"]), "repair");
+    assert!(asset.exists());
+    assert_ne!(first, latest());
+    assert_success(&run(&["rollback", "--apply", &latest()]), "undo repair");
+    assert!(!asset.exists());
+    assert_eq!(fs::read(config.join("pez-lock.toml")).unwrap(), lock);
+    assert_success(&run(&["rollback", "--apply", &latest()]), "redo repair");
+    assert_success(&run(&["verify"]), "verify");
+    fs::remove_file(&asset).unwrap();
+    assert!(!run(&["rollback", "--apply", &latest()]).status.success());
+    assert!(!asset.exists());
+}
+
+#[test]
 fn cli_rollback_can_return_to_an_uninitialized_setup() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
