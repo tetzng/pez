@@ -818,9 +818,15 @@ new plugin counts, then prints the proposed list in order. `+` adds a plugin,
 be removed from the configuration by `--force`. Review custom names and pins
 before replacing a list. This does not uninstall files.
 
-Migration skips `jorgebucaran/fisher`, ignores comments and blank lines, and
-preserves supported `@ref` suffixes from `fish_plugins`. If the same plugin
-appears more than once, the last valid entry wins. Both preview and migration
+Migration skips Fisher itself on GitHub, ignores comments and blank lines,
+and preserves supported `@ref` suffixes. GitHub owner and repository names
+match regardless of case, including the explicit `github.com` form. The last
+valid spelling in `fish_plugins` wins. A merge retains an existing entry
+with a different spelling, including its selector. Review those lines in
+`pez.toml`. Other hosts keep their own identities. Distinct local paths
+with the same plugin name stop the import.
+
+Both preview and migration
 summarize skipped entries by line number and reason, including duplicates,
 invalid sources and retained settings. The report omits the original lines
 so invalid URLs cannot disclose credentials. If all entries are skipped,

@@ -2608,6 +2608,79 @@ fn cli_migrate_ssh_urls_is_explicit_and_preserves_nested_paths() {
 }
 
 #[test]
+fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    let config = root.join("pez.toml");
+    fs::write(
+        &config,
+        "[[plugins]]\nrepo='Owner/Existing'\nbranch='stable'\n",
+    )
+    .unwrap();
+    let list = root.join("fish_plugins");
+    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//fish@v2\ngit.sr.ht/~SECRET/name\ngitlab.com/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
+    fs::write(&list, input).unwrap();
+    for args in [&["migrate", "--dry-run"][..], &["migrate"]] {
+        let out = run(args);
+        assert_success(&out, "classify sources");
+        let text = output_text(&out);
+        for reason in [
+            "line 1: fisher",
+            "line 2: fisher",
+            "line 4: superseded by line 5",
+            "line 7: subdirectory",
+            "line 8: SourceHut",
+            "line 9: nested",
+            "line 10: subdirectory",
+            "line 11: fisher",
+            "line 12: local directory",
+        ] {
+            assert!(text.contains(reason), "{text}");
+        }
+        assert!(!text.contains("SECRET"));
+    }
+    let saved = fs::read_to_string(config).unwrap();
+    assert_eq!(saved.matches("[[plugins]]").count(), 3, "{saved}");
+    for expected in [
+        "Owner/Existing",
+        "stable",
+        "gitlab.com/jorgebucaran/fisher",
+        "example/plugin",
+        "new",
+    ] {
+        assert!(saved.contains(expected), "{saved}");
+    }
+    assert!(!saved.contains("old"));
+    assert_eq!(fs::read_to_string(list).unwrap(), input);
+}
+
+#[test]
+fn cli_migrate_refuses_ambiguous_local_names_before_writing() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let list = root.join("fish_plugins");
+    let config = root.join("pez.toml");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    fs::write(&list, "./first/shared\n./second/shared\n").unwrap();
+    for args in [&["migrate", "--dry-run"][..], &["migrate"]] {
+        let out = run(args);
+        assert!(!out.status.success());
+        assert!(output_text(&out).contains("lines 1 and 2"));
+        assert!(!config.exists());
+    }
+    fs::write(&list, "./first/shared\n").unwrap();
+    assert_success(&run(&["migrate"]), "first import");
+    let initial = fs::read(&config).unwrap();
+    assert_success(&run(&["migrate"]), "repeat import");
+    fs::write(&list, "./second/shared\n").unwrap();
+    let conflict = run(&["migrate"]);
+    assert!(!conflict.status.success());
+    assert!(output_text(&conflict).contains("line 1"));
+    assert_eq!(fs::read(config).unwrap(), initial);
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
