@@ -280,7 +280,7 @@ pub(crate) fn ensure_file_removable_if_exists(path: &path::Path) -> anyhow::Resu
     }
 }
 
-fn ensure_dir_removable_if_exists(path: &path::Path) -> anyhow::Result<bool> {
+pub(crate) fn ensure_dir_removable_if_exists(path: &path::Path) -> anyhow::Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => {
             if metadata.file_type().is_dir() {

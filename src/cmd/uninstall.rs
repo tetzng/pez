@@ -2,6 +2,7 @@ use crate::{
     cli::UninstallArgs,
     lock_file::{LockFile, Plugin},
     models::{PluginRepo, TargetDir},
+    plan::{Blocker, Change, FileChange, Plan},
     utils,
 };
 
@@ -11,7 +12,6 @@ use std::{collections::HashSet, io};
 use tracing::{error, info, warn};
 
 pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
-    info!("{}Starting uninstallation process...", Emoji("🔍 ", ""));
     let jobs = utils::load_jobs().max(1);
     let mut plugins: Vec<PluginRepo> = args.plugins.clone().unwrap_or_default();
     if plugins.is_empty() && args.stdin {
@@ -21,6 +21,9 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
     normalize_plugins(&mut plugins);
     if plugins.is_empty() {
         anyhow::bail!("No plugins specified for uninstall");
+    }
+    if args.preview.dry_run {
+        return preview(args, &plugins);
     }
     let (mut config, config_path) = utils::load_or_create_config()?;
     let (mut lock_file, lock_path) = utils::load_or_create_lock_file()?;
@@ -34,7 +37,8 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
     let mut first_error = None;
     for repo in plugins {
         info!("\n{}Uninstalling plugin: {}", Emoji("✨ ", ""), repo);
-        match stage_uninstall(&recovery, &repo, &lock_file, args.force) {
+        let planned = plan_removal(&repo, &lock_file, args.force).map_err(|(_, err)| err);
+        match planned.and_then(|plan| plan.stage(&recovery)) {
             Ok(removal) => {
                 lock_file.remove_plugin(&removal.plugin.source);
                 if let Some(specs) = &mut config.plugins {
@@ -149,23 +153,73 @@ impl StagedUninstall {
     }
 }
 
-fn stage_uninstall(
-    recovery: &crate::recovery::Recovery,
-    plugin_repo: &PluginRepo,
-    lock_file: &LockFile,
-    force: bool,
-) -> anyhow::Result<StagedUninstall> {
-    lock_file.check_cache_path(plugin_repo)?;
-    let Some(plugin) = lock_file.get_plugin_by_repo(plugin_repo) else {
-        anyhow::bail!("Plugin is not installed: {}", plugin_repo);
-    };
-    let root = utils::load_fish_config_dir()?;
-    lock_file.check_files_before_change(plugin, &root)?;
-    let file_paths = plugin.resolve_paths(&root);
-    let data_dir = utils::load_pez_data_dir()?;
-    let repo_path = data_dir.join(plugin_repo.as_str());
-    utils::check_managed_path(&data_dir, &repo_path)?;
-    if !repo_path.exists() {
+struct Removal {
+    plugin: Plugin,
+    files: Vec<FileChange>,
+    cache: Option<std::path::PathBuf>,
+}
+
+fn preview(args: &UninstallArgs, repos: &[PluginRepo]) -> anyhow::Result<()> {
+    crate::recovery::check()?;
+    let (config, _) = utils::load_optional_config()?;
+    let (lock, _) = utils::load_optional_lock_file()?;
+    let lock = lock.unwrap_or_else(crate::lock_file::init);
+    let mut changes = Vec::new();
+    for repo in repos {
+        let change = match plan_removal(repo, &lock, args.force) {
+            Ok(plan) => {
+                let mut change = Change::new(repo, "remove");
+                change.config = config.as_ref().is_some_and(|c| {
+                    c.plugins
+                        .iter()
+                        .flatten()
+                        .any(|spec| spec.get_plugin_repo().as_ref().ok() == Some(repo))
+                });
+                change.lockfile = true;
+                change.files = plan.files;
+                change.cache = plan.cache;
+                change
+            }
+            Err(blocker) => Change::blocked(repo, blocker),
+        };
+        changes.push(change);
+    }
+    Plan {
+        operation: "uninstall",
+        changes,
+    }
+    .report(&args.preview)
+}
+
+fn plan_removal(repo: &PluginRepo, lock: &LockFile, force: bool) -> Result<Removal, Blocker> {
+    lock.check_cache_path(repo)
+        .map_err(|err| ("cache_conflict", err))?;
+    let plugin = lock.get_plugin_by_repo(repo).ok_or_else(|| {
+        (
+            "not_installed",
+            anyhow::anyhow!("Plugin is not installed: {repo}"),
+        )
+    })?;
+    let root = utils::load_fish_config_dir().map_err(|err| ("target_directory", err))?;
+    lock.check_files_before_change(plugin, &root)
+        .map_err(|err| ("file_conflict", err))?;
+    let mut files = Vec::new();
+    for file in &plugin.files {
+        let path = file.get_path(&root);
+        if utils::ensure_file_removable_if_exists(&path).map_err(|err| ("file_conflict", err))? {
+            files.push(FileChange {
+                path,
+                action: "remove",
+                startup: file.dir == TargetDir::ConfD,
+            });
+        }
+    }
+    let data = utils::load_pez_data_dir().map_err(|err| ("cache_directory", err))?;
+    let repo_path = data.join(repo.as_str());
+    let cached = utils::check_managed_path(&data, &repo_path)
+        .and_then(|_| utils::ensure_dir_removable_if_exists(&repo_path))
+        .map_err(|err| ("cache_conflict", err))?;
+    if !cached {
         warn!(
             "{} {} Repository directory at {} does not exist.",
             Emoji("🚧 ", ""),
@@ -177,30 +231,43 @@ fn stage_uninstall(
                 "{}Detected plugin files based on pez-lock.toml:",
                 Emoji("📄 ", "")
             );
-            for path in &file_paths {
-                info!("   - {}", path.display());
+            for file in &files {
+                info!("   - {}", file.path.display());
             }
             error!("If you want to remove these files, use the --force flag.");
-            anyhow::bail!(
-                "Repository directory does not exist. Use --force to remove files listed in lock file"
-            );
+            return Err((
+                "missing_cache",
+                anyhow::anyhow!(
+                    "Repository directory does not exist. Use --force to remove files listed in lock file"
+                ),
+            ));
         }
     }
-
-    let files = utils::stage_files_for_removal(recovery, &file_paths)?;
-    let repo = utils::stage_dirs_for_removal(recovery, &[repo_path])?;
-    info!(
-        "{}Removing plugin files based on pez-lock.toml:",
-        Emoji("🗑️  ", "")
-    );
-    for path in files.removed_paths() {
-        info!("   - {}", path.display());
-    }
-    Ok(StagedUninstall {
+    Ok(Removal {
         plugin: plugin.clone(),
         files,
-        repo,
+        cache: cached.then_some(repo_path),
     })
+}
+
+impl Removal {
+    fn stage(self, recovery: &crate::recovery::Recovery) -> anyhow::Result<StagedUninstall> {
+        let paths: Vec<_> = self.files.into_iter().map(|file| file.path).collect();
+        let files = utils::stage_files_for_removal(recovery, &paths)?;
+        let repo = utils::stage_dirs_for_removal(recovery, self.cache.as_slice())?;
+        info!(
+            "{}Removing plugin files based on pez-lock.toml:",
+            Emoji("🗑️  ", "")
+        );
+        for path in files.removed_paths() {
+            info!("   - {}", path.display());
+        }
+        Ok(StagedUninstall {
+            plugin: self.plugin,
+            files,
+            repo,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -255,6 +322,7 @@ mod tests {
         tokio::runtime::Builder::new_current_thread()
             .build()?
             .block_on(run(&UninstallArgs {
+                preview: Default::default(),
                 plugins: Some(vec![repo.clone()]),
                 force,
                 stdin: false,
@@ -1061,6 +1129,7 @@ owner/plugin-a
         crate::utils::clear_cli_jobs_override_for_tests();
         let _guard = StdinGuard::new(Some("owner/from-stdin\n".to_string()));
         let args = UninstallArgs {
+            preview: Default::default(),
             plugins: None,
             force: false,
             stdin: false,
@@ -1134,6 +1203,7 @@ owner/plugin-a
 
         let _guard = StdinGuard::new(Some(format!("{}\n", repo.as_str())));
         let args = UninstallArgs {
+            preview: Default::default(),
             plugins: None,
             force: true,
             stdin: true,
@@ -1206,6 +1276,7 @@ owner/plugin-a
         });
 
         let args = UninstallArgs {
+            preview: Default::default(),
             plugins: Some(vec![repo.clone()]),
             force: true,
             stdin: false,

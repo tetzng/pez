@@ -10,6 +10,7 @@ mod git;
 mod lock_file;
 mod models;
 mod operation_lock;
+mod plan;
 mod recovery;
 mod resolver;
 mod utils;
