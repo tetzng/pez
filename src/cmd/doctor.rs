@@ -1,3 +1,5 @@
+mod fisher;
+
 use crate::{
     cli, git,
     lock_file::{FileStatus, LockFile},
@@ -118,6 +120,9 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     checks.push(activate_check);
     checks.push(check_event_hook_readiness(activation_enabled));
     checks.push(check_install_layout(&fish_config_dir));
+    if let Some(check) = fisher::check(&fish_runtime_config_dir, &fish_config_dir, lock.as_ref()) {
+        checks.push(check);
+    }
 
     if let Some(lock_file) = lock {
         let mut issues = Vec::new();

@@ -696,6 +696,7 @@ dependencies = [
  "futures",
  "git2",
  "libc",
+ "percent-encoding",
  "regex",
  "schemars",
  "semver",

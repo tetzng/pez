@@ -32,6 +32,7 @@ serde_json = "1.0.157"
 walkdir = "3.0.0"
 semver = "1.0.28"
 url = "2.5.9"
+percent-encoding = "2.3.2"
 schemars = { version = "1.2.1", optional = true }
 tempfile = "3.27.0"
 sha2 = "0.11.0"
