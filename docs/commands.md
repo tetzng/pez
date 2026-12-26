@@ -107,6 +107,23 @@ The [JSON report](#preview-removals) uses `install`, `reinstall`, `skip` and
 `blocked` actions. The `from` and `to` fields give the old and proposed
 commit IDs, `local` for a local source or `null` when unavailable.
 
+You can also preview a restore or a prune.
+
+```sh
+pez install --locked --dry-run
+pez install --frozen --dry-run --format json
+pez install --prune --dry-run
+```
+
+A locked preview reports only missing files and any required cache download
+as `restore`. It verifies pinned sources and checksums. With `--offline` or
+`--frozen` it never downloads anything. Missing caches block offline restores.
+
+A pruning preview includes obsolete plugins as `remove` or `skip`. A missing
+cache skips removal unless `--force` was supplied. The preview never prompts.
+JSON sets `requires_confirmation` when the real command would ask before
+pruning the entire lockfile.
+
 ### Restore from the lockfile
 
 ```sh
@@ -215,7 +232,8 @@ and the state files that would change. It marks files under `conf.d` as
 startup files. Missing files are omitted. The same checks for ownership,
 local edits, unsafe paths and missing caches run again during removal.
 
-JSON contains an `operation` and an ordered `changes` array. Each entry has
+JSON contains an `operation`, a `requires_confirmation` flag and an ordered
+`changes` array. Each entry has
 a `repo`, an `action` (`remove` or `blocked`), booleans for `config` and
 `lockfile`, a nullable `cache` path and a `files` array with `path`, `action`
 and `startup`. A blocked entry includes a `reason` such as `not_installed`,
