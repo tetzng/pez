@@ -206,6 +206,28 @@ Rules:
 - If an upgrade fails, pez keeps successful upgrades and exits with an error
   after processing the other plugins.
 
+## status
+
+```sh
+pez status
+```
+
+Inspect plugins without fetching, writing files or running hooks. The table
+includes every configured or locked repository, sorted by repository ID.
+
+- **lock** shows `matched`, `drift`, `missing` (configured only) or `extra`
+  (locked only). Run [`pez lock --check`](#lock) for the first mismatch.
+- **cache** compares the checkout origin and HEAD with the lockfile. Local
+  sources show `local` because they do not use a Git cache. This check does
+  not read the contents of local plugin sources or detect dirty checkouts.
+- **files** counts verified, missing, modified, unverified and unsafe files.
+  `none` means the lock entry has no assets. Run [`pez verify`](#verify)
+  for individual paths. A dash means there is no lock entry to inspect.
+
+Missing state files and pending recovery are reported separately. Invalid
+state files or ambiguous ownership stop the report. Like other read-only
+commands, status can see an operation in progress.
+
 ## list
 
 ```sh

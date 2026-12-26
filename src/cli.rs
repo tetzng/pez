@@ -61,6 +61,9 @@ pub(crate) enum Commands {
     /// Upgrade installed fish plugin(s)
     Upgrade(UpgradeArgs),
 
+    #[command(about = "Compare configured, locked, cached and installed plugins offline")]
+    Status,
+
     /// List installed fish plugins
     List(ListArgs),
 
@@ -394,6 +397,21 @@ impl InstallTarget {
     }
 }
 
+#[derive(Args, Debug)]
+pub(crate) struct MigrateArgs {
+    /// Do not write files; print planned changes
+    #[arg(long)]
+    pub(crate) dry_run: bool,
+
+    /// Overwrite existing pez.toml plugin list instead of merging
+    #[arg(long)]
+    pub(crate) force: bool,
+
+    /// Immediately install migrated plugins
+    #[arg(long)]
+    pub(crate) install: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -566,19 +584,4 @@ mod tests {
     fn jobs_override_rejects_zero() {
         assert!(Cli::try_parse_from(["pez", "--jobs", "0", "list"]).is_err());
     }
-}
-
-#[derive(Args, Debug)]
-pub(crate) struct MigrateArgs {
-    /// Do not write files; print planned changes
-    #[arg(long)]
-    pub(crate) dry_run: bool,
-
-    /// Overwrite existing pez.toml plugin list instead of merging
-    #[arg(long)]
-    pub(crate) force: bool,
-
-    /// Immediately install migrated plugins
-    #[arg(long)]
-    pub(crate) install: bool,
 }

@@ -29,7 +29,7 @@ pub(crate) fn load(path: &path::Path) -> anyhow::Result<LockFile> {
 }
 
 impl LockFile {
-    pub(crate) fn check_config(&self, config: &crate::config::Config) -> anyhow::Result<()> {
+    pub(crate) fn index(&self) -> anyhow::Result<std::collections::HashMap<String, &Plugin>> {
         let mut entries = std::collections::HashMap::new();
         let mut files = std::collections::HashSet::new();
         for plugin in &self.plugins {
@@ -48,15 +48,18 @@ impl LockFile {
                 );
             }
         }
+        Ok(entries)
+    }
+
+    pub(crate) fn check_config(&self, config: &crate::config::Config) -> anyhow::Result<()> {
+        let mut entries = self.index()?;
         for spec in config.plugins.iter().flatten() {
             let target = spec.to_resolved()?;
             let repo = &target.plugin_repo;
             let plugin = entries
                 .remove(&repo.as_str())
                 .ok_or_else(|| anyhow!("Missing lock entry for {repo}"))?;
-            anyhow::ensure!(plugin.name == spec.get_name()?, "Name mismatch for {repo}");
-            anyhow::ensure!(plugin.source == target.source, "Source mismatch for {repo}");
-            plugin.check_pin(&target)?;
+            plugin.check_target(&target, &spec.get_name()?)?;
         }
         if let Some(repo) = entries.keys().min() {
             anyhow::bail!("Unexpected lock entry for {repo}");
@@ -295,9 +298,15 @@ pub(crate) fn copy_and_hash(
 }
 
 impl Plugin {
-    fn check_pin(&self, target: &crate::models::ResolvedInstallTarget) -> anyhow::Result<()> {
+    pub(crate) fn check_target(
+        &self,
+        target: &crate::models::ResolvedInstallTarget,
+        name: &str,
+    ) -> anyhow::Result<()> {
         use crate::resolver::RefKind;
         let repo = &self.repo;
+        anyhow::ensure!(self.name == name, "Name mismatch for {repo}");
+        anyhow::ensure!(self.source == target.source, "Source mismatch for {repo}");
         let sha = &self.commit_sha;
         if target.is_local {
             anyhow::ensure!(
