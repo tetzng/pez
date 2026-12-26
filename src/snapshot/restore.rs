@@ -69,6 +69,12 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
             ensure!(actual.remove(&asset).is_some(), "Missing fisher asset");
         }
     }
+    if data
+        .command
+        .is_some_and(super::history::Action::accepts_missing)
+    {
+        expected.retain(|key, _| actual.contains_key(key));
+    }
     ensure!(expected == actual, "Snapshot does not match its lockfile");
     Ok(())
 }
@@ -133,6 +139,7 @@ pub(super) fn run(name: &str, dry_run: bool) -> Result<()> {
     recovery::check()?;
     let dir = store(false)?.join(name);
     let data = manifest(&dir)?;
+    ensure!(data.command.is_none(), "Expected a named snapshot");
     validate(&dir, &data)?;
 
     let mut missing = Vec::new();
