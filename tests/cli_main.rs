@@ -1554,6 +1554,72 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
 }
 
 #[test]
+fn cli_snapshot_keeps_private_verified_copies_and_lists_only_this_setup() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let list = ["snapshot", "list", "--format", "json"];
+    let empty = run(&list);
+    assert_success(&empty, "empty snapshots");
+    assert_eq!(parse_json_stdout(&empty), serde_json::json!([]));
+    assert!(!config.exists() && !data.exists() && !fish.exists());
+
+    let plugin = make_local_plugin(root, "before");
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let asset = fish.join("conf.d/before.fish");
+    let text = fs::read_to_string(config.join("pez.toml")).unwrap();
+    fs::write(config.join("pez.toml"), format!("# PRIVATE_NOTE\n{text}")).unwrap();
+    fs::write(fish.join("config.fish"), "echo PRIVATE_FISH").unwrap();
+    let create = ["snapshot", "create", "before-update"];
+    for name in ["../escape", "with/slash", ".", "bad\nname", "auto-fake"] {
+        assert!(
+            !run(&["snapshot", "create", name]).status.success(),
+            "{name}"
+        );
+    }
+    let saved = run(&create);
+    assert_success(&saved, "create snapshot");
+    assert!(!output_text(&saved).contains("PRIVATE"));
+    assert!(!run(&create).status.success());
+    let snapshots = run(&list);
+    assert_success(&snapshots, "list");
+    let json = parse_json_stdout(&snapshots);
+    assert_eq!(json.as_array().unwrap().len(), 1);
+    assert_eq!(json[0]["name"], "before-update");
+    assert_eq!(json[0]["files"], 3);
+    assert!(!output_text(&snapshots).contains("PRIVATE"));
+    let dir = data.join(".pez+snapshots/before-update");
+    let files = fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| fs::read_to_string(entry.unwrap().path()).unwrap())
+        .collect::<Vec<_>>();
+    assert!(files.iter().any(|s| s.starts_with("# PRIVATE_NOTE")));
+    assert!(files.iter().any(|s| s == "echo installed\n"));
+    assert!(files.iter().all(|s| !s.contains("PRIVATE_FISH")));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o077, 0);
+    }
+    let other = run_pez(&list, &config, &data, &root.join("other"));
+    assert_eq!(parse_json_stdout(&other), serde_json::json!([]));
+
+    fs::write(&asset, "edited").unwrap();
+    assert!(!run(&["snapshot", "create", "edited"]).status.success());
+    fs::remove_file(&asset).unwrap();
+    assert!(!run(&["snapshot", "create", "missing"]).status.success());
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(fish.join("config.fish"), &asset).unwrap();
+        assert!(!run(&["snapshot", "create", "indirect"]).status.success());
+    }
+    assert_eq!(parse_json_stdout(&run(&list)), json);
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

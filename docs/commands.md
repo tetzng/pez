@@ -57,6 +57,32 @@ This check works before installing plugins. It cannot tell whether a
 branch or tag has moved. Use `pez verify` to check installed bytes and
 `pez list --outdated` to compare with upstream.
 
+## snapshot
+
+```fish
+pez snapshot create before-update
+pez snapshot list
+pez snapshot list --format json
+```
+
+Create a private, named copy of the current `pez.toml`, `pez-lock.toml`
+and installed files tracked by the lockfile. At least one state file must
+exist. The command checks each installed file against its recorded SHA-256
+and stops on missing, edited or unverified files, duplicate ownership or
+symlinks. It never runs hooks or fetches a repository.
+
+Start the name with an ASCII letter or digit. Other characters can also
+include hyphens or underscores. The prefix `auto-` is reserved. Existing
+names cannot be reused. Listing shows only snapshots for the current
+configuration and install directories. JSON includes the name, creation
+time in Unix seconds (`created_at`) and file count (`files`).
+
+Snapshots live under `.pez+snapshots` in the [pez data directory](configuration.md).
+They contain the original bytes, including comments and local paths.
+Keep that directory private and back it up before cleaning the cache.
+Named snapshots remain until you remove them. They do not include the Git
+cache, plugin sources, shell configuration or unmanaged files.
+
 ## plan
 
 ```sh

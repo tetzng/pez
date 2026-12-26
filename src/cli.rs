@@ -42,7 +42,21 @@ pub(crate) enum ConfigCommand {
 }
 
 #[derive(Subcommand, Debug)]
+pub(crate) enum SnapshotCommand {
+    #[command(about = "Save private copies of pez state and verified installed files")]
+    Create { name: String },
+    #[command(about = "List saved snapshots for the current setup")]
+    List {
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub(crate) enum Commands {
+    #[command(subcommand, about = "Save and inspect named backups")]
+    Snapshot(SnapshotCommand),
+
     /// Initialize pez
     Init,
 
