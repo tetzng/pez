@@ -608,7 +608,7 @@ fn cli_doctor_compares_fisher_records_without_trusting_paths() {
             .output()
             .unwrap()
     };
-    assert_success(&doctor(), "plugin lists do not prove ownership");
+
     let report = |output: &Output| {
         parse_json_stdout(output)
             .as_array()
@@ -618,6 +618,21 @@ fn cli_doctor_compares_fisher_records_without_trusting_paths() {
             .expect("fisher check")
             .clone()
     };
+    let unknown = doctor();
+    assert!(!unknown.status.success());
+    assert!(
+        report(&unknown)["details"]
+            .as_str()
+            .unwrap()
+            .contains("unknown")
+    );
+    for contents in ["", "plugin=SECRET", "plugin=SECRET file=/outside/SECRET"] {
+        fs::write(&records, contents).unwrap();
+        let incomplete = doctor();
+        assert!(!incomplete.status.success());
+        assert_eq!(report(&incomplete)["status"], "warn");
+        assert!(!output_text(&incomplete).contains("SECRET"));
+    }
     let inventory = "plugin=SECRET_INPUT file=~/fish%20config/conf.d/shared.fish file=~/fish%20config/themes/night%20sky.theme file=~/fish%20config/completions/pkg.fish file=~/fish%20config/functions/missing.fish file=/outside/SECRET_FILE";
     fs::write(&records, inventory).unwrap();
     let conflicts = doctor();
@@ -628,6 +643,7 @@ fn cli_doctor_compares_fisher_records_without_trusting_paths() {
     let details = check["details"].as_str().unwrap();
     for issue in [
         "conf.d/shared.fish (pez: local/shared)",
+        "outside the install target",
         "missing: themes/night sky.theme",
         "missing: completions/pkg.fish",
         "missing: functions/missing.fish",
@@ -643,6 +659,14 @@ fn cli_doctor_compares_fisher_records_without_trusting_paths() {
     )
     .unwrap();
     assert_success(&doctor(), "disjoint inventories");
+    fs::write(
+        &records,
+        "plugin=one file=~/fish%20config/functions/safe.fish\nplugin=SECRET commit=deadbee\n",
+    )
+    .unwrap();
+    let partial = doctor();
+    assert_eq!(report(&partial)["status"], "warn");
+    assert!(!output_text(&partial).contains("SECRET"));
 
     fs::write(
         &records,
@@ -657,6 +681,46 @@ fn cli_doctor_compares_fisher_records_without_trusting_paths() {
         fs::remove_file(&records).unwrap();
         std::os::unix::fs::symlink(fish.join("fish_plugins"), &records).unwrap();
         assert_eq!(report(&doctor())["status"], "warn");
+    }
+}
+
+#[test]
+fn cli_doctor_checks_fisher_directory_claims_without_traversing_them() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let plugin = root.join("example");
+    let nested = plugin.join("functions/group");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("helper.fish"), "echo hello").unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    fs::write(fish.join("config.fish"), "pez activate fish | source\n").unwrap();
+    let group = fish.join("functions/group");
+    fs::write(
+        fish.join("fisher_records"),
+        format!(
+            "plugin=x file={}\n",
+            group.display().to_string().replace(' ', "%20")
+        ),
+    )
+    .unwrap();
+    assert_success(&run(&["status", "--strict"]), "strict status");
+    for present in [true, false] {
+        if !present {
+            fs::rename(&group, fish.join("aside")).unwrap();
+        }
+        let out = run(&["doctor", "--strict"]);
+        assert!(!out.status.success());
+        let text = output_text(&out);
+        assert!(
+            text.contains("listed by both managers") && text.contains("local/example"),
+            "{text}"
+        );
+        assert!(
+            text.contains(if present { "regular file" } else { "missing:" }),
+            "{text}"
+        );
     }
 }
 

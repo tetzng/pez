@@ -91,9 +91,14 @@ Either record could be stale. Use `pez files --all` with an existing
 lockfile. Both `pez verify` and `pez status --strict` can pass while
 `pez doctor --strict` warns that both managers claim the same files.
 
-An absent or empty inventory cannot establish ownership. Check your full
-backup even if the path check looks clear. A custom `fisher_path`, a
-directory listed as an asset or a [failed inventory write](https://github.com/jorgebucaran/fisher/issues/846)
+A nonempty `fish_plugins` without records raises an unknown ownership
+warning even in a clean setup. This is expected if you copied only the
+list for a trial. An empty inventory also raises a warning. Compare the
+full backup manually. Only after confirming that Fisher has never owned
+files in the new target, keep the trial copy of the list outside that
+target and rerun `pez doctor --strict`. Leave the original setup intact.
+
+A custom `fisher_path`, a directory listed as an asset or a [failed inventory write](https://github.com/jorgebucaran/fisher/issues/846)
 can leave files outside the scope of a snapshot. If files have already
 disappeared, inspect `pez verify` and preview repairs with `pez doctor --fix`
 before restoring anything.
