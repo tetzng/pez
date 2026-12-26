@@ -327,13 +327,7 @@ fn backup(
         !dest.try_exists()? && !dest.is_symlink(),
         "Snapshot already exists"
     );
-    let mut builder = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        builder.permissions(fs::Permissions::from_mode(0o700));
-    }
-    let temp = builder.prefix(".saving-").tempdir_in(&root)?;
+    let temp = private_dir(&root, ".saving-")?;
     let mut data = capture(Some(temp.path()), command)?;
     if fisher {
         save_fisher(&mut data, temp.path())?;
@@ -348,4 +342,14 @@ fn backup(
     file.sync_all()?;
     fs::rename(temp.path(), &dest)?;
     Ok((dest, data))
+}
+
+fn private_dir(root: &Path, prefix: &str) -> Result<tempfile::TempDir> {
+    let mut builder = tempfile::Builder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    Ok(builder.prefix(prefix).tempdir_in(root)?)
 }

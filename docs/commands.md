@@ -89,6 +89,7 @@ incomplete operation before continuing. See [interrupted operations](configurati
 
 ```fish
 pez rollback --dry-run
+pez rollback --apply <ID>
 ```
 
 Preview the last [recorded operation](#history) that changed pez state,
@@ -101,6 +102,15 @@ must match the recorded backup. The current configuration, lockfile,
 file hashes and permission modes must match the recorded result.
 An untracked file at a path to restore also blocks rollback. The report
 does not include changes to cached repositories or hook side effects.
+
+Running `pez rollback` without arguments also previews the changes. Pass
+the exact ID from that preview to `--apply`. pez rechecks the files,
+records a new backup even if history is now disabled and restores the
+previous state without running hooks. Review `pez status` and `pez verify`
+afterward. The new backup lets you reverse the rollback by previewing
+again and applying the new ID. Old IDs cannot select earlier operations.
+Only use backups you trust. Restored startup scripts can run in future
+fish sessions.
 
 ## snapshot
 

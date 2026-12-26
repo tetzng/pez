@@ -70,6 +70,10 @@ impl Recovery {
         Ok(recovery)
     }
 
+    pub(crate) fn preserve(&mut self) {
+        self.dir.disable_cleanup(true);
+    }
+
     pub(crate) fn state_saved(&self, lock_path: &Path) {
         if let Err(err) = self.record("state-saved", lock_path, None) {
             tracing::warn!("Could not record a completed state write: {err}");
