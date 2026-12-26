@@ -252,9 +252,8 @@ pub(crate) struct PruneArgs {
     #[arg(short, long)]
     pub(crate) force: bool,
 
-    /// Dry run without actually removing any files
-    #[arg(long)]
-    pub(crate) dry_run: bool,
+    #[command(flatten)]
+    pub(crate) preview: PreviewArgs,
 
     /// Confirm all prompts
     #[arg(short, long)]

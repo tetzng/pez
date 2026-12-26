@@ -558,6 +558,7 @@ never substitutes the default branch for an explicit branch, tag or commit.
 
 ```sh
 pez prune [OPTIONS]
+pez prune --dry-run --format json
 ```
 
 Removes plugins that exist in `pez-lock.toml` but are no longer listed in
@@ -568,7 +569,8 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `-f`, `--force` | Remove recorded files even if the cached repository is missing. |
-| `--dry-run` | Print what would be removed. |
+| `--dry-run` | Print the removal plan on standard output. |
+| `--format json` | Print the dry run as JSON using the same plan format as `install --prune`. |
 | `-y`, `--yes` | Confirm prompts. |
 
 When `plugins` is missing or set to `[]`, both `pez prune` and
@@ -577,6 +579,10 @@ When `plugins` is missing or set to `[]`, both `pez prune` and
 `--force` only allows removal when a cached repository is missing.
 Modified or unverified files still block removal. The preview runs the same
 file and path checks before listing removals. See [verify](#verify).
+A missing cache without `--force` produces a `skip`. A `blocked` entry
+prevents the batch from starting and makes the preview exit unsuccessfully.
+The JSON field `requires_confirmation` indicates whether the real command
+would ask before pruning everything.
 Use `pez prune --dry-run` to preview or `pez prune --yes` to confirm
 in a script.
 

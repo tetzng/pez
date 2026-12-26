@@ -30,13 +30,11 @@ pub(crate) async fn run(args: &PruneArgs) -> anyhow::Result<()> {
         lock_file_path: &lock_file_path,
     };
 
-    if args.dry_run {
-        info!("{}Starting dry run prune process...", Emoji("🔍 ", ""));
-        dry_run(args.force, &mut ctx)?;
-        info!(
-            "{}Dry run completed. No files have been removed.",
-            Emoji("🎉 ", "")
-        );
+    if args.preview.dry_run {
+        crate::recovery::check()?;
+        let mut plan = preview(args.force, ctx.config, ctx.lock_file)?;
+        plan.requires_confirmation &= !args.yes;
+        plan.report(&args.preview)?;
     } else {
         info!("{}Starting prune process...", Emoji("🔍 ", ""));
         prune_parallel(args.force, args.yes, &mut ctx).await?;
@@ -239,59 +237,29 @@ where
     Ok(())
 }
 
-fn dry_run(force: bool, ctx: &mut PruneContext) -> anyhow::Result<()> {
-    let remove_plugins = find_unused_plugins(ctx.config, ctx.lock_file)?;
-    if !remove_plugins.is_empty() {
-        warn_if_empty(ctx.config);
-    }
+pub(super) fn preview(
+    force: bool,
+    config: &config::Config,
+    lock: &LockFile,
+) -> anyhow::Result<crate::plan::Plan> {
+    use crate::plan::{Change, Plan};
 
-    ctx.lock_file
-        .check_prune(&remove_plugins, ctx.fish_config_dir, ctx.data_dir)?;
-    info!("{}Plugins that would be removed:", Emoji("🐟 ", ""));
-    remove_plugins.iter().for_each(|plugin| {
-        info!("  - {}", &plugin.repo);
-    });
-
-    for plugin in remove_plugins {
-        let repo_path = ctx.data_dir.join(plugin.repo.as_str());
-        if !repo_path.exists() {
-            let path_display = repo_path.display();
-            warn!(
-                "{} {} Repository directory at {} does not exist.",
-                Emoji("🚧 ", ""),
-                crate::utils::label_warning(),
-                path_display
-            );
-
-            if !force {
-                info!(
-                    "{}Detected plugin files based on pez-lock.toml:",
-                    Emoji("📄 ", ""),
-                );
-
-                plugin.files.iter().for_each(|file| {
-                    let dest_path = file.get_path(ctx.fish_config_dir);
-                    info!("   - {}", dest_path.display());
-                });
-                info!("If you want to remove these files, use the --force flag.");
-                continue;
-            }
-        }
-
-        info!(
-            "{}Plugin files that would be removed based on pez-lock.toml:",
-            Emoji("🗑️  ", ""),
-        );
-        plugin.files.iter().for_each(|file| {
-            let dest_path = file.get_path(ctx.fish_config_dir);
-            if dest_path.exists() {
-                let path_display = dest_path.display();
-                info!("   - {}", path_display);
-            }
+    let unused = find_unused_plugins(config, lock)?;
+    let requires_confirmation = !unused.is_empty() && warn_if_empty(config);
+    let mut changes = Vec::new();
+    for plugin in unused {
+        let repo = &plugin.repo;
+        changes.push(match super::uninstall::preview_removal(repo, lock, force) {
+            Ok(change) => change,
+            Err(("missing_cache", _)) => Change::new(repo, "skip"),
+            Err(blocker) => Change::blocked(repo, blocker),
         });
     }
-
-    Ok(())
+    Ok(Plan {
+        operation: "prune",
+        requires_confirmation,
+        changes,
+    })
 }
 
 #[cfg(test)]
@@ -1098,65 +1066,41 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_prune_dry_run() {
-        let mut test_env = TestEnvironmentSetup::new();
-        let test_data = TestDataBuilder::new().build();
-        test_env.setup_config(config::Config {
-            plugins: Some(vec![test_data.used_plugin_spec]),
+    #[tokio::test]
+    async fn prune_preview_selects_only_unused_and_skips_missing_caches() {
+        let mut env = TestEnvironmentSetup::new();
+        let data = TestDataBuilder::new().build();
+        env.setup_config(config::Config {
+            plugins: Some(vec![data.used_plugin_spec]),
         });
-        test_env.setup_lock_file(LockFile {
+        env.setup_lock_file(LockFile {
             version: 1,
-            plugins: vec![test_data.used_plugin, test_data.unused_plugin],
+            plugins: vec![data.used_plugin, data.unused_plugin],
         });
-        test_env.setup_data_repo(test_env.lock_file.as_ref().unwrap().get_plugin_repos());
-
-        let mut ctx = test_env.create_context();
-        let (logs, result) = capture_logs(|| dry_run(false, &mut ctx));
-        assert!(result.is_ok());
-
-        let saved_lock_file = lock_file::load(ctx.lock_file_path).unwrap();
+        let report = |env: &TestEnvironmentSetup| {
+            let plan = preview(
+                false,
+                env.config.as_ref().unwrap(),
+                env.lock_file.as_ref().unwrap(),
+            )
+            .unwrap();
+            serde_json::to_value(plan).unwrap()
+        };
+        let (logs, skipped) =
+            with_env_async(&env, || async { capture_logs(|| report(&env)) }).await;
+        assert!(logs.join("\n").contains("Repository directory at"));
+        assert_eq!(skipped["changes"][0]["action"], "skip");
+        env.setup_data_repo(env.lock_file.as_ref().unwrap().get_plugin_repos());
+        let planned = with_env_async(&env, || async { report(&env) }).await;
+        assert_eq!(planned["changes"].as_array().unwrap().len(), 1);
+        assert_eq!(planned["changes"][0]["repo"], "owner/unused-repo");
+        assert_eq!(planned["changes"][0]["action"], "remove");
         assert_eq!(
-            saved_lock_file.plugins.len(),
-            2,
-            "No plugins should be removed"
+            lock_file::load(&env.lock_file_path).unwrap().plugins.len(),
+            2
         );
-        assert!(
-            fs::metadata(ctx.data_dir.join("owner/unused-repo")).is_ok(),
-            "Unused repo directory should still exist"
-        );
-        assert!(
-            fs::metadata(ctx.data_dir.join("owner/used-repo")).is_ok(),
-            "Used repo directory should still exist"
-        );
-
-        let joined = logs.join("\n");
-        assert!(joined.contains("Plugins that would be removed:"));
-        assert!(joined.contains("owner/unused-repo"));
-        assert!(!joined.contains("owner/used-repo"));
-        assert!(!joined.contains("Repository directory at"));
-        assert!(!joined.contains("\u{1b}["));
-    }
-
-    #[test]
-    fn dry_run_warns_when_repo_missing_without_force() {
-        let mut test_env = TestEnvironmentSetup::new();
-        let test_data = TestDataBuilder::new().build();
-        test_env.setup_config(config::Config {
-            plugins: Some(vec![test_data.used_plugin_spec]),
-        });
-        test_env.setup_lock_file(LockFile {
-            version: 1,
-            plugins: vec![test_data.used_plugin, test_data.unused_plugin],
-        });
-
-        let mut ctx = test_env.create_context();
-        let (logs, result) = capture_logs(|| dry_run(false, &mut ctx));
-        assert!(result.is_ok());
-
-        let joined = logs.join("\n");
-        assert!(joined.contains("Repository directory at"));
-        assert!(joined.contains("If you want to remove these files, use the --force flag."));
+        assert!(env.data_dir.join("owner/unused-repo").is_dir());
+        assert!(env.data_dir.join("owner/used-repo").is_dir());
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -1176,7 +1120,7 @@ mod tests {
 
         let args = PruneArgs {
             force: false,
-            dry_run: false,
+            preview: Default::default(),
             yes: true,
         };
 
