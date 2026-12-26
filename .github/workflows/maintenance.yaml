@@ -31,3 +31,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -B .github/maintenance/dependabot.py | tee -a "$GITHUB_STEP_SUMMARY"
+  pins:
+    name: Review tool and Nix pins
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare pinned versions with upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B .github/maintenance/pins.py
