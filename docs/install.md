@@ -169,6 +169,7 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
   shellcheck .github/check.sh
   zizmor --strict-collection .
   python3 -B -m unittest discover -s .github/release
+  python3 -B -m unittest discover -s .github/maintenance
 '
 ```
 
@@ -179,6 +180,18 @@ path to pin new actions to full commit SHAs.
 with a bare `*` requirement, registries other than crates.io, and Git sources.
 Its [license list](../deny.toml) covers the current workspace dependencies.
 Review any new license requirements before expanding the list.
+
+The daily [Maintenance workflow](../.github/workflows/maintenance.yaml)
+checks the Cargo and GitHub Actions queues independently. It fails when a
+successful Dependabot root scan is missing for seven days, a PR has been
+open for 14 days or five bot PRs are open for one ecosystem. A week covers
+weekends and short outages. The longer PR window allows time for review.
+The five-PR warning uses the [default version update limit](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#open-pull-requests-limit).
+Security updates have a separate limit but can share branch names, so
+confirm capacity in [Dependabot](https://github.com/tetzng/pez/network/updates).
+Review open PRs and check for paused updates or changes to the scan names.
+Individual PR refreshes do not count as root scans. Run the workflow
+manually on `main` to recheck. It never updates or closes PRs.
 
 The Actions policy allows the exact commit of `actions/attest` pinned in
 the [release workflow](../.github/workflows/release.yml). When upgrading
