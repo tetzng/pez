@@ -1,7 +1,8 @@
 # Install and Build
 
 Already using pez? [Read the upgrade notes](upgrading.md) before changing
-installed plugins.
+installed plugins. This guide covers 0.7.0. Check `pez --version` after
+installation. Homebrew and GitHub Releases can lag behind this checkout.
 
 ## Requirements
 
@@ -64,17 +65,16 @@ of truth. After verification, place `pez` or `pez.exe` on your `PATH`.
 
 ## Install with Cargo
 
-When the crate is published to crates.io:
+From this repository checkout, use the checked-in dependency versions.
 
 ```sh
-cargo install pez
+cargo install --locked --path .
+pez --version
 ```
 
-From this repository checkout:
-
-```sh
-cargo install --path .
-```
+`cargo install pez` installs the [crates.io version](https://crates.io/crates/pez),
+which can be older than the latest GitHub release. Use the documentation
+for the version printed by `pez --version`.
 
 ## Run with Nix
 
@@ -240,7 +240,7 @@ Download the `release-assets` artifact and run `sha256sum --check sha256.sum`
 in the extracted directory to verify the archives and source tarball.
 
 To publish, tag a trusted commit with `v` followed by the exact version in
-`Cargo.toml`, for example `v0.6.0`. A separate job attests each file in
+`Cargo.toml`, for example `v0.7.0`. A separate job attests each file in
 `release-assets` before publication. Only that job has `id-token: write`
 and `attestations: write`. The attestation remains in
 [Sigstore's public transparency log](https://docs.github.com/en/actions/concepts/security/artifact-attestations)

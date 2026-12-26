@@ -73,7 +73,11 @@ fn command_reference_matches_clap() {
 
 #[test]
 fn documented_shell_examples_parse_without_running_them() {
-    for (path, doc) in [("README.md", README), ("docs/commands.md", REFERENCE)] {
+    for (path, doc) in [
+        ("README.md", README),
+        ("docs/commands.md", REFERENCE),
+        ("docs/install.md", include_str!("../../docs/install.md")),
+    ] {
         let mut shell = false;
         let mut parsed = false;
         for (n, line) in doc.lines().enumerate() {
@@ -95,8 +99,17 @@ fn documented_shell_examples_parse_without_running_them() {
             let argv = example
                 .split_ascii_whitespace()
                 .take_while(|s| !matches!(*s, "|" | ">" | "#"));
-            Cli::try_parse_from(argv)
-                .unwrap_or_else(|err| panic!("{path}:{} {line}\n{err}", n + 1));
+            let result = Cli::try_parse_from(argv);
+            if line == "pez --version" {
+                let version = result.unwrap_err();
+                assert_eq!(version.kind(), clap::error::ErrorKind::DisplayVersion);
+                assert_eq!(
+                    version.to_string().trim(),
+                    concat!("pez ", env!("CARGO_PKG_VERSION"))
+                );
+            } else {
+                result.unwrap_or_else(|err| panic!("{path}:{} {line}\n{err}", n + 1));
+            }
             parsed = true;
         }
         assert!(parsed, "No examples checked in {path}");
