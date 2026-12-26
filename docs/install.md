@@ -7,8 +7,10 @@ installed plugins.
 
 - A prebuilt `pez` binary does not require Cargo.
 - Cargo is required for `cargo install` and source builds.
-- The fish shell is required to use installed plugins and to source the
-  activation code.
+- Use fish 3.7 or 4.x for shell activation. CI runs the wrapper on
+  [Ubuntu 24.04's fish 3.7](https://packages.ubuntu.com/noble/fish) and
+  the current Ubuntu and Homebrew packages. Each job reports its exact
+  fish version. Individual plugins may require a newer shell.
 - Nix is optional.
 
 ## Install with Homebrew
