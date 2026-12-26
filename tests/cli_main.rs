@@ -3139,6 +3139,54 @@ fn cli_lock_check_tracks_the_resolved_selector_across_reinstalls_and_upgrades() 
 }
 
 #[test]
+fn cli_ambiguous_version_warns_and_keeps_branch_precedence() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("owner/plugin");
+    let tag = commit_plugin(&path, "tag");
+    let branch = commit_plugin(&path, "branch");
+    let repo = git2::Repository::open(&path).unwrap();
+    let target = repo
+        .find_object(git2::Oid::from_str(&tag).unwrap(), None)
+        .unwrap();
+    repo.tag_lightweight("main", &target, false).unwrap();
+    let url = url::Url::from_file_path(&path).unwrap();
+    let config = root.join("pez.toml");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    let set = |kind: &str| {
+        fs::write(
+            &config,
+            format!("[[plugins]]\nurl = '{url}'\n{kind} = 'main'\n"),
+        )
+        .unwrap()
+    };
+    for (kind, expected) in [("branch", &branch), ("tag", &tag), ("version", &branch)] {
+        set(kind);
+        let out = run(&["--quiet", "install", "--dry-run", "--format", "json"]);
+        assert_success(&out, kind);
+        assert_eq!(
+            parse_json_stdout(&out)["changes"][0]["to"].as_str(),
+            Some(expected.as_str())
+        );
+        let warning = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(
+            warning.contains("both a branch and a tag"),
+            kind == "version"
+        );
+        assert!(!warning.contains(url.as_str()));
+    }
+    assert_success(&run(&["install"]), "install by version");
+    let compare = || run(&["list", "--outdated", "--format", "json"]);
+    let cached = compare();
+    assert_success(&cached, "compare with both refs");
+    assert!(String::from_utf8_lossy(&cached.stderr).contains("using the branch"));
+    repo.tag_delete("main").unwrap();
+    let deleted = compare();
+    assert_success(&deleted, "compare without a remote tag");
+    assert!(!output_text(&deleted).contains("both a branch and a tag"));
+}
+
+#[test]
 fn cli_upgrade_keeps_a_pin_when_a_tag_moves() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

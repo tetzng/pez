@@ -198,6 +198,15 @@ impl RefSet<'_> {
 
     fn version(&self, version: &str) -> anyhow::Result<String> {
         if let Some(commit) = self.lookup(self.branches, version)? {
+            if self
+                .repo
+                .find_reference(&format!("{}{version}", self.tags))
+                .is_ok()
+            {
+                tracing::warn!(
+                    "{version:?} is both a branch and a tag. pez is using the branch. Set branch or tag explicitly in pez.toml."
+                );
+            }
             return Ok(commit);
         }
         let mut tags = Vec::new();
