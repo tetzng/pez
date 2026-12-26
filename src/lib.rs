@@ -84,6 +84,7 @@ pub async fn run() -> anyhow::Result<()> {
 
 async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
     match command {
+        cli::Commands::Rollback { .. } => snapshot::rollback::run()?,
         cli::Commands::History { format } => snapshot::history::show(format.is_some())?,
         cli::Commands::Snapshot(command) => snapshot::run(command)?,
         cli::Commands::Init => {

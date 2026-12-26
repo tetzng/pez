@@ -1,5 +1,6 @@
 pub(crate) mod history;
 mod restore;
+pub(crate) mod rollback;
 
 use crate::{cli::SnapshotCommand, config, lock_file, utils};
 use anyhow::{Context, Result, ensure};
@@ -60,7 +61,7 @@ impl Key {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Saved {
     key: Key,

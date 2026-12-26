@@ -85,6 +85,23 @@ for the current setup and expires those older than 30 days. Each backup
 is a full copy. Named and incomplete backups are exempt. Inspect any
 incomplete operation before continuing. See [interrupted operations](configuration.md#interrupted-operations).
 
+## rollback
+
+```fish
+pez rollback --dry-run
+```
+
+Preview the last [recorded operation](#history) that changed pez state,
+including a partially successful batch. Skipped attempts and failed
+commands without changes do not hide the last change. An incomplete
+operation blocks rollback until reviewed.
+
+The preview lists files to restore, replace or remove. The saved bytes
+must match the recorded backup. The current configuration, lockfile,
+file hashes and permission modes must match the recorded result.
+An untracked file at a path to restore also blocks rollback. The report
+does not include changes to cached repositories or hook side effects.
+
 ## snapshot
 
 ```fish

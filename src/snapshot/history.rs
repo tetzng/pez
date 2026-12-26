@@ -26,6 +26,8 @@ pub(super) enum Action {
 struct Completed {
     success: bool,
     changed: bool,
+    #[serde(default)]
+    before: String,
     after: String,
 }
 
@@ -71,9 +73,11 @@ impl Backup {
             "Setup changed during operation"
         );
         let after = fingerprint(&current)?;
+        let before = fingerprint(&self.data)?;
         let completed = Completed {
             success,
-            changed: after != fingerprint(&self.data)?,
+            changed: after != before,
+            before,
             after,
         };
         utils::create_state_file(
@@ -162,6 +166,28 @@ pub(crate) fn show(json: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+pub(super) fn latest_change() -> Result<(String, Manifest, Manifest)> {
+    let entry = entries()?
+        .into_iter()
+        .find(|entry| !matches!(entry.outcome, "unchanged" | "failed"))
+        .context("No recorded changes to roll back")?;
+    let dir = store(false)?.join(&entry.id);
+    let outcome =
+        outcome(&dir)?.context("Latest operation is incomplete. Inspect recovery records first")?;
+    let before = manifest(&dir)?;
+    ensure!(
+        before.command.is_some() && fingerprint(&before)? == outcome.before,
+        "Invalid backup or missing original fingerprint"
+    );
+    super::restore::validate(&dir, &before)?;
+    let current = capture(None, None)?;
+    ensure!(
+        fingerprint(&current)? == outcome.after,
+        "Current files or settings have changed since this operation"
+    );
+    Ok((entry.id, before, current))
 }
 
 fn expire(now: u64) -> Result<()> {
