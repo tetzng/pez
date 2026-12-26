@@ -314,6 +314,10 @@ For both `pez.toml` and `pez-lock.toml`, a missing file triggers a warning.
 An unreadable or invalid file triggers an error. Other checks cover fish
 directories, activation, install layout, missing target files, duplicate
 destinations, and theme assets. Only remote plugins require cached repositories.
+The `repos` check compares the checkout origin and HEAD with each lock
+entry without fetching. Missing checkouts and mismatches cause warnings.
+Unreadable, invalid or unsafe checkouts cause errors. The report omits
+remote URLs. A matching HEAD alone cannot detect edits to cached files.
 The `file_integrity` check warns about missing or unverified files and reports
 modified or unsafe files as errors. Use [`pez verify`](#verify) for a report
 on each file.

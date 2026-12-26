@@ -57,6 +57,63 @@ fn setup_fetch_options(callbacks: RemoteCallbacks<'static>) -> FetchOptions<'sta
     fetch_options
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CacheStatus {
+    Ready,
+    Missing,
+    OriginMismatch,
+    RevisionMismatch,
+    Invalid,
+    Unsafe,
+}
+
+impl CacheStatus {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Ready => "ready",
+            Self::Missing => "missing",
+            Self::OriginMismatch => "origin mismatch",
+            Self::RevisionMismatch => "revision mismatch",
+            Self::Invalid => "invalid",
+            Self::Unsafe => "unsafe",
+        }
+    }
+}
+
+pub(crate) fn cache_status(root: &path::Path, plugin: &crate::lock_file::Plugin) -> CacheStatus {
+    let path = root.join(plugin.repo.as_str());
+    if crate::utils::check_managed_path(root, &path).is_err() {
+        return CacheStatus::Unsafe;
+    }
+    match path.try_exists() {
+        Ok(false) => return CacheStatus::Missing,
+        Err(_) => return CacheStatus::Invalid,
+        Ok(true) => {}
+    }
+    if path.join(".git").is_symlink() {
+        return CacheStatus::Unsafe;
+    }
+    inspect_checkout(&path, plugin).unwrap_or(CacheStatus::Invalid)
+}
+
+fn inspect_checkout(
+    path: &path::Path,
+    plugin: &crate::lock_file::Plugin,
+) -> anyhow::Result<CacheStatus> {
+    let repo = git2::Repository::open(path)?;
+    let workdir = repo.workdir().context("Missing checkout")?;
+    if workdir.canonicalize()? != path.canonicalize()? {
+        return Ok(CacheStatus::Invalid);
+    }
+    if repo.find_remote("origin")?.url()? != plugin.source {
+        return Ok(CacheStatus::OriginMismatch);
+    }
+    if !get_latest_commit_sha(&repo)?.eq_ignore_ascii_case(&plugin.commit_sha) {
+        return Ok(CacheStatus::RevisionMismatch);
+    }
+    Ok(CacheStatus::Ready)
+}
+
 pub(crate) fn get_latest_commit_sha(repo: &git2::Repository) -> Result<String, git2::Error> {
     let commit = repo.head()?.peel_to_commit()?;
 

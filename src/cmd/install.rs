@@ -442,38 +442,26 @@ fn restore_locked(offline: bool) -> anyhow::Result<()> {
             plan.add_locked(path::Path::new(&plugin.source), plugin)?;
             continue;
         }
-        let path = data.join(id.as_str());
-        utils::check_managed_path(&data, &path)?;
-        if path.try_exists()? {
-            let repo = git2::Repository::open(&path)
-                .with_context(|| format!("Cannot open cache for {id}"))?;
-            let origin = repo
-                .find_remote("origin")
-                .with_context(|| format!("Missing cache origin for {id}"))?;
-            anyhow::ensure!(
-                repo.workdir().map(fs::canonicalize).transpose()?.as_ref()
-                    == Some(&path.canonicalize()?)
-                    && origin.url()? == plugin.source
-                    && git::get_latest_commit_sha(&repo)?.eq_ignore_ascii_case(&plugin.commit_sha),
-                "Cached checkout does not match the locked source and commit for {id}"
-            );
-            plan.add_locked(&path, plugin)?;
-        } else {
-            anyhow::ensure!(
-                !offline,
-                "Missing cache for {id}. Run `pez install --locked` with network access first"
-            );
-            let entry = prepare_plugin_from_resolved(
-                &plugin.name,
-                &target,
-                Some(plugin),
-                false,
-                &data,
-                ExistingRepoPolicy::InstallAll,
-            )?
-            .with_context(|| format!("Cache changed while restoring {id}"))?;
-            plan.add_locked(entry.source_dir(), plugin)?;
-            checkouts.push(entry);
+        match git::cache_status(&data, plugin) {
+            git::CacheStatus::Ready => plan.add_locked(&data.join(id.as_str()), plugin)?,
+            git::CacheStatus::Missing => {
+                anyhow::ensure!(
+                    !offline,
+                    "Missing cache for {id}. Run `pez install --locked` with network access first"
+                );
+                let entry = prepare_plugin_from_resolved(
+                    &plugin.name,
+                    &target,
+                    Some(plugin),
+                    false,
+                    &data,
+                    ExistingRepoPolicy::InstallAll,
+                )?
+                .with_context(|| format!("Cache changed while restoring {id}"))?;
+                plan.add_locked(entry.source_dir(), plugin)?;
+                checkouts.push(entry);
+            }
+            state => anyhow::bail!("Cannot restore {id} from cache ({})", state.label()),
         }
     }
     if checkouts.is_empty() && plan.is_empty() {
