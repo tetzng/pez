@@ -258,6 +258,10 @@ without adding it to the config. Use `pez install` to add a new plugin.
 Rules:
 
 - Local path plugins are skipped.
+- Both `list --outdated` and `upgrade` check the cached checkout and its
+  origin against the lockfile before contacting the remote. Upgrades
+  also require the configured source to agree and the checkout to be at
+  the locked commit. Run `pez status` to inspect a mismatch.
 - `version`, `branch`, `tag`, and `commit` selectors in `pez.toml` are
   respected.
 - If an explicit `tag` points to a different commit than the lockfile,
