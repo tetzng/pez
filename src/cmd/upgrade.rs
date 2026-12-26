@@ -144,6 +144,7 @@ fn resolve_upgrade_commit(
         .with_context(|| format!("failed to resolve requested ref for plugin {plugin_repo}"))
 }
 
+pub(crate) mod diff;
 mod preview;
 pub(super) use preview::preview_change;
 

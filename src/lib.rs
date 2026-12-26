@@ -101,6 +101,7 @@ pub async fn run() -> anyhow::Result<()> {
         cli::Commands::Uninstall(args) => {
             cmd::uninstall::run(args).await?;
         }
+        cli::Commands::Diff(args) => cmd::upgrade::diff::run(args).await?,
         cli::Commands::Upgrade(args) => {
             cmd::upgrade::run(args).await?;
         }
