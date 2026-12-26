@@ -919,6 +919,99 @@ fn cli_requires_explicit_review_of_existing_unverified_files() {
 }
 
 #[test]
+fn cli_diff_reviews_only_managed_assets_without_running_them() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let origin = root.join("owner/plugin");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    fs::create_dir_all(origin.join("conf.d")).unwrap();
+    let repo = git2::Repository::init(&origin).unwrap();
+    let old = Path::new("conf.d/old.fish");
+    let new = Path::new("conf.d/new.fish");
+    let marker = root.join("executed");
+    fs::write(origin.join(old), "echo old\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(old).unwrap();
+    index.write().unwrap();
+    let first = commit_plugin(&origin, "echo initial\n");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!("[[plugins]]\nurl = '{url}'\n"),
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install"]), "initial install");
+    let lock = root.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let cached = git2::Repository::open(data.join("owner/plugin")).unwrap();
+    fs::remove_file(origin.join(old)).unwrap();
+    fs::write(
+        origin.join(new),
+        format!("touch '{}'\necho \x1b[2J\n", marker.display()),
+    )
+    .unwrap();
+    fs::write(origin.join("README.md"), "unmanaged text").unwrap();
+    let binary = Path::new("functions/binary.fish");
+    fs::write(origin.join(binary), b"\0binary secret").unwrap();
+    index.add_path(binary).unwrap();
+    index.remove_path(old).unwrap();
+    index.add_path(new).unwrap();
+    index.add_path(Path::new("README.md")).unwrap();
+    index.write().unwrap();
+    let second = commit_plugin(&origin, "echo updated\n");
+    let diff = |args: &[&str]| {
+        let out = run(args);
+        assert_success(&out, "diff");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let all = diff(&["diff", "owner/plugin"]);
+    for part in [
+        &first[..],
+        &second,
+        "-echo initial",
+        "+echo updated",
+        "-echo old",
+        "+touch",
+        "conf.d/new.fish",
+    ] {
+        assert!(all.contains(part), "{part} missing from {all}");
+    }
+    assert!(!all.contains("unmanaged text") && !all.contains('\x1b'));
+    assert!(
+        all.contains("functions/binary.fish  binary") && !all.contains("binary secret"),
+        "{all}"
+    );
+    let startup = diff(&["diff", "--conf-d"]);
+    assert!(
+        startup.contains("new.fish")
+            && startup.contains("old.fish")
+            && !startup.contains("functions/")
+    );
+    let stat = diff(&["diff", "owner/plugin", "--stat"]);
+    assert!(
+        stat.contains("+1 -1") && stat.contains("functions/plugin.fish") && !stat.contains("echo"),
+        "{stat}"
+    );
+    let short = diff(&["diff", "--stat", "--conf-d"]);
+    assert!(short.contains("conf.d/new.fish") && !short.contains("functions/"));
+    assert!(!marker.exists() && !fish.join(new).exists());
+    assert_eq!(fs::read_to_string(fish.join(old)).unwrap(), "echo old\n");
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_eq!(cached.head().unwrap().target().unwrap().to_string(), first);
+    assert!(
+        cached
+            .find_commit(git2::Oid::from_str(&second).unwrap())
+            .is_err()
+    );
+    fs::write(fish.join(old), "PRIVATE_LOCAL_EDIT").unwrap();
+    let blocked = run(&["diff", "owner/plugin"]);
+    assert!(!blocked.status.success());
+    assert!(!output_text(&blocked).contains("PRIVATE_LOCAL_EDIT"));
+}
+
+#[test]
 fn cli_plan_combines_installs_upgrades_and_pruning() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

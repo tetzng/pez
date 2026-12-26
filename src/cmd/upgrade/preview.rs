@@ -63,7 +63,7 @@ pub(in crate::cmd) async fn preview_change(
     }
 }
 
-fn plan_upgrade(
+pub(super) fn plan_upgrade(
     upgrade: &Upgrade<'_>,
     root: &Path,
     lock: &mut LockFile,

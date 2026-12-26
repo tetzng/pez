@@ -329,6 +329,35 @@ a mismatched checkout or an unavailable revision. A `file_conflict`
 blocks unsafe replacements. The real command repeats the checks.
 Pin the reviewed commit in `pez.toml` to avoid a moving target.
 
+## diff
+
+```sh
+pez diff owner/plugin
+pez diff --conf-d
+pez diff --stat --conf-d owner/plugin
+```
+
+Review the proposed Git upgrade without applying it. With no arguments,
+pez checks configured plugins. Local paths and up-to-date plugins follow
+the same skip rules as `upgrade`. Candidate selection can contact the
+remote and uses the same temporary checkout as `upgrade --dry-run`.
+No candidate files are sourced.
+
+Each comparison identifies both commits. The patch covers only the
+assets pez would install, replace or remove. Missing installed files
+appear as additions. Files with identical bytes are omitted. Binary files
+are identified without printing their contents. Unsafe, modified and
+unverified installed files block the comparison. Use `pez verify` to
+inspect those paths first.
+
+- `--conf-d` restricts the output to startup files.
+- `--stat` reports line additions and deletions per file without printing
+  the code. Both options can be combined.
+
+This output is for review. Control characters are escaped for display.
+To keep a moving branch or tag from selecting a different commit later,
+set `commit` in `pez.toml` to the reviewed ID before upgrading.
+
 ## status
 
 ```sh
