@@ -26,6 +26,10 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         fs::write(conf.join(format!("{name}.fish")), script).unwrap();
     }
 
+    let functions = home.join("my plugins/one/functions");
+    fs::create_dir_all(&functions).unwrap();
+    fs::write(functions.join("one.fish"), "echo one").unwrap();
+
     let bin = Path::new(env!("CARGO_BIN_EXE_pez")).parent().unwrap();
     let path = env::join_paths(
         std::iter::once(bin.to_path_buf()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
@@ -95,6 +99,17 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     check("pez uninstall --bad local/one", 2, "");
     check("pez install --prune './my plugins/one'", 2, "");
     let hook = target.join("conf.d/one.fish");
+    check(r#"printf 'local/one\n' | pez uninstall --stdin"#, 1, "");
+    assert!(hook.exists());
+    let function = target.join("functions/one.fish");
+    fs::write(&function, "edited").unwrap();
+    check(
+        r#"printf 'local/one\n' | pez uninstall --force --stdin"#,
+        1,
+        "",
+    );
+    assert_eq!(fs::read_to_string(&function).unwrap(), "edited");
+    fs::write(&function, "echo one").unwrap();
     let original = fs::read(&hook).unwrap();
     fs::write(&hook, "set -ga hooks edited_hook\n").unwrap();
     check("pez uninstall -f local/one", 1, "");
@@ -118,6 +133,17 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "one_source one_install",
     );
     check("printf '' | pez uninstall --stdin --force", 1, "");
+    check(
+        r#"printf '# selection\nlocal/missing\r\nlocal/one\nlocal/one' | pez uninstall --stdin --force"#,
+        1,
+        "one_source one_uninstall",
+    );
+    assert!(!hook.exists() && target.join("conf.d/two.fish").exists());
+    check(
+        "pez install './my plugins/one'",
+        0,
+        "one_source one_install",
+    );
     check(
         r#"printf "local/two\nlocal/one" | pez --jobs 1 uninstall --stdin --force"#,
         0,

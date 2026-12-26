@@ -595,6 +595,10 @@ in the current shell.
 - Before `uninstall`, the wrapper sources the selected files and emits
   `<stem>_uninstall` while the files still exist. For `uninstall --stdin`
   without explicit targets, hook selection and removal use the same input.
+  With `--verified-only --from uninstall`, pez also checks whether each
+  plugin can be removed. Unknown or blocked plugins are skipped without
+  suppressing hooks for other targets. A later failure while staging or
+  saving files can still occur after a pre-uninstall hook has run.
 - The wrapper passes the original arguments to `pez` and uses `pez files --from`
   to select hooks. Quote paths with spaces, as in
   `pez --jobs 2 install './my plugins/theme'`.
