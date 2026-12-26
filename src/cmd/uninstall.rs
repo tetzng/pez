@@ -202,7 +202,8 @@ pub(super) fn preview_removal(
 }
 
 fn plan_removal(repo: &PluginRepo, lock: &LockFile, force: bool) -> Result<Removal, Blocker> {
-    lock.check_cache_path(repo)
+    let data = utils::load_pez_data_dir().map_err(|err| ("cache_directory", err))?;
+    lock.check_cache_path(repo, utils::PathCase::at(&data))
         .map_err(|err| ("cache_conflict", err))?;
     let plugin = lock.get_plugin_by_repo(repo).ok_or_else(|| {
         (
@@ -224,7 +225,6 @@ fn plan_removal(repo: &PluginRepo, lock: &LockFile, force: bool) -> Result<Remov
             });
         }
     }
-    let data = utils::load_pez_data_dir().map_err(|err| ("cache_directory", err))?;
     let repo_path = data.join(repo.as_str());
     let cached = utils::check_managed_path(&data, &repo_path)
         .and_then(|_| utils::ensure_dir_removable_if_exists(&repo_path))

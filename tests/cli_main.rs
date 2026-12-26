@@ -3612,6 +3612,66 @@ fn cli_batch_failed_checkout_keeps_original_and_upgrades_other_plugins() {
 }
 
 #[test]
+fn cli_checks_cache_spelling_before_install_or_removal() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let mut config = String::new();
+    let mut lock = String::from("version = 2\n");
+    for (label, repo) in [("one", "owner/demo"), ("two", "OWNER/Demo")] {
+        let origin = root.join(label).join(repo);
+        let sha = commit_plugin(&origin, label);
+        let url = url::Url::from_file_path(&origin).unwrap();
+        config.push_str(&format!("[[plugins]]\nname = '{label}'\nurl = '{url}'\n"));
+        lock.push_str(&format!(
+            "[[plugins]]\nname = '{label}'\nrepo = '{repo}'\nsource = '{url}'\ncommit_sha = '{sha}'\nfiles = []\n"
+        ));
+    }
+    let insensitive = root.join("ONE").exists();
+    fs::write(root.join("pez.toml"), config).unwrap();
+    let preview = run(&["install", "--force", "--dry-run"]);
+    assert_eq!(
+        preview.status.success(),
+        !insensitive,
+        "{}",
+        output_text(&preview)
+    );
+    if insensitive {
+        assert!(output_text(&preview).contains("overlapping cache paths"));
+        let install = run(&["install", "--force"]);
+        assert!(
+            !install.status.success() && output_text(&install).contains("overlapping cache paths")
+        );
+    }
+    assert!(!data.join("owner").exists());
+    fs::create_dir_all(data.join("owner/demo")).unwrap();
+    let marker = data.join("owner/demo/keep");
+    fs::write(&marker, "preserved").unwrap();
+    fs::write(root.join("pez-lock.toml"), &lock).unwrap();
+    let removal = run(&["uninstall", "--dry-run", "--force", "owner/demo"]);
+    assert_eq!(
+        removal.status.success(),
+        !insensitive,
+        "{}",
+        output_text(&removal)
+    );
+    if insensitive {
+        assert!(
+            !run(&["uninstall", "--force", "owner/demo"])
+                .status
+                .success()
+        );
+    }
+    assert_eq!(fs::read_to_string(&marker).unwrap(), "preserved");
+    assert_eq!(
+        fs::read_to_string(root.join("pez-lock.toml")).unwrap(),
+        lock
+    );
+}
+
+#[test]
 fn cli_install_rejects_overlapping_caches_before_cloning() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

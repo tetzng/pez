@@ -189,7 +189,7 @@ async fn prepare_upgrade<'a>(
     }
     let data_dir = utils::load_pez_data_dir()?;
     let path = data_dir.join(plugin_repo.as_str());
-    lock_file.check_cache_path(plugin_repo)?;
+    lock_file.check_cache_path(plugin_repo, utils::PathCase::at(&data_dir))?;
     utils::check_managed_path(&data_dir, &path)?;
     if !path.exists() {
         warn!(
