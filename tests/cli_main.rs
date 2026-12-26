@@ -862,6 +862,124 @@ fn cli_install_rejects_two_plugins_claiming_the_same_file() {
 }
 
 #[test]
+fn cli_install_checks_case_aliases_before_copying() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let first = make_local_plugin(root, "first");
+    let second = make_local_plugin(root, "second");
+    fs::write(second.join("conf.d/FIRST.fish"), "different").unwrap();
+    let config = root.join("pez.toml");
+    let specs = format!(
+        "plugins = [{{path = '{}'}}, {{path = '{}'}}]",
+        first.display(),
+        second.display()
+    );
+    fs::write(&config, &specs).unwrap();
+    let insensitive = root.join("FIRST").exists();
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    for args in [
+        &["plan", "--json"][..],
+        &["install", "--dry-run", "--format", "json"],
+    ] {
+        let out = run(args);
+        assert_eq!(out.status.success(), !insensitive, "{}", output_text(&out));
+        let report = parse_json_stdout(&out);
+        let last = &report["changes"][1];
+        if insensitive {
+            assert_eq!(last["reason"], "file_conflict");
+            let details = last["details"].as_str().unwrap();
+            assert!(details.contains("FIRST.fish") && details.contains("first.fish"));
+        } else {
+            assert_eq!(last["action"], "install");
+        }
+        assert!(!fish.exists() && !root.join("data").exists());
+    }
+    let out = run(&["install"]);
+    assert_eq!(out.status.success(), !insensitive, "{}", output_text(&out));
+    assert_eq!(fs::read_to_string(&config).unwrap(), specs);
+    if insensitive {
+        assert!(!fish.join("conf.d").exists());
+        assert!(output_text(&out).contains("FIRST.fish"));
+    } else {
+        assert_eq!(
+            fs::read_to_string(fish.join("conf.d/FIRST.fish")).unwrap(),
+            "different"
+        );
+        assert_eq!(
+            fs::read_to_string(fish.join("conf.d/first.fish")).unwrap(),
+            "echo installed\n"
+        );
+    }
+}
+
+#[test]
+fn cli_preserves_case_aliases_owned_by_another_plugin() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    install_local_plugin(root);
+    let insensitive = root.join("FISH").exists();
+    let other = make_local_plugin(root, "other");
+    fs::write(other.join("conf.d/PLUGIN.fish"), "another copy").unwrap();
+    let path = fish.join("conf.d/plugin.fish");
+    fs::remove_file(&path).unwrap();
+    let preview = run(&["install", "--dry-run", other.to_str().unwrap()]);
+    assert_eq!(
+        preview.status.success(),
+        !insensitive,
+        "{}",
+        output_text(&preview)
+    );
+    assert!(!path.exists());
+
+    fs::write(&path, "echo installed\n").unwrap();
+    let lock = root.join("pez-lock.toml");
+    let mut state: toml::Value = toml::from_str(&fs::read_to_string(&lock).unwrap()).unwrap();
+    let mut alias = state["plugins"][0].clone();
+    alias["source"] = other.to_str().unwrap().into();
+    alias["repo"] = "local/other".into();
+    alias["name"] = "other".into();
+    alias["files"][0]["name"] = "PLUGIN.fish".into();
+    state["plugins"].as_array_mut().unwrap().push(alias);
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    let before = fs::read(&lock).unwrap();
+    let checks = parse_json_stdout(&run(&["doctor", "--format", "json"]));
+    let duplicate = checks
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "duplicates")
+        .unwrap();
+    assert_eq!(
+        duplicate["status"],
+        if insensitive { "error" } else { "ok" }
+    );
+    let verify = run(&["verify"]);
+    assert_eq!(
+        output_text(&verify).contains("Duplicate locked file"),
+        insensitive
+    );
+    let preview = run(&["uninstall", "--dry-run", "local/plugin"]);
+    assert_eq!(
+        preview.status.success(),
+        !insensitive,
+        "{}",
+        output_text(&preview)
+    );
+    if insensitive {
+        assert!(
+            !run(&["uninstall", "--force", "local/plugin"])
+                .status
+                .success()
+        );
+    }
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_eq!(fs::read_to_string(path).unwrap(), "echo installed\n");
+}
+
+#[test]
 fn cli_install_respects_lock_ownership_of_missing_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

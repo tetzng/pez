@@ -30,6 +30,10 @@ pub(crate) fn load(path: &path::Path) -> anyhow::Result<LockFile> {
 
 impl LockFile {
     pub(crate) fn index(&self) -> anyhow::Result<std::collections::HashMap<String, &Plugin>> {
+        let case = crate::utils::load_fish_config_dir()
+            .as_deref()
+            .map(crate::utils::PathCase::at)
+            .unwrap_or_default();
         let mut entries = std::collections::HashMap::new();
         let mut files = std::collections::HashSet::new();
         for plugin in &self.plugins {
@@ -42,7 +46,7 @@ impl LockFile {
             for file in &plugin.files {
                 let path = file.get_path(path::Path::new(""));
                 anyhow::ensure!(
-                    files.insert(path.clone()),
+                    files.insert(case.key(&path)),
                     "Duplicate locked file {}",
                     path.display()
                 );
@@ -194,14 +198,18 @@ impl LockFile {
         plugin: &Plugin,
         root: &path::Path,
     ) -> anyhow::Result<()> {
+        let case = crate::utils::PathCase::at(root);
+        let mut owners = std::collections::HashMap::new();
+        for other in &self.plugins {
+            if other.repo != plugin.repo || other.source != plugin.source {
+                for file in &other.files {
+                    owners.insert(case.key(&file.get_path(root)), other);
+                }
+            }
+        }
         for file in &plugin.files {
             let path = file.get_path(root);
-            if let Some(other) = self.plugins.iter().find(|p| {
-                (p.repo != plugin.repo || p.source != plugin.source)
-                    && p.files.iter().any(|f| {
-                        f.dir == file.dir && path::Path::new(&f.name) == path::Path::new(&file.name)
-                    })
-            }) {
+            if let Some(other) = owners.get(&case.key(&path)) {
                 anyhow::bail!(
                     "Cannot change {} shared by {} and {}",
                     path.display(),

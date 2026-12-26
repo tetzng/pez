@@ -5,7 +5,7 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -14,26 +14,32 @@ use walkdir::WalkDir;
 
 pub(crate) struct CopyPlan<'a> {
     root: &'a Path,
+    case: utils::PathCase,
     owners: HashMap<PathBuf, Vec<&'a Plugin>>,
-    claims: HashMap<PathBuf, String>,
-    dirs: HashSet<PathBuf>,
+    claims: HashMap<PathBuf, (PathBuf, String)>,
+    dirs: HashMap<PathBuf, PathBuf>,
     copies: Vec<(PathBuf, PathBuf)>,
     expected: HashMap<PathBuf, &'a str>,
 }
 
 impl<'a> CopyPlan<'a> {
     pub(crate) fn new(root: &'a Path, lock: &'a LockFile) -> Self {
+        let case = utils::PathCase::at(root);
         let mut owners = HashMap::<_, Vec<_>>::new();
         for plugin in &lock.plugins {
             for file in &plugin.files {
-                owners.entry(file.get_path(root)).or_default().push(plugin);
+                owners
+                    .entry(case.key(&file.get_path(root)))
+                    .or_default()
+                    .push(plugin);
             }
         }
         Self {
             root,
+            case,
             owners,
             claims: HashMap::new(),
-            dirs: HashSet::new(),
+            dirs: HashMap::new(),
             copies: Vec::new(),
             expected: HashMap::new(),
         }
@@ -94,7 +100,9 @@ impl<'a> CopyPlan<'a> {
         for file in &plugin.files {
             let dest = file.get_path(self.root);
             anyhow::ensure!(
-                self.claims.get(&dest) == Some(&repo),
+                self.claims
+                    .get(&self.case.key(&dest))
+                    .is_some_and(|(path, owner)| path == &dest && owner == &repo),
                 "File list changed for {repo}"
             );
             let hash = file
@@ -130,8 +138,9 @@ impl<'a> CopyPlan<'a> {
     }
 
     fn directory(&mut self, dir: &Path) -> Result<()> {
-        if self.dirs.insert(dir.to_owned()) {
-            if self.claims.contains_key(dir) || self.owners.contains_key(dir) {
+        let key = self.case.key(dir);
+        if let std::collections::hash_map::Entry::Vacant(entry) = self.dirs.entry(key) {
+            if self.claims.contains_key(entry.key()) || self.owners.contains_key(entry.key()) {
                 bail!("A plugin file conflicts with directory {}", dir.display());
             }
             if let Some(meta) = metadata(dir)?
@@ -139,6 +148,7 @@ impl<'a> CopyPlan<'a> {
             {
                 bail!("Expected a directory without symlinks at {}", dir.display());
             }
+            entry.insert(dir.to_owned());
         }
         Ok(())
     }
@@ -153,11 +163,12 @@ impl<'a> CopyPlan<'a> {
             dir.push(component);
             self.directory(&dir)?;
         }
-        if self.dirs.contains(dest)
+        let key = self.case.key(dest);
+        if self.dirs.contains_key(&key)
             || self
                 .owners
                 .keys()
-                .any(|path| path != dest && path.starts_with(dest))
+                .any(|path| path != &key && path.starts_with(&key))
         {
             bail!(
                 "{} conflicts with a plugin directory at {}",
@@ -165,14 +176,15 @@ impl<'a> CopyPlan<'a> {
                 dest.display()
             );
         }
-        if let Some(owner) = self.claims.insert(dest.to_owned(), plugin.repo.as_str()) {
+        if let Some((previous, owner)) = self.claims.get(&key) {
             bail!(
-                "{} and {owner} both install {}",
+                "{} and {owner} both install {} (already claimed as {})",
                 plugin.repo,
-                dest.display()
+                dest.display(),
+                previous.display()
             );
         }
-        let owners = self.owners.get(dest);
+        let owners = self.owners.get(&key);
         if let Some(owner) = owners
             .into_iter()
             .flatten()
@@ -194,11 +206,13 @@ impl<'a> CopyPlan<'a> {
                 dest.display()
             );
         }
+        self.claims
+            .insert(key, (dest.to_owned(), plugin.repo.as_str()));
         Ok(())
     }
 
     pub(crate) fn apply(self, recovery: &crate::recovery::Recovery) -> Result<CopiedFiles> {
-        for dir in self.dirs {
+        for dir in self.dirs.into_values() {
             fs::create_dir_all(&dir)
                 .with_context(|| format!("Failed to create {}", dir.display()))?;
         }
