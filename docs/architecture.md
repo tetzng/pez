@@ -9,15 +9,31 @@ and dispatches commands through `src/cmd/`.
 | Module | Responsibility |
 | --- | --- |
 | `src/cli.rs` | `clap` definitions for commands, arguments, and CLI target parsing. |
-| `src/cmd/` | Command orchestration. Most commands expose `pub(crate) run`; shell-output helpers such as activation and completion use dedicated functions. |
-| `src/config.rs` | Load, validate, and save `pez.toml`; convert config entries to install targets. |
-| `src/lock_file.rs` | Load, validate, and save `pez-lock.toml`; resolve installed files. |
+| `src/cmd/` | Command orchestration, including status, diagnostics and shell output. |
+| `src/config.rs` | Load, validate and save `pez.toml` and resolve install targets. |
+| `src/lock_file.rs` | Manage `pez-lock.toml`, ownership checks and file verification. |
+| `src/plan.rs` | Represent proposed changes, conflicts and per-file actions for text and JSON reports. |
+| `src/operation_lock.rs` | Select and lock the directories a command can change. |
+| `src/recovery.rs` | Keep state copies and a journal for interrupted file operations. |
+| `src/snapshot.rs` and `src/snapshot/` | Capture, validate and restore backups, track history and reverse recorded changes. |
+| `src/fisher.rs` | Read fisher records for migration diagnostics and backups. |
 | `src/models.rs` | Shared types such as `PluginRepo`, `InstallTarget`, and `TargetDir`. |
 | `src/resolver.rs` | Convert refs into selection semantics such as latest, version, branch, tag, and commit. |
 | `src/copy.rs` | Check fish destinations and stage file replacements. |
 | `src/git.rs` | Clone repositories, fetch refs, resolve selections, and checkout commits. |
 | `src/utils.rs` | Path resolution, file copying, hook emitting, staged cleanup, and shared helpers. |
 | `src/tests_support/` | Isolated test environment and log helpers. |
+
+## Inspection and planning
+
+`status` compares the config and lockfile, checks cached Git origins and
+revisions, and counts installed file states. It shares file checks with
+`verify` and cache checks with `doctor` and locked installs.
+
+`plan`, `diff` and operation previews use temporary checkouts when they
+need remote data. They leave the live cache, state and installed files
+alone. They take no write lock, so a report can go stale. Apply commands
+resolve their inputs again under [directory locks](configuration.md#concurrent-operations).
 
 ## Install Flow
 
@@ -38,19 +54,27 @@ Explicit CLI installs prepare remote targets concurrently within the job limit.
 Config-driven installs prepare them sequentially. Both apply the same file
 ownership checks.
 
+`install --locked` validates the complete set of sources, revisions and
+file hashes before restoring missing files. It preserves the config and
+lockfile and skips hooks. `--offline` also disallows downloads.
+`doctor --fix` previews that offline repair. Adding `--apply` requires a
+backup of the pre-repair state, including which paths were missing.
+
 The CLI sets libgit2 socket timeouts in synchronous `main` before starting
 the Tokio runtime. These settings change process-wide state and must be
 configured before any threads start.
 
 ## Upgrade Flow
 
-1. Read the current lockfile.
-2. Find matching config entries when selectors are present.
-3. Skip local path sources.
-4. Resolve the target remote revision.
-5. Remove old copied files through staged cleanup.
-6. Checkout the new commit, copy files, and update the lockfile.
-7. Restore staged files when a later state write fails.
+1. Match installed plugins with the configuration. A named upgrade can
+   restore a missing entry from the installed plugin and its selector.
+2. Skip local sources. Check the cached origin and revision before fetching.
+3. Resolve the target. An unchanged commit may need a selector update
+   without copying files or emitting events.
+4. Verify and stage the old files, check out the new commit, copy its assets
+   and save the updated lockfile.
+5. On failure, attempt to restore that checkout and its staged files.
+   Other plugins in the same batch can still succeed.
 
 ## Uninstall and Prune Flow
 
@@ -59,6 +83,19 @@ lockfile but absent from `pez.toml`.
 
 Both flows use staged file and directory removals so failures can preserve or
 restore state before the command reports an error.
+
+## Recovery and history
+
+[Recovery journals](configuration.md#interrupted-operations) record work
+in progress. A pending journal blocks further writes until reviewed.
+[Named snapshots](commands.md#snapshot) restore missing files offline.
+They never replace conflicting files.
+
+When `PEZ_HISTORY=1`, supported operations capture a backup before the
+change and record the resulting state afterward. Rollback checks that
+state against the current files before applying the reviewed change.
+It saves a reverse backup even when history is off. Git checkouts and
+effects of arbitrary plugin code are outside the backup.
 
 ## Path Model
 
@@ -72,16 +109,19 @@ Environment overrides are documented in [configuration](configuration.md).
 
 ## Hook Model
 
-pez has two hook paths:
+Without activation, pez emits eligible events in a separate fish process.
+Install and update events follow a successful save for that plugin.
+Uninstall events run before file removal.
 
-- Raw commands emit eligible events out of process after saving state.
-- `pez activate fish | source` installs a fish wrapper so hooks run in the
-  current shell.
+`pez activate fish | source` installs a wrapper that suppresses those
+separate events. During install and upgrade, the binary sends the wrapper
+NUL-delimited IDs of plugins it changed. On success, the wrapper sources
+their verified startup files in the current shell. For uninstall, it
+checks eligible files before invoking the removal command. The wrapper
+version and change records are private to the matching binary.
 
-The activation wrapper suppresses duplicate raw emits by setting
-`PEZ_SUPPRESS_EMIT=1`. It emits install and upgrade hooks in the current shell
-after the raw command succeeds, and emits uninstall hooks before the raw
-uninstall command while recorded files still exist.
+Previews and `--no-hooks` skip both paths. A future fish session can
+still load files in `conf.d` at startup.
 
 ## Documentation Boundaries
 

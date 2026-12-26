@@ -103,8 +103,8 @@ pez rollback --apply <ID>
 
 Preview the last [recorded operation](#history) that changed pez state,
 including a partially successful batch. Skipped attempts and failed
-commands without changes do not hide the last change. An incomplete
-operation blocks rollback until reviewed.
+commands without changes do not hide the last change. If the next entry
+is incomplete, rollback stops for manual review.
 
 The preview lists files to restore, replace or remove. The saved bytes
 must match the recorded backup. The current configuration, lockfile,

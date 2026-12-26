@@ -296,10 +296,11 @@ Restart fish after updating pez to load the current wrapper.
 | `PEZ_CONFIG_DIR` | Directory for `pez.toml` and `pez-lock.toml`. |
 | `PEZ_DATA_DIR` | Base directory for cached plugin repositories. |
 | `PEZ_TARGET_DIR` | Destination fish config directory for copied plugin files. |
-| `PEZ_SUPPRESS_EMIT` | Suppress out-of-process hook emits. Used by activation. |
+| `PEZ_HISTORY` | Set to `1` to [record supported operations](commands.md#history). |
+| `PEZ_SUPPRESS_EMIT` | Used internally by the fish wrapper to suppress duplicate events. |
 | `PEZ_JOBS` | Default parallel job count when `--jobs` is not set. |
 | `PEZ_GIT_TIMEOUT_SECONDS` | Socket connection and I/O timeout in whole seconds. Defaults to 30. |
-| `RUST_LOG` | Log filtering. Takes precedence over `-v`. |
+| `RUST_LOG` | Override `-v` log filtering unless `--quiet` is set. |
 
 fish and XDG variables also participate in path resolution:
 `__fish_config_dir`, `__fish_user_data_dir`, `XDG_CONFIG_HOME`, and
