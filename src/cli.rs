@@ -101,6 +101,9 @@ pub(crate) enum Commands {
 
 #[derive(Args, Debug)]
 pub(crate) struct InstallArgs {
+    #[command(flatten)]
+    pub(crate) preview: PreviewArgs,
+
     /// Plugin sources: `owner/repo[@ref]`, `host/owner/repo[@ref]`, full URL, or local path (absolute, ~/, ./, ../)
     pub(crate) plugins: Option<Vec<crate::models::InstallTarget>>,
 

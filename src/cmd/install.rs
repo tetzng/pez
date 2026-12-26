@@ -14,7 +14,12 @@ use futures::{StreamExt, stream};
 use std::{collections::HashSet, fs, path};
 use tracing::{debug, info, warn};
 
+mod preview;
+
 pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
+    if args.preview.dry_run {
+        return preview::run(args);
+    }
     info!("{}Starting installation process...", Emoji("🔍 ", ""));
 
     handle_installation(args).await?;
@@ -187,12 +192,9 @@ fn check_cache_paths(lock: &LockFile, targets: &[ResolvedInstallTarget]) -> anyh
     Ok(())
 }
 
-async fn clone_plugins(
+fn unique_targets(
     resolved_targets: &[ResolvedInstallTarget],
-    force: bool,
-    lock_file: LockFile,
-    pez_data_dir: &path::Path,
-) -> anyhow::Result<Vec<PreparedInstall>> {
+) -> anyhow::Result<Vec<ResolvedInstallTarget>> {
     let mut seen = std::collections::HashMap::new();
     let mut unique = Vec::new();
     for target in resolved_targets {
@@ -207,6 +209,16 @@ async fn clone_plugins(
         }
         unique.push(target.clone());
     }
+    Ok(unique)
+}
+
+async fn clone_plugins(
+    resolved_targets: &[ResolvedInstallTarget],
+    force: bool,
+    lock_file: LockFile,
+    pez_data_dir: &path::Path,
+) -> anyhow::Result<Vec<PreparedInstall>> {
+    let unique = unique_targets(resolved_targets)?;
     let results = stream::iter(unique)
         .map(|resolved| {
             let locked = lock_file.get_plugin_by_repo(&resolved.plugin_repo).cloned();
@@ -219,6 +231,7 @@ async fn clone_plugins(
                     force,
                     &data,
                     ExistingRepoPolicy::CliInstall,
+                    false,
                 )
                 .with_context(|| format!("failed to prepare plugin {}", resolved.plugin_repo))
             })
@@ -243,6 +256,7 @@ fn prepare_plugin_from_resolved(
     force: bool,
     pez_data_dir: &path::Path,
     existing_repo_policy: ExistingRepoPolicy,
+    temporary: bool,
 ) -> anyhow::Result<Option<PreparedInstall>> {
     let repo_for_id = resolved.plugin_repo.clone();
     let source_base = resolved.source.clone();
@@ -276,9 +290,13 @@ fn prepare_plugin_from_resolved(
         if force && repo_path.try_exists()? && !fs::symlink_metadata(&repo_path)?.is_dir() {
             anyhow::bail!("Expected a cache directory at {}", repo_path.display());
         }
-        ensure_repo_parent(&repo_path)?;
-        let parent = repo_path.parent().context("Missing repository directory")?;
-        Some(tempfile::tempdir_in(parent)?)
+        if temporary {
+            Some(tempfile::tempdir()?)
+        } else {
+            ensure_repo_parent(&repo_path)?;
+            let parent = repo_path.parent().context("Missing repository directory")?;
+            Some(tempfile::tempdir_in(parent)?)
+        }
     };
     let (commit_sha, selector) = if let Some(dir) = &checkout {
         info!("{}Cloning repository for {}", Emoji("🔗 ", ""), repo_for_id);
@@ -338,6 +356,28 @@ fn prepare_plugin_from_resolved(
     }))
 }
 
+fn plan_entry(
+    entry: &mut PreparedInstall,
+    lock_file: &LockFile,
+    root: &path::Path,
+    plan: &mut crate::copy::CopyPlan<'_>,
+) -> anyhow::Result<()> {
+    let repo = &entry.plugin.repo;
+    if let Some(installed) = lock_file.get_plugin_by_repo(repo) {
+        if installed.source != entry.plugin.source {
+            if !git::is_local_source(&installed.source)
+                || path::Path::new(&installed.source) != path::Path::new(&entry.plugin.source)
+            {
+                anyhow::bail!("Plugin {repo} is already installed from a different source");
+            }
+            entry.plugin.source.clone_from(&installed.source);
+        }
+        lock_file.check_files_before_change(installed, root)?;
+    }
+    entry.plugin.files = plan.add(entry.source_dir(), &entry.plugin)?;
+    Ok(())
+}
+
 fn sync_plugin_files(
     mut prepared: Vec<PreparedInstall>,
     data_dir: &path::Path,
@@ -357,19 +397,10 @@ fn sync_plugin_files(
         if !repos.insert(repo.as_str()) {
             anyhow::bail!("Multiple installation targets for {repo}");
         }
-        if let Some(installed) = lock_file.get_plugin_by_repo(repo) {
-            if installed.source != entry.plugin.source {
-                if !git::is_local_source(&installed.source)
-                    || path::Path::new(&installed.source) != path::Path::new(&entry.plugin.source)
-                {
-                    anyhow::bail!("Plugin {repo} is already installed from a different source");
-                }
-                entry.plugin.source.clone_from(&installed.source);
-            }
-            lock_file.check_files_before_change(installed, &root)?;
+        plan_entry(entry, lock_file, &root, &mut plan)?;
+        if let Some(installed) = lock_file.get_plugin_by_repo(&entry.plugin.repo) {
             previous_files.extend(installed.resolve_paths(&root));
         }
-        entry.plugin.files = plan.add(entry.source_dir(), &entry.plugin)?;
     }
     let original_lock = if lock_path.try_exists()? {
         Some(fs::read_to_string(lock_path)?)
@@ -457,6 +488,7 @@ fn restore_locked(offline: bool) -> anyhow::Result<()> {
                     false,
                     &data,
                     ExistingRepoPolicy::InstallAll,
+                    false,
                 )?
                 .with_context(|| format!("Cache changed while restoring {id}"))?;
                 plan.add_locked(entry.source_dir(), plugin)?;
@@ -510,6 +542,7 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
             *force,
             &pez_data_dir,
             ExistingRepoPolicy::InstallAll,
+            false,
         )? {
             prepared.push(entry);
         }
@@ -884,6 +917,7 @@ mod tests {
         }
 
         let args = InstallArgs {
+            preview: Default::default(),
             plugins: Some(vec![InstallTarget::from_raw(
                 source_dir.to_string_lossy().to_string(),
             )]),
@@ -944,6 +978,7 @@ mod tests {
         }
 
         let args = InstallArgs {
+            preview: Default::default(),
             plugins: Some(vec![InstallTarget::from_raw(
                 source_dir.to_string_lossy().to_string(),
             )]),

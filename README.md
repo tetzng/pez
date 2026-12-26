@@ -9,7 +9,7 @@ installed state in `pez-lock.toml`.
 Status: experimental. Back up your fish config before migrating, and verify the
 result with `pez doctor` before removing another plugin manager.
 
-> **Unreleased on main** — `pez status`, `--no-hooks`, `uninstall --dry-run`,
+> **Unreleased on main** — `pez status`, `--no-hooks`, `install --dry-run`, `uninstall --dry-run`,
 > `pez lock --check` and the
 > `install --locked`, `--offline` and `--frozen` options require a build
 > from source. For the current release, see the [v0.6.0 guide](https://github.com/tetzng/pez/tree/v0.6.0).

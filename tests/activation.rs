@@ -132,6 +132,8 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         conf.join("foo\nbar.fish"),
         "set -ga hooks sourced\nfunction unrelated --on-event 'foo bar_install'\n set -ga hooks wrong_event\nend\n",
     ).unwrap();
+    check("pez install --dry-run ./odd", 0, "");
+    assert!(!target.join("conf.d/foo\nbar.fish").exists());
     check("pez install ./odd", 0, "sourced");
 
     let remote = home.join("owner/remote");
