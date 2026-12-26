@@ -30,7 +30,8 @@ before retrying. File locks alone cannot recover an interrupted write.
 ## Interrupted operations
 
 Before replacing files during install or upgrade, or staging removals
-during uninstall or prune, pez creates a private `.pez-recovery-*`
+during uninstall or prune, or publishing a snapshot restore, pez creates
+a private `.pez-recovery-*`
 directory beside the lockfile. It keeps copies of the existing state
 files and records intended changes in `operations.jsonl`. Treat this
 directory as sensitive. Keep it out of version control and bug reports.
