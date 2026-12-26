@@ -13,6 +13,7 @@ mod operation_lock;
 mod plan;
 mod recovery;
 mod resolver;
+mod snapshot;
 mod utils;
 
 #[cfg(feature = "schema-gen")]
@@ -71,6 +72,7 @@ pub async fn run() -> anyhow::Result<()> {
 
     let _locks = operation_lock::acquire(&cli.command)?;
     match &cli.command {
+        cli::Commands::Snapshot(command) => snapshot::run(command)?,
         cli::Commands::Init => {
             cmd::init::run()?;
         }
