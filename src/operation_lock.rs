@@ -45,7 +45,8 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
                 Ok(Vec::new())
             };
         }
-        Commands::History { .. }
+        Commands::Rollback { .. }
+        | Commands::History { .. }
         | Commands::Diff(_)
         | Commands::Plan { .. }
         | Commands::Config(_)

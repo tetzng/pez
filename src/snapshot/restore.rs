@@ -12,7 +12,7 @@ fn hash(path: &Path) -> Result<String> {
     lock_file::copy_and_hash(regular(path)?, io::sink())
 }
 
-fn validate(dir: &Path, data: &Manifest) -> Result<()> {
+pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
     ensure!(
         data.setup == Setup::current()?,
         "Snapshot belongs to another setup"
@@ -50,11 +50,18 @@ fn validate(dir: &Path, data: &Manifest) -> Result<()> {
     }
     let fisher = keys.contains(&Key::FisherRecords);
     ensure!(
+        !fisher || data.command.is_none(),
+        "Unexpected fisher records in automatic backup"
+    );
+    ensure!(
         fisher == keys.contains(&Key::FishPlugins) && (fisher || !keys.contains(&Key::Startup)),
         "Incomplete fisher backup"
     );
     ensure!(
-        fisher || keys.contains(&Key::Config) || keys.contains(&Key::Lock),
+        data.command.is_some()
+            || fisher
+            || keys.contains(&Key::Config)
+            || keys.contains(&Key::Lock),
         "Empty snapshot"
     );
     for asset in fisher_assets {

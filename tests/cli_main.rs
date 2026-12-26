@@ -1555,6 +1555,62 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
 }
 
 #[test]
+fn cli_rollback_preview_checks_current_state_and_saved_bytes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("PEZ_HISTORY", "1").args(args).output().unwrap()
+    };
+    let before = run(&["rollback"]);
+    assert!(!before.status.success());
+    assert!(!config.exists() && !fish.exists() && !data.exists());
+    let plugin = make_local_plugin(root, "preview");
+    assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    let first = run(&["rollback"]);
+    assert_success(&first, "preview first rollback");
+    assert!(
+        output_text(&first).contains("remove")
+            && output_text(&first).contains("conf.d/preview.fish")
+    );
+    let state = config.join("pez.toml");
+    let original = fs::read(&state).unwrap();
+    let hook = fish.join("conf.d/preview.fish");
+    fs::write(&state, "# user edit").unwrap();
+    assert!(!run(&["rollback", "--dry-run"]).status.success());
+    fs::write(&state, original).unwrap();
+    fs::write(&hook, "new contents").unwrap();
+    assert!(!run(&["rollback"]).status.success());
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "new contents");
+    fs::write(&hook, "echo installed\n").unwrap();
+    let remove = run(&["uninstall", "--force", "local/missing", "local/preview"]);
+    assert!(!remove.status.success() && !hook.exists());
+    let history = || parse_json_stdout(&run(&["history", "--format", "json"]));
+    let log = history();
+    let id = log[0]["id"].as_str().unwrap();
+    let preview = run(&["rollback", "--dry-run"]);
+    assert_success(&preview, "preview partial uninstall");
+    let text = output_text(&preview);
+    assert!(text.contains(id) && text.contains("restore") && text.contains("replace"));
+    assert_eq!(history(), log);
+    assert!(!hook.exists());
+    fs::write(&hook, "mine").unwrap();
+    assert!(!run(&["rollback"]).status.success());
+    assert_eq!(fs::read_to_string(&hook).unwrap(), "mine");
+    fs::remove_file(&hook).unwrap();
+    let dir = data.join(".pez+snapshots").join(id);
+    fs::write(dir.join("0"), "tampered").unwrap();
+    assert!(!run(&["rollback"]).status.success());
+    fs::remove_file(dir.join("outcome.json")).unwrap();
+    assert!(output_text(&run(&["rollback"])).contains("incomplete"));
+    assert!(!hook.exists());
+}
+
+#[test]
 fn cli_history_records_only_requested_writes_and_bounds_completed_backups() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
