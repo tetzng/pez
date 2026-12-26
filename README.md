@@ -23,7 +23,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez snapshot create`](docs/commands.md#snapshot) to back up verified files and pez state
 - [`pez rollback`](docs/commands.md#rollback) to review an undo before applying it
 - [`pez plan`](docs/commands.md#plan) to preview installs, upgrades and removals together
-- [`pez diff --conf-d`](docs/commands.md#diff) to review startup code before upgrading
+- [`pez diff --conf-d`](docs/commands.md#diff) to review startup code before upgrading, or add `--install` before the first install
 - [`pez lock --check`](docs/commands.md#lock) to detect drift between the config and lockfile
 - [`pez install --locked`](docs/commands.md#restore-from-the-lockfile) to restore missing files at pinned revisions
 - [`pez install --offline`](docs/commands.md#restore-from-the-lockfile) to restore from existing checkouts without fetching

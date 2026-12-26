@@ -18,7 +18,7 @@ pub(crate) struct FileChange {
 
 #[derive(Serialize)]
 pub(crate) struct Change {
-    repo: String,
+    pub(crate) repo: String,
     action: &'static str,
     pub(crate) from: Option<String>,
     pub(crate) to: Option<String>,
