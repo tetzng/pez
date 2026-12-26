@@ -61,6 +61,9 @@ pub(crate) enum Commands {
     /// Upgrade installed fish plugin(s)
     Upgrade(UpgradeArgs),
 
+    #[command(about = "Compare configured, locked, cached and installed plugins offline")]
+    Status,
+
     /// List installed fish plugins
     List(ListArgs),
 

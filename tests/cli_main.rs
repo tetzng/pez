@@ -1246,6 +1246,74 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
 }
 
 #[test]
+fn cli_status_compares_config_lock_and_installed_files_without_writing() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let status = || {
+        let out = run(&["status"]);
+        assert_success(&out, "status");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let initial = status();
+    assert!(initial.contains("pez.toml missing") && initial.contains("pez-lock.toml missing"));
+    assert!(!config.exists() && !data.exists() && !fish.exists());
+
+    let path = make_local_plugin(root, "example");
+    assert_success(&run(&["install", path.to_str().unwrap()]), "install");
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let toml = config.join("pez.toml");
+    let file = fish.join("conf.d/example.fish");
+    let healthy = status();
+    assert!(
+        healthy.contains("local/example")
+            && healthy.contains("matched")
+            && healthy.contains("verified"),
+        "{healthy}"
+    );
+
+    fs::write(&toml, "plugins = [{repo = 'owner/new'}]\n").unwrap();
+    fs::write(&file, "local edits").unwrap();
+    let report = status();
+    assert!(
+        report
+            .lines()
+            .any(|s| s.contains("owner/new") && s.contains("missing")),
+        "{report}"
+    );
+    assert!(
+        report
+            .lines()
+            .any(|s| s.contains("local/example") && s.contains("extra") && s.contains("modified")),
+        "{report}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "local edits");
+
+    fs::write(
+        &toml,
+        format!(
+            "plugins = [{{name = 'renamed', path = '{}'}}]\n",
+            path.display()
+        ),
+    )
+    .unwrap();
+    fs::remove_file(&file).unwrap();
+    let report = status();
+    assert!(
+        report
+            .lines()
+            .any(|s| s.contains("local/example") && s.contains("drift") && s.contains("missing")),
+        "{report}"
+    );
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert!(!file.exists());
+}
+
+#[test]
 fn cli_doctor_compares_cached_origin_and_head_without_fetching() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
