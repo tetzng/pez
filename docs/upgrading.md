@@ -35,6 +35,15 @@ cache and your fish files together. Keep your current binary until you
 finish verifying the upgrade. If you are upgrading from a version before
 0.6.0, also follow the [0.6.0 checks](#060) for files without recorded hashes.
 
+### Intel Macs
+
+[Nixpkgs 26.11 dropped Intel Mac support](https://nixos.org/manual/nixpkgs/unstable/release-notes#x86_64-darwin-26.11).
+The pez flake no longer provides `x86_64-darwin` outputs. To build or
+develop on an Intel Mac, use [Cargo](install.md#build-from-source)
+outside the Nix shell. To install a binary, use
+[Homebrew](install.md#install-with-homebrew) or the `x86_64-apple-darwin`
+[release archive](install.md#install-a-release-binary).
+
 ### Inspect the installation
 
 - Start with `pez status` and `pez lock --check`. An older lockfile can lack

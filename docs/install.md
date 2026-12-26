@@ -78,6 +78,11 @@ for the version printed by `pez --version`.
 
 ## Run with Nix
 
+The flake supports Apple silicon Macs (`aarch64-darwin`) and Linux
+(`aarch64-linux` and `x86_64-linux`). On Intel Macs, use
+[Homebrew](#install-with-homebrew), the `x86_64-apple-darwin`
+[release archive](#install-a-release-binary) or [Cargo](#build-from-source).
+
 ```sh
 nix run github:tetzng/pez -- --version
 ```
@@ -90,12 +95,15 @@ nix --extra-experimental-features 'nix-command flakes' run github:tetzng/pez -- 
 
 ## Build from Source
 
+Build with Cargo from the repository root. On both Intel and Apple
+silicon Macs, install Rust and the Xcode Command Line Tools first.
+
 ```sh
-cargo build --release
+cargo build --locked --release
 ./target/release/pez --version
 ```
 
-With Nix:
+On [supported Nix systems](#run-with-nix), you can also use the flake.
 
 ```sh
 nix build .#
@@ -104,12 +112,12 @@ nix build .#
 
 ## Development Shell
 
+On [supported Nix systems](#run-with-nix), the development shell provides
+the Rust toolchain, `rustfmt`, `clippy` and fish from the pinned flake input.
+
 ```sh
 nix develop .#
 ```
-
-The Nix shell provides the Rust toolchain, `rustfmt`, `clippy`, and fish from
-the pinned flake input. Outside Nix, use your normal Rust toolchain.
 
 CI runs the workspace tests on stable, beta, nightly and the exact
 [release compiler](../.github/release/rust-version). The release workflow

@@ -163,7 +163,10 @@ jobs:
           repository=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["repository"])')
           sg nix-users -c 'nix eval --no-update-lock-file --json .#packages \
             --apply "builtins.mapAttrs (_: pkgs: pkgs.default.meta.homepage)"' \
-            | jq -e --arg repository "$repository" 'length > 0 and all(.[]; . == $repository)'
+            | jq -e --arg repository "$repository" '
+                keys == ["aarch64-darwin", "aarch64-linux", "x86_64-linux"]
+                and all(.[]; . == $repository)
+              '
       - name: Build and run the Linux package
         run: |
           sg nix-users -c 'nix build --no-update-lock-file .#'
