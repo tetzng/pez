@@ -339,6 +339,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
             .map(|entry| InstallTarget::from_raw(entry.raw.clone()))
             .collect();
         let install_args = InstallArgs {
+            preview: Default::default(),
             plugins: Some(targets),
             force: false,
             prune: false,

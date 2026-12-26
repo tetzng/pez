@@ -1962,6 +1962,111 @@ fn cli_batch_upgrade_all() {
 }
 
 #[test]
+fn cli_install_preview_checks_ownership_and_obsolete_paths_without_writes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let plugin = make_local_plugin(root, "demo");
+    let spec = plugin.to_str().unwrap();
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let preview = ["install", "--dry-run", "--format", "json", spec, spec];
+    let initial = run(&preview);
+    assert_success(&initial, "preview new install");
+    let json = parse_json_stdout(&initial);
+    let file = fish.join("conf.d/demo.fish");
+    assert_eq!(json["changes"].as_array().unwrap().len(), 1);
+    let change = &json["changes"][0];
+    assert_eq!(change["repo"], "local/demo");
+    assert_eq!(change["action"], "install");
+    assert_eq!(change["config"], true);
+    assert_eq!(
+        change["files"],
+        serde_json::json!([{"action":"add","path":file,"startup":true}])
+    );
+    assert!(!config.exists() && !data.exists() && !fish.exists());
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "mine").unwrap();
+    let conflict = run(&preview);
+    assert!(!conflict.status.success());
+    assert_eq!(
+        parse_json_stdout(&conflict)["changes"][0]["reason"],
+        "file_conflict"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    fs::remove_file(&file).unwrap();
+    assert_success(&run(&["install", spec]), "install");
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    fs::rename(
+        plugin.join("conf.d/demo.fish"),
+        plugin.join("conf.d/new.fish"),
+    )
+    .unwrap();
+    let planned = run(&["install", "--dry-run", "--format", "json"]);
+    assert_success(&planned, "preview reinstall");
+    let report = parse_json_stdout(&planned);
+    let files = &report["changes"][0]["files"];
+    assert_eq!(files[0]["action"], "remove");
+    assert_eq!(files[1]["action"], "add");
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert!(file.exists() && !fish.join("conf.d/new.fish").exists());
+    assert_success(&run(&["install"]), "reinstall");
+    assert!(!file.exists() && fish.join("conf.d/new.fish").exists());
+}
+
+#[test]
+fn cli_install_preview_uses_temporary_git_checkouts() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("cache");
+    let fish = root.join("fish");
+    let origin = root.join("owner/plugin");
+    let first = commit_plugin(&origin, "first");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    fs::write(
+        root.join("pez.toml"),
+        format!("[[plugins]]\nurl = '{url}'\n"),
+    )
+    .unwrap();
+    let preview = ["install", "--dry-run", "--format", "json"];
+    let first_plan = run(&preview);
+    assert_success(&first_plan, "preview Git install");
+    let cache = data.join("owner/plugin");
+    let change = &parse_json_stdout(&first_plan)["changes"][0];
+    assert_eq!(change["to"], first);
+    assert_eq!(change["cache"], cache.to_str().unwrap());
+    let lock = root.join("pez-lock.toml");
+    assert!(!data.exists() && !fish.exists() && !lock.exists());
+    assert_success(&run(&["install"]), "install");
+    let before = fs::read(&lock).unwrap();
+    let second = commit_plugin(&origin, "next");
+    let skip = run(&preview);
+    assert_eq!(parse_json_stdout(&skip)["changes"][0]["action"], "skip");
+    let forced = run(&["install", "--dry-run", "--force", "--format", "json"]);
+    assert_success(&forced, "preview forced install");
+    let report = parse_json_stdout(&forced);
+    let update = &report["changes"][0];
+    assert_eq!(update["from"], first);
+    assert_eq!(update["to"], second);
+    assert_eq!(update["files"][0]["action"], "replace");
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/plugin.fish")).unwrap(),
+        "first"
+    );
+    let cached = git2::Repository::open(cache).unwrap();
+    assert_eq!(cached.head().unwrap().target().unwrap().to_string(), first);
+    assert!(
+        cached
+            .find_commit(git2::Oid::from_str(&second).unwrap())
+            .is_err()
+    );
+}
+
+#[test]
 fn cli_uninstall_preview_reports_blockers_without_touching_state() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

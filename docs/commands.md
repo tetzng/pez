@@ -78,9 +78,34 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `-f`, `--force` | Reinstall even when the plugin already exists. |
+| `--dry-run` | Preview installs, replacements, obsolete paths and conflicts without modifying managed files. |
+| `--format json` | Print the dry run as JSON. Requires `--dry-run`. |
 | `--locked` | Restore missing files at locked revisions. Requires a matching config and lockfile. Incompatible with plugin arguments, `--force` and `--prune`. |
 | `-p`, `--prune` | After a config-driven install, remove lockfile entries no longer listed in `pez.toml`. Cannot be used with explicit plugin targets. |
 | `--offline`, `--frozen` | Restore using local sources and existing Git caches only. Implies `--locked`. |
+
+### Preview an install
+
+```sh
+pez install --dry-run owner/plugin
+pez install --dry-run --format json
+pez install --dry-run --force owner/plugin
+```
+
+The preview uses the same source selection and destination checks as an
+install. It lists the owner of each proposed change and marks files under
+`conf.d`. Files can be added, replaced or removed. A cached plugin can be
+skipped unless you pass `--force`. A conflict or unavailable source exits
+unsuccessfully. No changes are applied, even to unblocked plugins.
+
+Remote previews can download code into temporary directories. They leave
+the existing Git cache, configuration, lockfile and fish files unchanged
+and run no hooks. The next real install repeats the checks. A moving ref
+can change in the meantime. Pin the reviewed commit for reproducible results.
+
+The [JSON report](#preview-removals) uses `install`, `reinstall`, `skip` and
+`blocked` actions. The `from` and `to` fields give the old and proposed
+commit IDs, `local` for a local source or `null` when unavailable.
 
 ### Restore from the lockfile
 

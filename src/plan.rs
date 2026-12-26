@@ -1,7 +1,11 @@
 use crate::{cli::PreviewArgs, models::PluginRepo};
+use crate::{lock_file::Plugin, models::TargetDir};
 use anyhow::Result;
 use serde_derive::Serialize;
-use std::path::PathBuf;
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 pub(crate) type Blocker = (&'static str, anyhow::Error);
 
@@ -48,6 +52,39 @@ impl Change {
             details: Some(err.to_string()),
             ..Self::new(repo, "blocked")
         }
+    }
+
+    pub(crate) fn compare(
+        &mut self,
+        root: &Path,
+        previous: Option<&Plugin>,
+        candidate: &Plugin,
+    ) -> Result<()> {
+        self.from = previous.map(|p| p.commit_sha.clone());
+        self.to = Some(candidate.commit_sha.clone());
+        self.lockfile = true;
+        let mut selected = HashSet::new();
+        for file in &candidate.files {
+            let path = file.get_path(root);
+            selected.insert(path.clone());
+            let action = if path.try_exists()? { "replace" } else { "add" };
+            self.files.push(FileChange {
+                path,
+                action,
+                startup: file.dir == TargetDir::ConfD,
+            });
+        }
+        for file in previous.into_iter().flat_map(|p| &p.files) {
+            let path = file.get_path(root);
+            if !selected.contains(&path) && path.try_exists()? {
+                self.files.push(FileChange {
+                    path,
+                    action: "remove",
+                    startup: file.dir == TargetDir::ConfD,
+                });
+            }
+        }
+        Ok(())
     }
 
     fn print(&self) {

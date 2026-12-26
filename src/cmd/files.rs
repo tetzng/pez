@@ -175,9 +175,11 @@ fn should_skip_from_parse(from: &FilesFrom, passthrough: &[String]) -> anyhow::R
     let argv = build_from_argv(from, passthrough);
     match Cli::try_parse_from(argv) {
         Ok(cli) => Ok(cli.no_hooks
-            || matches!(cli.command,
-                Commands::Uninstall(args) if args.preview.dry_run
-            )),
+            || match cli.command {
+                Commands::Install(args) => args.preview.dry_run,
+                Commands::Uninstall(args) => args.preview.dry_run,
+                _ => false,
+            }),
         Err(err) => {
             if is_display_help_or_version(&err) {
                 Ok(true)
