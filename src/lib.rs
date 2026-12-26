@@ -125,6 +125,7 @@ pub async fn run() -> anyhow::Result<()> {
             let _ = cmd::files::run(args)?;
         }
         cli::Commands::Activate(args) => match args.shell {
+            cli::ShellType::Fish if args.check => cmd::activate::check_fish()?,
             cli::ShellType::Fish => {
                 let _ = cmd::activate::run_fish();
             }

@@ -280,25 +280,34 @@ fn check_activate_configured(fish_config_dir: &path::Path) -> DoctorCheck {
 
 fn has_activate_fish_line(contents: &str) -> bool {
     contents.lines().any(|line| {
-        let trimmed = line.trim();
-        !trimmed.starts_with('#') && trimmed.contains("pez activate fish")
+        let Some((command, sink)) = line.split('#').next().unwrap_or_default().split_once('|')
+        else {
+            return false;
+        };
+        let invocation = command
+            .rsplit(';')
+            .next()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>();
+        let invocation = invocation.strip_prefix(&["and"]).unwrap_or(&invocation);
+        let invocation = invocation.strip_prefix(&["command"]).unwrap_or(invocation);
+        invocation == ["pez", "activate", "fish"] && sink.trim().trim_end_matches(';') == "source"
     })
 }
 
-fn check_event_hook_readiness(activation_enabled: bool) -> DoctorCheck {
-    if activation_enabled {
-        return DoctorCheck {
-            name: "event_hook_readiness",
-            status: "ok",
-            details: "activate wrapper detected; conf.d events should run in the current shell"
-                .to_string(),
-        };
-    }
-
+fn check_event_hook_readiness(configured: bool) -> DoctorCheck {
+    use super::activate::FishWrapper;
+    let wrapper = FishWrapper::current();
+    let ok = match wrapper {
+        FishWrapper::Active => true,
+        FishWrapper::Mismatch => false,
+        FishWrapper::Unconfirmed => configured,
+    };
     DoctorCheck {
         name: "event_hook_readiness",
-        status: "warn",
-        details: "activate wrapper not detected; run `pez activate fish | source`".to_string(),
+        status: if ok { "ok" } else { "warn" },
+        details: wrapper.message().to_string(),
     }
 }
 
@@ -597,6 +606,11 @@ mod tests {
     fn has_activate_fish_line_requires_activation_command() {
         let contents = "set -gx PEZ_TEST 1\nfunctions -q pez\n";
         assert!(!has_activate_fish_line(contents));
+        assert!(!has_activate_fish_line("pez activate fish --check"));
+        assert!(!has_activate_fish_line("echo 'pez activate fish | source'"));
+        assert!(has_activate_fish_line(
+            "  command pez activate fish|source # startup"
+        ));
     }
 
     #[test]

@@ -295,6 +295,12 @@ pub(crate) struct ActivateArgs {
     /// Target shell for activation code
     #[arg(value_enum)]
     pub(crate) shell: ShellType,
+
+    #[arg(
+        long,
+        help = "Check the current fish wrapper instead of printing activation code"
+    )]
+    pub(crate) check: bool,
 }
 
 #[derive(Args, Debug)]

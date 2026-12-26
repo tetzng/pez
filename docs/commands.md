@@ -521,7 +521,14 @@ Checks setup state and reports common problems.
 For both `pez.toml` and `pez-lock.toml`, a missing file triggers a warning.
 An unreadable or invalid file triggers an error. If both load, the
 `config_lock` check warns about the first mismatch found by `pez lock --check`.
-Other checks cover fish directories, activation, install layout, missing
+The `activate_configured` check looks for a `pez activate fish | source`
+pipeline in `config.fish` without executing it. The `event_hook_readiness`
+check reports whether a matching fish wrapper invoked this command. It warns
+for a version mismatch, or when neither startup configuration nor a live
+wrapper is detected. A configured but unconfirmed shell still passes strict
+diagnostics for scripts. Use `pez activate fish --check` to require a live wrapper.
+
+Other checks cover fish directories, install layout, missing
 target files, duplicate destinations and theme assets. Only remote plugins
 require cached repositories.
 The `repos` check compares the checkout origin and HEAD with each lock
@@ -578,10 +585,15 @@ Generates fish completions. Other shells are not supported.
 
 ```fish
 pez activate fish | source
+pez activate fish --check
 ```
 
-Prints a fish wrapper for `pez` so install, upgrade, and uninstall hooks can run
-in the current shell.
+The first command loads a fish wrapper for `pez` so install, upgrade, and
+uninstall hooks can run in the current shell. Run the second command
+separately to check the wrapper without printing or sourcing shell code.
+It exits successfully only when the current wrapper reports a matching
+version. Calling `command pez` bypasses the wrapper. Reload the first line
+after updating pez. This checks activation, not individual plugins or handlers.
 
 - After a successful `install` or `upgrade`, the wrapper sources `conf.d`
   files and emits `<stem>_install` or `<stem>_update` only for plugins

@@ -104,7 +104,8 @@ pez activate fish | source
 ```
 
 Persist that activation from `~/.config/fish/config.fish` inside an
-interactive-shell guard.
+interactive-shell guard. On the development branch, run
+`pez activate fish --check` to check the wrapper in your current shell.
 
 ## Migrate from fisher
 
