@@ -2,7 +2,7 @@ use super::{Key, Manifest, Saved, Setup, manifest, regular, store, valid_name};
 use crate::{config, lock_file, recovery};
 use anyhow::{Context, Result, ensure};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::{Path, PathBuf},
 };
@@ -19,19 +19,17 @@ fn validate(dir: &Path, data: &Manifest) -> Result<()> {
     );
     let mut expected = BTreeMap::new();
     let mut actual = BTreeMap::new();
-    let mut seen_config = false;
-    let mut seen_lock = false;
+    let mut keys = BTreeSet::new();
+    let mut fisher_assets = Vec::new();
     for (i, file) in data.files.iter().enumerate() {
         let blob = dir.join(i.to_string());
         ensure!(hash(&blob)? == file.sha256, "Damaged snapshot file {i}");
+        ensure!(keys.insert(&file.key), "Duplicate snapshot path");
         match &file.key {
             Key::Config => {
-                ensure!(!seen_config, "Duplicate configuration");
                 config::load(&blob)?;
-                seen_config = true;
             }
             Key::Lock => {
-                ensure!(!seen_lock, "Duplicate lockfile");
                 let lock = lock_file::load(&blob)?;
                 lock.index()?;
                 for plugin in lock.plugins {
@@ -42,17 +40,28 @@ fn validate(dir: &Path, data: &Manifest) -> Result<()> {
                         );
                     }
                 }
-                seen_lock = true;
             }
             Key::Asset(path) => {
-                ensure!(
-                    actual.insert(path.clone(), file.sha256.clone()).is_none(),
-                    "Duplicate snapshot path"
-                );
+                actual.insert(path.clone(), file.sha256.clone());
             }
+            Key::FisherRecords => fisher_assets = super::fisher_assets(&blob)?,
+            Key::FishPlugins | Key::Startup => {}
         }
     }
-    ensure!(seen_config || seen_lock, "Empty snapshot");
+    let fisher = keys.contains(&Key::FisherRecords);
+    ensure!(
+        fisher == keys.contains(&Key::FishPlugins) && (fisher || !keys.contains(&Key::Startup)),
+        "Incomplete fisher backup"
+    );
+    ensure!(
+        fisher || keys.contains(&Key::Config) || keys.contains(&Key::Lock),
+        "Empty snapshot"
+    );
+    for asset in fisher_assets {
+        if !expected.contains_key(&asset) {
+            ensure!(actual.remove(&asset).is_some(), "Missing fisher asset");
+        }
+    }
     ensure!(expected == actual, "Snapshot does not match its lockfile");
     Ok(())
 }

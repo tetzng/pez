@@ -1554,6 +1554,64 @@ fn cli_verbose_flags_keep_info_for_zero_and_one() {
 }
 
 #[test]
+fn cli_snapshot_opts_in_to_fisher_files_and_restores_without_shell_code() {
+    let temp = tempdir().unwrap();
+    let root = temp.path();
+    let fish = root.join("fish");
+    let config = root.join("config");
+    let data = root.join("data");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("HOME", root).args(args).output().unwrap()
+    };
+    fs::create_dir_all(fish.join("functions")).unwrap();
+    let function = fish.join("functions/a b.fish");
+    let startup = fish.join("config.fish");
+    let records = fish.join("fisher_records");
+    let list = fish.join("fish_plugins");
+    let entry = "plugin=org/pkg commit=abc file=~/fish/functions/a%20b.fish\n";
+    fs::write(&list, "org/pkg\n").unwrap();
+    fs::write(&records, entry).unwrap();
+    fs::write(&function, "local changes").unwrap();
+    fs::write(&startup, "echo PRIVATE_CONFIG > $HOME/unexpected\n").unwrap();
+    assert!(!run(&["snapshot", "create", "empty"]).status.success());
+    let backup = run(&["snapshot", "create", "fisher", "--fisher"]);
+    assert_success(&backup, "save fisher");
+    assert!(!output_text(&backup).contains("PRIVATE_CONFIG"));
+    let restore = ["snapshot", "restore", "fisher"];
+    fs::remove_file(&list).unwrap();
+    fs::remove_file(&records).unwrap();
+    fs::remove_file(&function).unwrap();
+    fs::write(&startup, "new changes").unwrap();
+    assert!(!run(&restore).status.success());
+    assert!(!list.exists() && !function.exists());
+    fs::remove_file(&startup).unwrap();
+    assert_success(&run(&restore), "restore fisher");
+    assert_eq!(fs::read_to_string(&records).unwrap(), entry);
+    assert_eq!(fs::read_to_string(&function).unwrap(), "local changes");
+    assert_eq!(fs::read_to_string(&list).unwrap(), "org/pkg\n");
+    assert!(
+        fs::read_to_string(&startup)
+            .unwrap()
+            .contains("PRIVATE_CONFIG")
+    );
+    assert!(!root.join("unexpected").exists());
+    fs::write(&records, "plugin=x file=~/other/functions/no.fish\n").unwrap();
+    assert!(
+        !run(&["snapshot", "create", "outside", "--fisher"])
+            .status
+            .success()
+    );
+    fs::remove_file(&records).unwrap();
+    assert!(
+        !run(&["snapshot", "create", "unknown", "--fisher"])
+            .status
+            .success()
+    );
+}
+
+#[test]
 fn cli_snapshot_restores_only_missing_files_after_full_validation() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

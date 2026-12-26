@@ -34,6 +34,27 @@ pez doctor
 
 6. Remove or disable fisher only after verification.
 
+## Save a Fisher 5 backup
+
+Before migration, the development branch can copy the files in
+`fisher_records` together with `fish_plugins` and any `config.fish`:
+
+```fish
+pez snapshot create before-migration --fisher
+pez snapshot list
+```
+
+This backup may contain secrets. Keep the data directory private.
+Also keep a separate backup of your entire fish config. The snapshot
+does not cover universal variables, unlisted files or custom install
+roots. If you have no Fisher 5 records, use your full backup instead.
+
+To recover missing files after reviewing your current state, run
+`pez snapshot restore before-migration --dry-run`, then
+`pez snapshot restore before-migration`. Changed files block restoration.
+Compare them with your separate backup before moving anything aside.
+The restore leaves extra files in place and does not start a shell.
+
 ## If a file already exists
 
 An active fisher installation may already own some of the same paths. pez

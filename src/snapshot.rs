@@ -39,6 +39,9 @@ enum Key {
     Config,
     Lock,
     Asset(PathBuf),
+    Startup,
+    FishPlugins,
+    FisherRecords,
 }
 
 impl Key {
@@ -46,6 +49,9 @@ impl Key {
         let (root, path) = match self {
             Self::Config => (&setup.config, setup.config.join("pez.toml")),
             Self::Lock => (&setup.config, setup.config.join("pez-lock.toml")),
+            Self::Startup => (&setup.target, setup.target.join("config.fish")),
+            Self::FishPlugins => (&setup.target, setup.target.join("fish_plugins")),
+            Self::FisherRecords => (&setup.target, setup.target.join("fisher_records")),
             Self::Asset(relative) => (&setup.target, setup.target.join(relative)),
         };
         utils::check_managed_path(root, &path)?;
@@ -79,7 +85,7 @@ struct Summary {
 
 pub(crate) fn run(command: &SnapshotCommand) -> Result<()> {
     match command {
-        SnapshotCommand::Create { name } => create(name),
+        SnapshotCommand::Create { name, fisher } => create(name, *fisher),
         SnapshotCommand::Restore { name, dry_run } => restore::run(name, *dry_run),
         SnapshotCommand::List { format } => {
             let snapshots = list()?;
@@ -215,7 +221,45 @@ fn save_file(data: &mut Manifest, dir: &Path, key: Key, expected: Option<&str>) 
     Ok(blob)
 }
 
-fn create(name: &str) -> Result<()> {
+fn fisher_assets(records: &Path) -> Result<Vec<PathBuf>> {
+    let target = utils::load_fish_config_dir()?;
+    ensure!(
+        target == utils::load_default_fish_config_dir()?,
+        "Fisher backups require the runtime fish directory as the target"
+    );
+    let (paths, outside) = crate::fisher::inventory(&fs::read_to_string(records)?, &target)?;
+    ensure!(
+        outside == 0,
+        "Fisher records include files outside the install target"
+    );
+    ensure!(
+        !paths.is_empty(),
+        "Fisher records contain no files to back up"
+    );
+    paths
+        .iter()
+        .map(|path| Ok(path.strip_prefix(&target)?.to_owned()))
+        .collect()
+}
+
+fn save_fisher(data: &mut Manifest, dir: &Path) -> Result<()> {
+    let records = save_file(data, dir, Key::FisherRecords, None)
+        .context("Fisher backups require a readable fisher_records inventory")?;
+    let assets = fisher_assets(&records)?;
+    save_file(data, dir, Key::FishPlugins, None)?;
+    if Key::Startup.path(&data.setup)?.try_exists()? {
+        save_file(data, dir, Key::Startup, None)?;
+    }
+    for asset in assets {
+        let key = Key::Asset(asset);
+        if !data.files.iter().any(|file| file.key == key) {
+            save_file(data, dir, key, None)?;
+        }
+    }
+    Ok(())
+}
+
+fn create(name: &str, fisher: bool) -> Result<()> {
     ensure!(
         valid_name(name),
         "Use an alphanumeric snapshot name with optional hyphens or underscores. The auto- prefix is reserved"
@@ -257,6 +301,9 @@ fn create(name: &str) -> Result<()> {
                 save_file(&mut data, temp.path(), key, Some(expected))?;
             }
         }
+    }
+    if fisher {
+        save_fisher(&mut data, temp.path())?;
     }
     ensure!(!data.files.is_empty(), "No pez state to save");
     let mut file = File::create_new(temp.path().join("manifest.json"))?;

@@ -68,8 +68,8 @@ pez snapshot restore before-update
 ```
 
 Create a private, named copy of the current `pez.toml`, `pez-lock.toml`
-and installed files tracked by the lockfile. At least one state file must
-exist. The command checks each installed file against its recorded SHA-256
+and installed files tracked by the lockfile. Without `--fisher`, at least one
+pez state file must exist. The command checks each installed file against its recorded SHA-256
 and stops on missing, edited or unverified files, duplicate ownership or
 symlinks. It never runs hooks or fetches a repository.
 
@@ -82,8 +82,16 @@ time in Unix seconds (`created_at`) and file count (`files`).
 Snapshots live under `.pez+snapshots` in the [pez data directory](configuration.md).
 They contain the original bytes, including comments and local paths.
 Keep that directory private and back it up before cleaning the cache.
-Named snapshots remain until you remove them. They do not include the Git
-cache, plugin sources, shell configuration or unmanaged files.
+Named snapshots remain until you remove them. They exclude Git checkouts
+and plugin sources. Shell files outside the lockfile are excluded by default.
+
+Use `pez snapshot create before-migration --fisher` to include `config.fish`
+when present, `fish_plugins`, `fisher_records` and the listed assets.
+This also works before initializing pez. It requires a Fisher 5 inventory
+and the normal runtime fish directory as the install target. A missing
+asset or a record outside that target stops the backup. Fisher-only
+assets are saved as they are, including local edits. The backup can contain
+secrets and executable shell code. See the [migration guide](migrate-from-fisher.md).
 
 ### Restore missing files
 
