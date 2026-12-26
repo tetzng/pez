@@ -257,6 +257,54 @@ fn parse_scp_like(raw: &str) -> Option<(Option<String>, String, String)> {
     Some((host, owner, repo))
 }
 
+/// A user-supplied install target that can be a repo, URL, or local path.
+/// Supported examples:
+/// - `owner/repo`
+/// - `owner/repo@v3`
+/// - `gitlab.com/owner/repo`
+/// - `gitlab.com/owner/repo@branch:main`
+/// - `https://example.com/owner/repo`
+/// - `~/path/to/repo` or `./relative/path`
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(try_from = "String", into = "String")]
+pub(crate) struct InstallTarget {
+    pub(crate) raw: String,
+}
+
+impl TryFrom<String> for InstallTarget {
+    type Error = String;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Ok(InstallTarget { raw: value })
+    }
+}
+
+impl From<InstallTarget> for String {
+    fn from(val: InstallTarget) -> Self {
+        val.raw
+    }
+}
+
+impl std::str::FromStr for InstallTarget {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(InstallTarget { raw: s.to_string() })
+    }
+}
+
+/// Result of parsing an `InstallTarget` into concrete fields used by commands.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ResolvedInstallTarget {
+    pub plugin_repo: PluginRepo,
+    /// Repository base source (URL or local path, without @ref).
+    pub source: String,
+    /// Optional ref selection.
+    pub ref_kind: crate::resolver::RefKind,
+    /// Whether the source is a local filesystem path.
+    pub is_local: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -530,52 +578,4 @@ mod tests {
         let raw: String = target.into();
         assert_eq!(raw, "owner/repo");
     }
-}
-
-/// A user-supplied install target that can be a repo, URL, or local path.
-/// Supported examples:
-/// - `owner/repo`
-/// - `owner/repo@v3`
-/// - `gitlab.com/owner/repo`
-/// - `gitlab.com/owner/repo@branch:main`
-/// - `https://example.com/owner/repo`
-/// - `~/path/to/repo` or `./relative/path`
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(try_from = "String", into = "String")]
-pub(crate) struct InstallTarget {
-    pub(crate) raw: String,
-}
-
-impl TryFrom<String> for InstallTarget {
-    type Error = String;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        Ok(InstallTarget { raw: value })
-    }
-}
-
-impl From<InstallTarget> for String {
-    fn from(val: InstallTarget) -> Self {
-        val.raw
-    }
-}
-
-impl std::str::FromStr for InstallTarget {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        Ok(InstallTarget { raw: s.to_string() })
-    }
-}
-
-/// Result of parsing an `InstallTarget` into concrete fields used by commands.
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct ResolvedInstallTarget {
-    pub plugin_repo: PluginRepo,
-    /// Repository base source (URL or local path, without @ref).
-    pub source: String,
-    /// Optional ref selection.
-    pub ref_kind: crate::resolver::RefKind,
-    /// Whether the source is a local filesystem path.
-    pub is_local: bool,
 }
