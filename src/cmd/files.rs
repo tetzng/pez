@@ -45,11 +45,14 @@ fn render_paths_json(paths: &[PathBuf]) -> anyhow::Result<String> {
 }
 
 fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
-    if let Some(from) = &args.from
-        && should_skip_from_parse(from, &args.passthrough)?
-    {
-        return Ok(vec![]);
-    }
+    let command = if let Some(from) = &args.from {
+        let Some(command) = parse_from(from, &args.passthrough)? else {
+            return Ok(vec![]);
+        };
+        Some(command)
+    } else {
+        None
+    };
 
     let (lock_file, _) = utils::load_lock_file()?;
 
@@ -59,8 +62,8 @@ fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
         FilesDir::ConfD => Some(TargetDir::ConfD),
     };
 
-    let repos_opt: Option<Vec<PluginRepo>> = if let Some(from) = &args.from {
-        repos_from_from_arg(from, &args.passthrough, &lock_file)?
+    let repos_opt: Option<Vec<PluginRepo>> = if let Some(command) = command {
+        repos_from_command(command, &lock_file, args.verified_only, None)?
     } else if args.all {
         Some(lock_file.plugins.iter().map(|p| p.repo.clone()).collect())
     } else {
@@ -90,32 +93,13 @@ fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-fn repos_from_from_arg(
-    from: &FilesFrom,
-    passthrough: &[String],
+fn repos_from_command(
+    command: Commands,
     lock_file: &LockFile,
-) -> anyhow::Result<Option<Vec<PluginRepo>>> {
-    repos_from_from_arg_with_reader(from, passthrough, lock_file, None)
-}
-
-fn repos_from_from_arg_with_reader(
-    from: &FilesFrom,
-    passthrough: &[String],
-    lock_file: &LockFile,
+    verified_only: bool,
     stdin_reader: Option<&mut dyn Read>,
 ) -> anyhow::Result<Option<Vec<PluginRepo>>> {
-    let argv = build_from_argv(from, passthrough);
-    let parsed = match Cli::try_parse_from(argv) {
-        Ok(parsed) => parsed,
-        Err(err) => {
-            if is_display_help_or_version(&err) {
-                return Ok(None);
-            }
-            return Err(anyhow!(err.to_string()));
-        }
-    };
-    match parsed.command {
-        Commands::Install(args) if args.locked || args.offline => Ok(None),
+    match command {
         Commands::Install(install_args) => install_args
             .plugins
             .as_ref()
@@ -137,19 +121,28 @@ fn repos_from_from_arg_with_reader(
             }
         }
         Commands::Uninstall(uninstall_args) => {
-            if let Some(list) = uninstall_args.plugins.as_ref() {
-                return Ok(Some(list.clone()));
-            }
-            if uninstall_args.stdin {
-                let repos = if let Some(reader) = stdin_reader {
+            let mut repos = if let Some(list) = uninstall_args.plugins {
+                list
+            } else if uninstall_args.stdin {
+                if let Some(reader) = stdin_reader {
                     uninstall::read_plugins_from_reader(reader)?
                 } else {
-                    let stdin = std::io::stdin();
-                    uninstall::read_plugins_from_reader(stdin.lock())?
-                };
-                return Ok(Some(repos));
+                    uninstall::read_plugins_from_reader(std::io::stdin().lock())?
+                }
+            } else {
+                anyhow::bail!("No plugins specified for uninstall/remove")
+            };
+            if verified_only {
+                crate::recovery::check()?;
+                utils::load_optional_config()?;
+                repos.retain(|repo| {
+                    uninstall::preview_removal(repo, lock_file, uninstall_args.force).is_ok()
+                });
+                if repos.is_empty() {
+                    return Ok(None);
+                }
             }
-            anyhow::bail!("No plugins specified for uninstall/remove")
+            Ok(Some(repos))
         }
         other => anyhow::bail!("Unsupported --from target: {:?}", other),
     }
@@ -171,24 +164,20 @@ fn build_from_argv(from: &FilesFrom, passthrough: &[String]) -> Vec<String> {
     argv
 }
 
-fn should_skip_from_parse(from: &FilesFrom, passthrough: &[String]) -> anyhow::Result<bool> {
-    let argv = build_from_argv(from, passthrough);
-    match Cli::try_parse_from(argv) {
-        Ok(cli) => Ok(cli.no_hooks
-            || match cli.command {
-                Commands::Install(args) => args.preview.dry_run,
-                Commands::Upgrade(args) => args.preview.dry_run,
-                Commands::Uninstall(args) => args.preview.dry_run,
-                _ => false,
-            }),
-        Err(err) => {
-            if is_display_help_or_version(&err) {
-                Ok(true)
-            } else {
-                Err(anyhow!(err.to_string()))
-            }
-        }
-    }
+fn parse_from(from: &FilesFrom, passthrough: &[String]) -> anyhow::Result<Option<Commands>> {
+    let cli = match Cli::try_parse_from(build_from_argv(from, passthrough)) {
+        Ok(cli) => cli,
+        Err(err) if is_display_help_or_version(&err) => return Ok(None),
+        Err(err) => return Err(anyhow!(err.to_string())),
+    };
+    let skip = cli.no_hooks
+        || match &cli.command {
+            Commands::Install(args) => args.preview.dry_run || args.locked || args.offline,
+            Commands::Upgrade(args) => args.preview.dry_run,
+            Commands::Uninstall(args) => args.preview.dry_run,
+            _ => false,
+        };
+    Ok((!skip).then_some(cli.command))
 }
 
 fn is_display_help_or_version(err: &clap::Error) -> bool {
@@ -460,39 +449,33 @@ mod tests {
         };
 
         let mut input = std::io::Cursor::new("owner/pkg\n");
-        let repos = repos_from_from_arg_with_reader(
-            &FilesFrom::Uninstall,
-            &["--stdin".into()],
-            &lock_file,
-            Some(&mut input),
-        )
-        .expect("stdin repos should parse");
+        let command = parse_from(&FilesFrom::Uninstall, &["--stdin".into()])
+            .unwrap()
+            .unwrap();
+        let repos = repos_from_command(command, &lock_file, false, Some(&mut input))
+            .expect("stdin repos should parse");
         let repos = repos.expect("repos should be available");
         assert_eq!(repos.len(), 1);
         assert_eq!(repos[0].as_str(), "owner/pkg");
     }
 
     #[test]
-    fn from_help_returns_none() {
-        let lock_file = LockFile {
-            version: 1,
-            plugins: vec![],
-        };
-        let repos = repos_from_from_arg(&FilesFrom::Install, &["--help".into()], &lock_file)
-            .expect("help should not error");
-        assert!(repos.is_none());
+    fn hook_lookups_skip_non_mutating_and_suppressed_commands() {
+        for (from, option) in [
+            (FilesFrom::Install, "--help"),
+            (FilesFrom::Install, "--locked"),
+            (FilesFrom::Install, "--frozen"),
+            (FilesFrom::Upgrade, "--dry-run"),
+            (FilesFrom::Uninstall, "--dry-run"),
+            (FilesFrom::Remove, "--no-hooks"),
+        ] {
+            assert!(parse_from(&from, &[option.into()]).unwrap().is_none());
+        }
     }
 
     #[test]
-    fn should_skip_from_parse_returns_true_for_help() {
-        let res = should_skip_from_parse(&FilesFrom::Install, &["--help".into()]).unwrap();
-        assert!(res);
-    }
-
-    #[test]
-    fn should_skip_from_parse_errors_on_invalid_args() {
-        let err = should_skip_from_parse(&FilesFrom::Install, &["--nope".into()]);
-        assert!(err.is_err());
+    fn hook_lookups_reject_invalid_arguments() {
+        assert!(parse_from(&FilesFrom::Install, &["--nope".into()]).is_err());
     }
 
     #[test]
