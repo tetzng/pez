@@ -20,6 +20,12 @@ pub mod schema;
 #[cfg(test)]
 mod tests_support;
 
+static NO_HOOKS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn hooks_disabled() -> bool {
+    NO_HOOKS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub async fn run() -> anyhow::Result<()> {
     let args = std::env::args_os().collect::<Vec<_>>();
     for arg in args.iter().skip(1) {
@@ -34,6 +40,7 @@ pub async fn run() -> anyhow::Result<()> {
         }
     }
     let cli = cli::Cli::parse_from(args);
+    NO_HOOKS.store(cli.no_hooks, std::sync::atomic::Ordering::Relaxed);
     let jobs_override = cli.jobs;
     utils::set_cli_jobs_override(jobs_override);
     // Configure console color policy up front (affects console::style rendering)

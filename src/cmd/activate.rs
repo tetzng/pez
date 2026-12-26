@@ -10,7 +10,8 @@ pub(crate) fn run_fish() -> String {
 
 pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     use std::io::Write;
-    if std::env::var("PEZ_SUPPRESS_EMIT").as_deref() == Ok("fish-v1")
+    if !crate::hooks_disabled()
+        && std::env::var("PEZ_SUPPRESS_EMIT").as_deref() == Ok("fish-v1")
         && let Err(err) = write!(std::io::stdout().lock(), "pez:changed:{repo}\0")
     {
         tracing::warn!("Failed to report a change to fish: {err}");
@@ -38,7 +39,8 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
 
     function pez --wraps pez --description "pez with fish event hooks"
         set -l args $argv
-        if not argparse --stop-nonopt v/verbose jobs= -- $argv 2>/dev/null
+        if not argparse --stop-nonopt v/verbose jobs= no-hooks -- $argv 2>/dev/null
+            or set -q _flag_no_hooks
             or not contains -- "$argv[1]" install upgrade uninstall
             command pez $args
             return $status
@@ -52,9 +54,12 @@ if not set -q __pez_activate_version; or test "$__pez_activate_version" != "$__p
         if test "$subcmd" = uninstall
             set -a lookup $argv[2..-1]
             set -l input /dev/null
-            if argparse v/verbose jobs= f/force stdin -- $argv[2..-1] 2>/dev/null
-                and set -q _flag_stdin
-                and not set -q argv[1]
+            if not argparse v/verbose jobs= f/force stdin no-hooks -- $argv[2..-1] 2>/dev/null
+                or set -q _flag_no_hooks
+                command pez $args
+                return $status
+            end
+            if set -q _flag_stdin; and not set -q argv[1]
                 set input (command mktemp)
                 or return 1
                 if not command cat > "$input"

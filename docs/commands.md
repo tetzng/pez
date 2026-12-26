@@ -10,6 +10,7 @@ Global options:
 | --- | --- |
 | `-v`, `--verbose` | Logs go to standard error at the info level by default. Use `-vv` for debug logs. |
 | `--jobs <N>` | Set the number of parallel jobs for explicit install clones, `upgrade`, `uninstall`, and `prune`. Must be at least 1. |
+| `--no-hooks` | Skip pez hook scripts and events for this command, including in an activated fish shell. |
 | `-h`, `--help` | Print help. |
 | `-V`, `--version` | Print version. |
 
@@ -450,6 +451,11 @@ in the current shell.
   `pez --jobs 2 install './my plugins/theme'`.
 - The wrapper sets `PEZ_SUPPRESS_EMIT` for the wrapped command to avoid
   duplicate out-of-process events. It returns the command's exit status.
+
+Use `pez install --no-hooks owner/plugin` to install without sourcing
+plugin files or emitting events through pez. The flag also works with
+`upgrade`, `uninstall` and `migrate --install`. It does not prevent fish
+from loading installed startup files in future shells.
 
 The wrapper and out-of-process hooks emit events only for nonempty file
 stems containing `A-Z`, `a-z`, `0-9`, `_`, `-` or `.`. The wrapper still sources
