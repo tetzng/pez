@@ -1,3 +1,4 @@
+mod diff;
 mod functions;
 
 use crate::{
@@ -15,6 +16,7 @@ use std::{
 
 struct Claim {
     repo: String,
+    sha256: Option<String>,
     path: PathBuf,
 }
 
@@ -41,8 +43,9 @@ struct Inventory {
 }
 
 impl Inventory {
-    fn file(&mut self, path: &Path, repo: &str, locked: bool) {
-        let key = self.case.key(path);
+    fn file(&mut self, file: &lock_file::PluginFile, repo: &str, locked: bool) {
+        let path = file.get_path(Path::new(""));
+        let key = self.case.key(&path);
         for dir in key
             .ancestors()
             .skip(1)
@@ -57,7 +60,8 @@ impl Inventory {
         let claims = self.paths.entry(key).or_default();
         let claim = Claim {
             repo: repo.to_owned(),
-            path: path.to_owned(),
+            path,
+            sha256: file.sha256.clone(),
         };
         if locked {
             claims.locked.push(claim);
@@ -78,7 +82,7 @@ impl Inventory {
             .unwrap_or_else(lock_file::init);
         for plugin in &lock.plugins {
             for file in &plugin.files {
-                inventory.file(&file.get_path(Path::new("")), &plugin.repo.as_str(), true);
+                inventory.file(file, &plugin.repo.as_str(), true);
             }
         }
         let (config, _) = utils::load_optional_config()?;
@@ -113,7 +117,7 @@ impl Inventory {
                     .insert(repo.clone());
             }
             for file in &assets.files {
-                inventory.file(&file.get_path(Path::new("")), &repo, false);
+                inventory.file(file, &repo, false);
             }
         }
         for dir in BTreeSet::from([utils::load_default_fish_config_dir()?, root.to_owned()]) {
@@ -194,6 +198,9 @@ pub(crate) fn run(args: &ConflictsArgs) -> Result<()> {
     let root = utils::load_fish_config_dir()?;
     let mut inventory = Inventory::load(&root)?;
     let conflicts = inventory.conflicts(&root);
+    if let Some(path) = &args.diff {
+        return diff::show(&root, &inventory, &conflicts, path);
+    }
     let duplicate_functions = functions::duplicates(&root, &mut inventory);
     let unchecked = inventory.unchecked;
     let clean = conflicts.is_empty() && duplicate_functions.is_empty() && unchecked.is_empty();

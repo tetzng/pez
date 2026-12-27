@@ -1544,6 +1544,151 @@ fn cli_conflicts_compares_distinct_function_providers_per_view() {
 }
 
 #[test]
+fn cli_conflicts_diff_only_shows_explicit_shared_text() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("no-cache");
+    let fish = root.join("fish");
+    let one = make_local_plugin(root, "one");
+    let two = make_local_plugin(root, "two");
+    let third = make_local_plugin(root, "three");
+    let path = "conf.d/shared.fish";
+    fs::write(
+        root.join("pez.toml"),
+        format!(
+            "plugins = [{{path='{}'}},{{path='{}'}},{{path='{}'}}]",
+            two.display(),
+            one.display(),
+            third.display()
+        ),
+    )
+    .unwrap();
+    fs::write(
+        one.join(path),
+        "function PRIVATE_HEADER\necho BEFORE\necho PRIVATE_CONTEXT\nend\n",
+    )
+    .unwrap();
+    fs::write(
+        two.join(path),
+        "function PRIVATE_HEADER\necho AFTER\u{1b}[31m\u{202e}\necho PRIVATE_CONTEXT\nend\n",
+    )
+    .unwrap();
+    fs::copy(one.join(path), third.join(path)).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    for args in [vec!["conflicts"], vec!["conflicts", "--format", "json"]] {
+        let out = run(&args);
+        assert_success(&out, "summary");
+        let text = output_text(&out);
+        assert!(!text.contains("BEFORE") && !text.contains("AFTER"));
+    }
+    let diff = run(&["conflicts", "--diff", path]);
+    assert_success(&diff, "shared local text");
+    let text = output_text(&diff);
+    for expected in [
+        "local/one",
+        "local/three",
+        "local/two",
+        "-echo BEFORE",
+        "+echo AFTER",
+        "identical",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains(['\u{1b}', '\u{202e}']));
+    assert!(!text.contains("PRIVATE_CONTEXT"));
+    assert!(!text.contains("PRIVATE_HEADER"));
+    assert_eq!(
+        diff.stdout,
+        run(&["conflicts", "--diff", fish.join(path).to_str().unwrap()]).stdout
+    );
+    for args in [
+        vec!["conflicts", "--diff", "conf.d/one.fish"],
+        vec!["conflicts", "--diff", "conf.d/../conf.d/shared.fish"],
+        vec!["conflicts", "--diff", path, "--format", "json"],
+        vec!["conflicts", "--diff", path, "--strict"],
+    ] {
+        let out = run(&args);
+        assert!(!out.status.success() && out.stdout.is_empty());
+    }
+    for bytes in [
+        vec![0xff],
+        b"SECRET\0".to_vec(),
+        vec![b'x'; 1024 * 1024 + 1],
+    ] {
+        fs::write(two.join(path), bytes).unwrap();
+        let out = run(&["conflicts", "--diff", path]);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(!output_text(&out).contains("SECRET"));
+    }
+    assert!(!data.exists() && !fish.exists() && !root.join("pez-lock.toml").exists());
+}
+
+#[test]
+fn cli_conflicts_diff_protects_private_and_changed_targets() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("no-cache");
+    let plugin = install_local_plugin(root);
+    let other = make_local_plugin(root, "other");
+    let path = "conf.d/plugin.fish";
+    fs::write(
+        root.join("pez.toml"),
+        format!("plugins = [{{path='{}'}}]", other.display()),
+    )
+    .unwrap();
+    fs::write(other.join(path), "echo candidate\n").unwrap();
+    let run = || run_pez(&["conflicts", "--diff", path], root, &data, &fish);
+    let out = run();
+    assert_success(&out, "verified installed file");
+    assert!(output_text(&out).contains("-echo installed"));
+    assert!(output_text(&out).contains("+echo candidate"));
+    let reject = || {
+        let out = run();
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(!output_text(&out).contains("PRIVATE"));
+    };
+    let dest = fish.join(path);
+    let records = fish.join("fisher_records");
+    fs::write(
+        &records,
+        format!("plugin=PRIVATE file={}\n", dest.display()),
+    )
+    .unwrap();
+    reject();
+    fs::remove_file(records).unwrap();
+    fs::write(&dest, "PRIVATE").unwrap();
+    reject();
+    let lock = root.join("pez-lock.toml");
+    let mut state: toml::Value = toml::from_str(&fs::read_to_string(&lock).unwrap()).unwrap();
+    state["plugins"][0]["files"][0]
+        .as_table_mut()
+        .unwrap()
+        .remove("sha256");
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    reject();
+    fs::remove_file(lock).unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!(
+            "plugins = [{{path='{}'}},{{path='{}'}}]",
+            other.display(),
+            plugin.display()
+        ),
+    )
+    .unwrap();
+    reject();
+    assert_eq!(fs::read_to_string(&dest).unwrap(), "PRIVATE");
+    #[cfg(unix)]
+    {
+        fs::remove_file(&dest).unwrap();
+        std::os::unix::fs::symlink(plugin.join(path), &dest).unwrap();
+        reject();
+    }
+    assert!(!data.exists());
+}
+
+#[test]
 fn cli_install_respects_lock_ownership_of_missing_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

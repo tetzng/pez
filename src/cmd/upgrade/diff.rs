@@ -117,20 +117,21 @@ fn show_file(
         println!("{} {label}  +{added} -{removed}", file.action);
     } else {
         println!("{} {label}", file.action);
-        let bytes = patch.to_buf()?;
-        let mut text = String::new();
-        for c in String::from_utf8_lossy(&bytes).chars() {
-            match c {
-                '\n' | '\t' => text.push(c),
-                c if c.is_control()
-                    || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}') =>
-                {
-                    text.extend(c.escape_default())
-                }
-                c => text.push(c),
-            }
-        }
-        print!("{text}");
+        print!("{}", escape_patch(&patch.to_buf()?));
     }
     Ok(())
+}
+
+pub(in crate::cmd) fn escape_patch(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for c in String::from_utf8_lossy(bytes).chars() {
+        match c {
+            '\n' | '\t' => text.push(c),
+            c if c.is_control() || matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}') => {
+                text.extend(c.escape_default())
+            }
+            c => text.push(c),
+        }
+    }
+    text
 }
