@@ -41,6 +41,18 @@ selectors and duplicate entries. It exits with an error if the file is
 missing or invalid. It does not write files, read the lockfile, contact
 remotes or require local plugin directories to exist.
 
+When the TOML parser can locate an error, the message includes a one-based
+line and column. Columns count characters, including each tab as one character.
+For a plugin from GitHub, put the repository on the line after the header.
+
+```toml
+[[plugins]]
+repo = "owner/plugin"
+```
+
+Run `pez config validate` again after editing. A field or selector can also
+fail validation after parsing, when an exact location may be unavailable.
+
 A valid configuration alone cannot establish that a revision exists,
 a commit prefix is unique or an install will be free of file conflicts.
 
@@ -56,6 +68,10 @@ matching lock entry with the same name, repository, source and revision
 selector. The check rejects extra entries, duplicate destinations and
 invalid pins. See [older lockfiles](configuration.md#pez-locktoml) for
 entries without a recorded selector.
+
+If `pez-lock.toml` fails to parse, keep the original and restore a known-good
+backup for the same configuration. Run `pez lock --check` before installing.
+Do not guess a missing revision or checksum.
 
 This check works before installing plugins. It cannot tell whether a
 branch or tag has moved. Use `pez verify` to check installed bytes and
@@ -736,7 +752,9 @@ pez doctor --fix [--apply] [--format json]
 Checks setup state and reports common problems.
 
 For both `pez.toml` and `pez-lock.toml`, a missing file triggers a warning.
-An unreadable or invalid file triggers an error. If both load, the
+An unreadable or invalid file triggers an error. For TOML errors, the detailed
+checks include the location when available and a recovery hint. They omit
+the input line and its values. If both files load, the
 `config_lock` check warns about the first mismatch found by `pez lock --check`.
 The `activate_configured` check looks for a `pez activate fish | source`
 pipeline in `config.fish` without executing it. The `event_hook_readiness`

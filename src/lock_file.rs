@@ -21,8 +21,14 @@ pub(crate) fn init() -> LockFile {
 
 pub(crate) fn load(path: &path::Path) -> anyhow::Result<LockFile> {
     let content = fs::read_to_string(path)?;
-    let lock_file: LockFile = toml::from_str(&content)
-        .map_err(|_| anyhow::anyhow!("Invalid lockfile at {}", path.display()))?;
+    let lock_file: LockFile = toml::from_str(&content).map_err(|err| {
+        crate::utils::invalid_toml(
+            path,
+            &content,
+            err.span().map(|span| span.start),
+            "Restore the matching lockfile from a trusted backup, then run pez lock --check. Keep the original until you verify the backup.",
+        )
+    })?;
     lock_file.validate()?;
 
     Ok(lock_file)

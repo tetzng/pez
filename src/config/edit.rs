@@ -34,9 +34,8 @@ fn key(plugin: &PluginSpec) -> Result<String> {
     Ok(plugin.get_plugin_repo()?.as_str())
 }
 
-pub(super) fn render(original: &str, config: &Config) -> Result<String> {
-    let before =
-        parse_config(original).map_err(|_| anyhow::anyhow!("Cannot edit invalid pez.toml"))?;
+pub(super) fn render(path: &std::path::Path, original: &str, config: &Config) -> Result<String> {
+    let before = super::parse_file(path, original)?;
     if &before == config {
         return Ok(original.to_owned());
     }
@@ -46,9 +45,10 @@ pub(super) fn render(original: &str, config: &Config) -> Result<String> {
         .map(str::len)
         .sum();
     let (header, body) = original.split_at(prefix_len);
-    let mut doc = body
-        .parse::<DocumentMut>()
-        .map_err(|_| anyhow::anyhow!("Cannot preserve formatting of pez.toml"))?;
+    let mut doc = body.parse::<DocumentMut>().map_err(|err| {
+        let offset = err.span().map(|span| prefix_len + span.start);
+        crate::utils::invalid_toml(path, original, offset, super::CONFIG_HINT)
+    })?;
     let mut indices = HashMap::new();
     for (index, plugin) in before.plugins.iter().flatten().enumerate() {
         indices.insert(key(plugin)?, index);

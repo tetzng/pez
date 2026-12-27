@@ -63,7 +63,22 @@ pub(crate) fn init() -> Config {
 
 pub(crate) fn load(path: &path::PathBuf) -> anyhow::Result<Config> {
     let content = fs::read_to_string(path)?;
-    parse_config(&content).with_context(|| format!("Invalid config file: {}", path.display()))
+    parse_file(path, &content)
+}
+
+const CONFIG_HINT: &str = "For example, use [[plugins]] followed by repo = \"owner/plugin\" on the next line. Run pez config validate.";
+
+fn parse_file(path: &path::Path, content: &str) -> anyhow::Result<Config> {
+    parse_config(content).map_err(|err| {
+        if err.is::<Duplicate>() {
+            return err.context(format!("Invalid config file: {}", path.display()));
+        }
+        let offset = err
+            .downcast_ref::<toml::de::Error>()
+            .and_then(|e| e.span())
+            .map(|span| span.start);
+        crate::utils::invalid_toml(path, content, offset, CONFIG_HINT)
+    })
 }
 
 fn parse_config(content: &str) -> anyhow::Result<Config> {
@@ -94,7 +109,7 @@ impl Config {
         self.validate()?;
         let contents = match fs::read_to_string(path) {
             Ok(original) => {
-                let rendered = edit::render(&original, self)?;
+                let rendered = edit::render(path, &original, self)?;
                 if rendered == original {
                     return Ok(());
                 }
