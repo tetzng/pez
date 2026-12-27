@@ -29,7 +29,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez install --locked`](docs/commands.md#restore-from-the-lockfile) to restore missing files at pinned revisions
 - [`pez install --offline`](docs/commands.md#restore-from-the-lockfile) to restore from existing checkouts without fetching
 - [`pez verify`](docs/commands.md#verify) to find local edits and missing files
-- [`pez conflicts`](docs/commands.md#conflicts) to list competing claims before installing
+- [`pez conflicts`](docs/commands.md#conflicts) to find file conflicts and duplicate functions
 - [`pez why`](docs/commands.md#why) to trace a file, function or completion to its plugins
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
 - [`pez doctor --fix`](docs/commands.md#repair-missing-files-offline) to preview recovery of missing files

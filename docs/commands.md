@@ -738,13 +738,26 @@ rules. A path can have several findings.
 | `unsafe` | A symlink, inaccessible path or unexpected file type |
 | `fisher` | Fisher records also claim the path or a required directory |
 
-The JSON report contains `conflicts` and `unchecked`. Each conflict includes
-`kind`, `path` and `repos`. An unavailable local source, a changed source or
-a remote without a lock entry appears in `unchecked`. The same applies to
+The JSON report lists path findings in `conflicts` with `kind`, `path` and
+`repos`. A separate `duplicate_functions` list shows literal function names
+declared by multiple plugins in different files. Each provider includes its
+repository, path and first matching line. Filename hints and shared command
+completions do not count as duplicate functions.
+
+- `installed` checks the actual tracked files, including local edits.
+- `candidate` substitutes the available local plugin sources for their
+  installed copies and keeps the remaining installed files. Only findings
+  that differ from the installed view are repeated here.
+
+The [static scan limits](#why) apply. A missing installed file retains its
+path claim but contributes no declarations. Repositories with ambiguous
+ownership, unreadable scripts, potentially dynamic definitions, unavailable
+or changed sources, or remotes without lock entries appear in `unchecked`.
+The same applies to
 `fisher` when a plugin list has no inventory or the records are incomplete,
 unsafe or outside the target. Review [Fisher ownership](migrate-from-fisher.md)
 before removing either manager. `--strict` exits unsuccessfully after
-printing the report if either list has entries.
+printing the report if any of the three lists has entries.
 
 ## why
 

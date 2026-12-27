@@ -1,3 +1,5 @@
+mod functions;
+
 use crate::{
     cli::ConflictsArgs,
     copy, fisher, lock_file,
@@ -11,10 +13,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
+struct Claim {
+    repo: String,
+    path: PathBuf,
+}
+
 #[derive(Default)]
 struct Claims {
-    locked: Vec<String>,
-    local: Vec<String>,
+    locked: Vec<Claim>,
+    local: Vec<Claim>,
     directories: BTreeSet<String>,
     fisher: bool,
 }
@@ -29,6 +36,7 @@ struct Conflict {
 struct Inventory {
     case: PathCase,
     paths: BTreeMap<PathBuf, Claims>,
+    sources: BTreeMap<String, PathBuf>,
     unchecked: BTreeSet<String>,
 }
 
@@ -47,10 +55,14 @@ impl Inventory {
                 .insert(repo.to_owned());
         }
         let claims = self.paths.entry(key).or_default();
+        let claim = Claim {
+            repo: repo.to_owned(),
+            path: path.to_owned(),
+        };
         if locked {
-            claims.locked.push(repo.to_owned());
+            claims.locked.push(claim);
         } else {
-            claims.local.push(repo.to_owned());
+            claims.local.push(claim);
         }
     }
 
@@ -58,6 +70,7 @@ impl Inventory {
         let mut inventory = Self {
             case: PathCase::at(root),
             paths: BTreeMap::new(),
+            sources: BTreeMap::new(),
             unchecked: BTreeSet::new(),
         };
         let lock = utils::load_optional_lock_file()?
@@ -90,6 +103,7 @@ impl Inventory {
                 inventory.unchecked.insert(repo);
                 continue;
             };
+            inventory.sources.insert(repo.clone(), source.to_owned());
             for dir in assets.dirs {
                 inventory
                     .paths
@@ -136,7 +150,12 @@ impl Inventory {
     fn conflicts(&self, root: &Path) -> Vec<Conflict> {
         let mut rows = Vec::new();
         for (path, claims) in &self.paths {
-            let files: BTreeSet<_> = claims.locked.iter().chain(&claims.local).cloned().collect();
+            let files: BTreeSet<_> = claims
+                .locked
+                .iter()
+                .chain(&claims.local)
+                .map(|claim| claim.repo.clone())
+                .collect();
             let mut add = |kind, repos| {
                 rows.push(Conflict {
                     path: path.clone(),
@@ -173,16 +192,19 @@ impl Inventory {
 
 pub(crate) fn run(args: &ConflictsArgs) -> Result<()> {
     let root = utils::load_fish_config_dir()?;
-    let inventory = Inventory::load(&root)?;
+    let mut inventory = Inventory::load(&root)?;
     let conflicts = inventory.conflicts(&root);
+    let duplicate_functions = functions::duplicates(&root, &mut inventory);
     let unchecked = inventory.unchecked;
-    let clean = conflicts.is_empty() && unchecked.is_empty();
+    let clean = conflicts.is_empty() && duplicate_functions.is_empty() && unchecked.is_empty();
     if args.format.is_some() {
         println!(
             "{}",
-            serde_json::to_string_pretty(
-                &serde_json::json!({"conflicts":conflicts,"unchecked":unchecked})
-            )?
+            serde_json::to_string_pretty(&serde_json::json!({
+                "conflicts":conflicts,
+                "duplicate_functions":duplicate_functions,
+                "unchecked":unchecked
+            }))?
         );
     } else {
         for row in conflicts {
@@ -194,11 +216,14 @@ pub(crate) fn run(args: &ConflictsArgs) -> Result<()> {
                 repos.escape_debug()
             );
         }
+        for duplicate in duplicate_functions {
+            duplicate.print();
+        }
         for repo in unchecked {
             println!("unchecked  {}", repo.escape_debug());
         }
         if clean {
-            println!("No file conflicts found");
+            println!("No file or function conflicts found");
         }
     }
     ensure!(

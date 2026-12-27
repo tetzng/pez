@@ -1460,6 +1460,90 @@ fn cli_why_distinguishes_declared_names_from_autoload_filenames() {
 }
 
 #[test]
+fn cli_conflicts_compares_distinct_function_providers_per_view() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let one = make_local_plugin(root, "one");
+    let two = make_local_plugin(root, "two");
+    fs::create_dir(one.join("functions")).unwrap();
+    fs::write(one.join("functions/hint.fish"), "function solo; end\n").unwrap();
+    let first = one.join("conf.d/one.fish");
+    let second = two.join("conf.d/two.fish");
+    fs::write(
+        &first,
+        "function solo; end\nfunction greet; echo SECRET; end\ncomplete -c git -a one\n",
+    )
+    .unwrap();
+    fs::write(
+        &second,
+        "function hint; end\nfunction greet; end\ncomplete -c git -a two\n",
+    )
+    .unwrap();
+    let run = || {
+        run_pez(
+            &["conflicts", "--format", "json", "--strict"],
+            root,
+            &data,
+            &fish,
+        )
+    };
+    fs::write(
+        root.join("pez.toml"),
+        format!(
+            "plugins = [{{path='{}'}}, {{path='{}'}}]",
+            one.display(),
+            two.display()
+        ),
+    )
+    .unwrap();
+    let report = run();
+    assert!(!report.status.success());
+    assert!(!output_text(&report).contains("SECRET"));
+    let report = parse_json_stdout(&report);
+    assert_eq!(report["conflicts"], serde_json::json!([]));
+    let duplicates = report["duplicate_functions"].as_array().unwrap();
+    assert_eq!(duplicates.len(), 1);
+    assert_eq!(duplicates[0]["name"], "greet");
+    assert_eq!(duplicates[0]["scope"], "candidate");
+    assert_eq!(duplicates[0]["providers"][0]["repo"], "local/one");
+    assert_eq!(duplicates[0]["providers"][1]["path"], "conf.d/two.fish");
+    assert_eq!(duplicates[0]["providers"][1]["line"], 2);
+    assert_success(&run_pez(&["install"], root, &data, &fish), "install");
+    let installed = parse_json_stdout(&run());
+    assert_eq!(
+        installed["duplicate_functions"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(installed["duplicate_functions"][0]["scope"], "installed");
+    fs::write(&first, "function solo; end\n").unwrap();
+    fs::write(&second, "function $dynamic; end\n").unwrap();
+    let changed = parse_json_stdout(&run());
+    assert_eq!(
+        changed["duplicate_functions"],
+        installed["duplicate_functions"]
+    );
+    assert_eq!(changed["unchecked"], serde_json::json!(["local/two"]));
+    fs::write(
+        fish.join("conf.d/two.fish"),
+        "function hint; end\nfunction renamed; end\n",
+    )
+    .unwrap();
+    fs::write(&second, "function greet; end\n").unwrap();
+    assert_success(
+        &run(),
+        "no false duplicate when a name moves between plugins",
+    );
+    fs::write(&second, vec![0xff]).unwrap();
+    let partial = run();
+    assert!(!partial.status.success());
+    let report = parse_json_stdout(&partial);
+    assert_eq!(report["duplicate_functions"], serde_json::json!([]));
+    assert_eq!(report["unchecked"], serde_json::json!(["local/two"]));
+}
+
+#[test]
 fn cli_install_respects_lock_ownership_of_missing_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

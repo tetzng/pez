@@ -167,7 +167,7 @@ pub(crate) enum Commands {
     #[command(about = "Find recorded owners of a fish file, function or completion")]
     Why(WhyArgs),
 
-    #[command(about = "List file conflicts without fetching plugins or writing files")]
+    #[command(about = "List file and function conflicts without fetching plugins or writing files")]
     Conflicts(ConflictsArgs),
 }
 
