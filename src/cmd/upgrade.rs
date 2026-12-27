@@ -350,6 +350,28 @@ async fn prepare_upgrade<'a>(
     }))
 }
 
+pub(super) async fn apply_planned(
+    expected: &[(PluginRepo, String)],
+    config: &Config,
+    lock: &mut LockFile,
+    lock_path: &Path,
+) -> anyhow::Result<()> {
+    let installed = lock.clone();
+    for (repo, commit) in expected {
+        let upgrade = prepare_upgrade(repo, config, &installed, false, true)
+            .await?
+            .with_context(|| format!("Plan changed for {repo}. Preview again"))?;
+        if let Some(git) = &upgrade.checkout {
+            anyhow::ensure!(
+                &git.commit == commit,
+                "Revision changed for {repo}. Preview again"
+            );
+        }
+        apply_upgrade(upgrade, lock, lock_path)?;
+    }
+    Ok(())
+}
+
 fn apply_upgrade(
     upgrade: Upgrade<'_>,
     lock_file: &mut LockFile,

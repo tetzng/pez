@@ -152,7 +152,7 @@ impl Plan {
             for change in &self.changes {
                 change.print();
             }
-            if self.operation == "plan" {
+            if matches!(self.operation, "plan" | "sync") {
                 print_counts("Plugins", self.changes.iter().map(|c| c.action));
                 print_counts(
                     "Files",

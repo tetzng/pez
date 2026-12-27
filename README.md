@@ -25,6 +25,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez snapshot diff`](docs/commands.md#compare-named-snapshots) to compare saved files and revisions offline
 - [`pez rollback`](docs/commands.md#rollback) to review an undo before applying it
 - [`pez plan`](docs/commands.md#plan) to preview installs, upgrades and removals together
+- [`pez sync`](docs/commands.md#sync) to preview and apply configured changes without running hooks
 - [`pez diff --conf-d`](docs/commands.md#diff) to review startup code before upgrading, or add `--install` before the first install
 - [`pez lock --check`](docs/commands.md#lock) to detect drift between the config and lockfile
 - [`pez lock diff`](docs/commands.md#compare-two-lockfiles) to compare saved revisions and file checksums offline

@@ -29,6 +29,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         }
         Commands::Pin(args) | Commands::Unpin { args, .. } if args.dry_run => return Ok(Vec::new()),
         Commands::Dev { preview, .. } if preview.dry_run => return Ok(Vec::new()),
+        Commands::Sync(args) if !args.apply => return Ok(Vec::new()),
         Commands::Install(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Upgrade(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Uninstall(args) if args.preview.dry_run => return Ok(Vec::new()),
@@ -37,6 +38,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         | Commands::Rollback { apply: Some(_), .. }
         | Commands::Snapshot(_)
         | Commands::Dev { .. }
+        | Commands::Sync(_)
         | Commands::Install(_)
         | Commands::Uninstall(_)
         | Commands::Pin(_)

@@ -65,7 +65,11 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let cli = cli::Cli::parse_from(args);
     NO_HOOKS.store(
-        cli.no_hooks || matches!(cli.command, cli::Commands::Dev { .. }),
+        cli.no_hooks
+            || matches!(
+                cli.command,
+                cli::Commands::Dev { .. } | cli::Commands::Sync(_)
+            ),
         std::sync::atomic::Ordering::Relaxed,
     );
     let jobs_override = cli.jobs;
@@ -142,6 +146,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
             .await?;
         }
         cli::Commands::Dev { path, preview } => cmd::install::dev(path, preview).await?,
+        cli::Commands::Sync(args) => cmd::install::sync::run(args).await?,
         cli::Commands::Install(args) => {
             cmd::install::run(args).await?;
         }

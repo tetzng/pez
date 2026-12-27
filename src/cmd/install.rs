@@ -16,6 +16,7 @@ use std::{collections::HashSet, fs, path};
 use tracing::{debug, info, warn};
 
 mod preview;
+pub(crate) mod sync;
 pub(super) use preview::diff;
 
 pub(crate) async fn plan(format: Option<crate::cli::ReportFormat>) -> anyhow::Result<()> {
@@ -110,7 +111,7 @@ pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
 
 async fn handle_installation(args: &InstallArgs) -> anyhow::Result<()> {
     if args.locked || args.offline {
-        return restore_locked(args);
+        return restore_locked(args, "install");
     }
     if let Some(plugins) = &args.plugins {
         install(plugins, &args.force).await?;
@@ -605,7 +606,7 @@ fn prepare_restore<'a>(
     Ok(None)
 }
 
-fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
+fn restore_locked(args: &InstallArgs, operation: &'static str) -> anyhow::Result<()> {
     use crate::plan::{Change, FileChange, Plan};
     let mut changes = Vec::new();
     let (config, _) = utils::load_config()?;
@@ -674,7 +675,7 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
     }
     if args.preview.dry_run {
         return Plan {
-            operation: "install",
+            operation,
             requires_confirmation: false,
             changes,
         }

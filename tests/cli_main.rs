@@ -103,6 +103,13 @@ fn cli_no_hooks_suppresses_fish_for_just_one_command() {
     assert!(root.join("target/conf.d/test-plugin.fish").exists());
     assert_success(&run(&["dev", plugin.to_str().unwrap()]), "silent refresh");
     assert!(!log.exists());
+    fs::write(plugin.join("conf.d/test-plugin.fish"), "echo refreshed").unwrap();
+    assert_success(&run(&["sync", "--apply"]), "silent sync");
+    assert_eq!(
+        fs::read_to_string(root.join("target/conf.d/test-plugin.fish")).unwrap(),
+        "echo refreshed"
+    );
+    assert!(!log.exists());
     let out = run(&["uninstall", "--force", "--json", "local/test-plugin"]);
     assert_success(&out, "normal uninstall");
     assert_eq!(parse_json_stdout(&out)["success"], true);
@@ -2442,6 +2449,122 @@ fn cli_diff_reviews_only_managed_assets_without_running_them() {
     let blocked = run(&["diff", "owner/plugin"]);
     assert!(!blocked.status.success());
     assert!(!output_text(&blocked).contains("PRIVATE_LOCAL_EDIT"));
+}
+
+#[test]
+fn cli_sync_previews_before_applying_configured_changes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let source = root.join("owner/a");
+    let next = commit_plugin(&source, "new");
+    let new = make_local_plugin(root, "added");
+    let specs = format!(
+        "[[plugins]]\nurl = '{}'\n[[plugins]]\npath = '{}'\n",
+        url::Url::from_file_path(&source).unwrap(),
+        new.display()
+    );
+    fs::write(config.join("pez.toml"), &specs).unwrap();
+    let file = fish.join("conf.d/added.fish");
+    let upgraded = fish.join("functions/a.fish");
+    assert_success(&run(&["sync"]), "preview sync");
+    let preview = run(&["sync", "--json"]);
+    assert_success(&preview, "preview sync as JSON");
+    assert_eq!(
+        preview.stdout,
+        run(&["sync", "--dry-run", "--format", "json"]).stdout
+    );
+    let report = parse_json_stdout(&preview);
+    assert_eq!(report["operation"], "sync");
+    assert_eq!(report["changes"].as_array().unwrap().len(), 2);
+    assert_eq!(report["changes"][0]["to"], next);
+    assert!(!file.exists());
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "mine").unwrap();
+    assert!(!run(&["sync", "--apply"]).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    assert_eq!(fs::read_to_string(&upgraded).unwrap(), "original");
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    fs::remove_file(&file).unwrap();
+    assert_success(&run(&["sync", "--apply"]), "apply sync");
+    assert_eq!(fs::read_to_string(&upgraded).unwrap(), "new");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "echo installed\n");
+    assert!(fish.join("functions/b.fish").is_file());
+    let saved = fs::read(&lock).unwrap();
+    assert_success(&run(&["sync", "--apply"]), "repeat sync");
+    assert_eq!(fs::read(&lock).unwrap(), saved);
+    fs::write(new.join("conf.d/added.fish"), "updated\n").unwrap();
+    assert_success(&run(&["sync", "--apply"]), "refresh local plugin");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "updated\n");
+}
+
+#[test]
+fn cli_sync_installs_new_repositories_and_checks_missing_caches() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = root.join("owner/plugin");
+    let commit = commit_plugin(&source, "original");
+    let config = root.join("pez.toml");
+    let url = url::Url::from_file_path(&source).unwrap();
+    let spec = format!("[[plugins]]\nurl = '{url}'\n");
+    fs::write(&config, &spec).unwrap();
+    let data = root.join("data");
+    let run = |args: &[&str]| run_pez(args, root, &data, &root.join("fish"));
+    assert_success(&run(&["sync"]), "preview a clean install");
+    assert!(!data.exists() && !root.join("pez-lock.toml").exists());
+    assert_success(&run(&["sync", "--apply"]), "publish the planned checkout");
+    let lock = root.join("pez-lock.toml");
+    assert_eq!(
+        read_plugins(&lock)[0]["commit_sha"].as_str(),
+        Some(commit.as_str())
+    );
+    fs::rename(data.join("owner/plugin"), root.join("saved")).unwrap();
+    fs::write(&config, format!("{spec}branch = 'main'\n")).unwrap();
+    assert!(!run(&["sync", "--apply"]).status.success());
+    assert!(!data.join("owner/plugin").exists());
+    fs::write(&config, &spec).unwrap();
+    commit_plugin(&source, "next");
+    assert_success(
+        &run(&["sync", "--apply"]),
+        "restore missing pinned checkout",
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("fish/functions/plugin.fish")).unwrap(),
+        "original"
+    );
+}
+
+#[test]
+fn cli_sync_locked_preserves_the_lock_and_requires_explicit_apply() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let file = fish.join("functions/a.fish");
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::rename(root.join("owner"), root.join("unreachable")).unwrap();
+    let preview = run(&["sync", "--locked", "--json"]);
+    assert_success(&preview, "preview locked restore");
+    assert_eq!(parse_json_stdout(&preview)["operation"], "sync");
+    for flag in ["--dry-run", "--json"] {
+        assert!(!run(&["sync", "--apply", flag]).status.success());
+    }
+    assert!(!file.exists());
+    assert_success(
+        &run(&["sync", "--offline", "--apply"]),
+        "restore from cache",
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), "original");
+    fs::write(&file, "mine").unwrap();
+    assert!(!run(&["sync", "--locked", "--apply"]).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "mine");
+    assert_eq!(fs::read(&lock).unwrap(), before);
 }
 
 #[test]

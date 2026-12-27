@@ -4,8 +4,9 @@
 pez [OPTIONS] <COMMAND>
 ```
 
-This reference covers pez 0.7.0. For the previous version,
-see the [v0.6.0 reference](https://github.com/tetzng/pez/blob/v0.6.0/docs/commands.md).
+This reference follows the current checkout and includes unreleased commands.
+For published versions, see the [v0.7.0 reference](https://github.com/tetzng/pez/blob/v0.7.0/docs/commands.md)
+or the [v0.6.0 reference](https://github.com/tetzng/pez/blob/v0.6.0/docs/commands.md).
 
 Global options apply before or after the subcommand.
 
@@ -323,6 +324,37 @@ the same [report](#preview-removals) with `operation` set to `plan`.
 Resolve blocked items before continuing. Use the individual install,
 upgrade or removal commands for the changes you reviewed. Those commands
 repeat their own checks and can resolve different revisions for moving refs.
+
+## sync
+
+```sh
+pez sync
+pez sync --format json
+pez sync --apply
+pez sync --locked
+pez sync --offline --apply
+```
+
+Preview configured installs, upgrades and local refreshes. The default
+is `--dry-run`. `--json` and `--format json` are preview options. The
+[plan](#plan) rules apply, except that sync leaves unconfigured plugins
+alone. A normal sync can contact remotes.
+
+Review the proposed files and revisions. `--apply` builds a fresh plan
+under the operation lock. A blocked item stops the batch before any managed
+files change. A branch or version can move between runs. During application,
+pez checks each remote upgrade against the revision in that run's plan.
+If a later upgrade fails, earlier successful changes remain. Check
+`pez status` and preview again before retrying.
+
+Use `--locked` for [locked restoration](#install) with a matching config
+and lockfile. Add `--apply` to restore missing files without updating the
+lockfile. `--offline` (also `--frozen`) restricts restoration to local
+sources and existing caches.
+
+Sync runs no hooks and leaves the current fish session alone. Review
+startup files before opening a new shell. Use the individual commands
+when a plugin requires install or update events.
 
 ## install
 
