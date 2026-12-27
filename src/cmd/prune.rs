@@ -7,10 +7,11 @@ use crate::{
 };
 use console::Emoji;
 use futures::{StreamExt, stream};
-use std::{io, path};
+use std::{collections::HashSet, io, path};
 use tracing::{info, warn};
 
 struct PruneContext<'a> {
+    selected: Option<&'a HashSet<String>>,
     fish_config_dir: &'a path::Path,
     data_dir: &'a path::Path,
     config: &'a config::Config,
@@ -24,6 +25,7 @@ pub(crate) async fn run(args: &PruneArgs) -> anyhow::Result<()> {
     let (config, _) = utils::load_config()?;
     let (mut lock_file, lock_file_path) = utils::load_lock_file()?;
     let mut ctx = PruneContext {
+        selected: None,
         fish_config_dir: &fish_config_dir,
         data_dir: &data_dir,
         config: &config,
@@ -42,6 +44,28 @@ pub(crate) async fn run(args: &PruneArgs) -> anyhow::Result<()> {
     }
 
     Ok(())
+}
+
+pub(super) async fn after_sync(
+    config: &config::Config,
+    lock_file: &mut LockFile,
+    lock_file_path: &path::Path,
+    selected: &HashSet<String>,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        utils::load_config()?.0 == *config
+            && utils::load_lock_file()?.0.plugins == lock_file.plugins,
+        "State changed before pruning. Preview again"
+    );
+    let mut ctx = PruneContext {
+        selected: Some(selected),
+        fish_config_dir: &utils::load_fish_config_dir()?,
+        data_dir: &utils::load_pez_data_dir()?,
+        config,
+        lock_file,
+        lock_file_path,
+    };
+    prune_parallel(false, false, &mut ctx).await
 }
 
 pub(super) fn confirm_removal() -> anyhow::Result<bool> {
@@ -116,7 +140,10 @@ where
 {
     info!("{}Checking for unused plugins...", Emoji("🔍 ", ""));
 
-    let remove_plugins: Vec<_> = find_unused_plugins(ctx.config, ctx.lock_file)?;
+    let mut remove_plugins = find_unused_plugins(ctx.config, ctx.lock_file)?;
+    if let Some(selected) = ctx.selected {
+        remove_plugins.retain(|plugin| selected.contains(&plugin.repo.as_str()));
+    }
     if remove_plugins.is_empty() {
         info!(
             "{}No unused plugins found. Your environment is clean!",
@@ -435,6 +462,7 @@ mod tests {
     impl TestEnvironmentSetup {
         fn create_context<'a>(&'a mut self) -> PruneContext<'a> {
             PruneContext {
+                selected: None,
                 fish_config_dir: &self.fish_config_dir,
                 data_dir: &self.data_dir,
                 config: self.config.as_ref().expect("Config is not initialized"),

@@ -331,14 +331,21 @@ repeat their own checks and can resolve different revisions for moving refs.
 pez sync
 pez sync --format json
 pez sync --apply
+pez sync --prune
 pez sync --locked
 pez sync --offline --apply
 ```
 
 Preview configured installs, upgrades and local refreshes. The default
 is `--dry-run`. `--json` and `--format json` are preview options. The
-[plan](#plan) rules apply, except that sync leaves unconfigured plugins
-alone. A normal sync can contact remotes.
+[plan](#plan) rules apply. Sync can contact remotes and keeps unconfigured
+plugins by default.
+
+Use `--prune` to preview removals too. After reviewing the list, use
+`pez sync --prune --apply` to remove the selected plugins only after
+installs and upgrades succeed. Empty configurations still require
+confirmation. Local sources and missing caches are skipped. Pruning
+cannot be combined with locked or offline restoration.
 
 Review the proposed files and revisions. `--apply` builds a fresh plan
 under the operation lock. A blocked item stops the batch before any managed

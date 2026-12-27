@@ -137,6 +137,14 @@ fn print_counts(label: &str, actions: impl Iterator<Item = &'static str>) {
 }
 
 impl Plan {
+    pub(crate) fn removals(&self) -> HashSet<String> {
+        self.changes
+            .iter()
+            .filter(|c| c.action == "remove")
+            .map(|c| c.repo.clone())
+            .collect()
+    }
+
     pub(crate) fn report(mut self, args: &PreviewArgs) -> Result<()> {
         for change in &mut self.changes {
             change.files.sort_by(|a, b| a.path.cmp(&b.path));
