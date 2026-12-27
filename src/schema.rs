@@ -95,6 +95,7 @@ fn plugin_spec_schema() -> Value {
                 "pattern": "^(?:/|~(?:/|$))"
             },
             "version": { "type": "string" },
+            "include_prereleases": { "type": "boolean" },
             "branch": { "type": "string" },
             "tag": { "type": "string" },
             "commit": { "type": "string" }
@@ -119,6 +120,13 @@ fn plugin_spec_schema() -> Value {
             {
                 "if": { "required": ["path"] },
                 "then": no_selector
+            },
+            {
+                "if": { "required": ["include_prereleases"] },
+                "then": {
+                    "required": ["version"],
+                    "properties": { "version": { "pattern": "^v?[0-9]+(?:[.][0-9]+)?$" } }
+                }
             }
         ]
     })

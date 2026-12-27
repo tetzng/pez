@@ -435,6 +435,7 @@ owner/plugin-a
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -540,6 +541,7 @@ owner/plugin-a
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -628,6 +630,7 @@ owner/plugin-a
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -727,6 +730,7 @@ owner/plugin-a
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -818,6 +822,7 @@ owner/plugin-a
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -906,6 +911,7 @@ owner/plugin-a
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -992,6 +998,7 @@ owner/plugin-a
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -1092,6 +1099,7 @@ owner/plugin-a
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1188,6 +1196,7 @@ owner/plugin-a
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1263,6 +1272,7 @@ owner/plugin-a
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {

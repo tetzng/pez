@@ -38,6 +38,8 @@ pub(crate) enum PluginSource {
         tag: Option<String>,
         #[serde(default)]
         commit: Option<String>,
+        #[serde(default)]
+        include_prereleases: Option<bool>,
     },
     // Generic Git: { url = "https://host/owner/repo", [version|branch|tag|commit] = "..." }
     Url {
@@ -50,6 +52,8 @@ pub(crate) enum PluginSource {
         tag: Option<String>,
         #[serde(default)]
         commit: Option<String>,
+        #[serde(default)]
+        include_prereleases: Option<bool>,
     },
     // Local path: { path = "~/plugins/foo" }
     Path {
@@ -249,9 +253,10 @@ impl PluginSpec {
                 branch,
                 tag,
                 commit,
+                include_prereleases,
             } => {
                 let src = plugin_repo.default_remote_source();
-                let ref_kind = pick_single_ref(version, branch, tag, commit)?;
+                let ref_kind = pick_single_ref(version, branch, tag, commit, *include_prereleases)?;
                 Ok(crate::models::ResolvedInstallTarget {
                     plugin_repo,
                     source: src,
@@ -265,9 +270,10 @@ impl PluginSpec {
                 branch,
                 tag,
                 commit,
+                include_prereleases,
             } => {
                 let normalized = normalized_url(url)?;
-                let ref_kind = pick_single_ref(version, branch, tag, commit)?;
+                let ref_kind = pick_single_ref(version, branch, tag, commit, *include_prereleases)?;
                 Ok(crate::models::ResolvedInstallTarget {
                     plugin_repo,
                     source: normalized,
@@ -326,6 +332,7 @@ mod internal_tests {
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -344,6 +351,7 @@ mod internal_tests {
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -379,6 +387,7 @@ mod internal_tests {
             branch: None,
             tag: Some("v1.0.0".into()),
             commit: None,
+            include_prereleases: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -431,6 +440,7 @@ mod internal_tests {
                 version,
                 tag,
                 commit,
+                include_prereleases,
             } => {
                 assert_eq!(repo.owner, "o");
                 assert_eq!(repo.repo, "r");
@@ -438,6 +448,7 @@ mod internal_tests {
                 assert!(version.is_none());
                 assert!(tag.is_none());
                 assert!(commit.is_none());
+                assert!(include_prereleases.is_none());
             }
             other => panic!("expected repo source, got {other:?}"),
         }
@@ -465,6 +476,7 @@ mod internal_tests {
                 version,
                 branch,
                 commit,
+                include_prereleases,
             } => {
                 assert_eq!(repo.host.as_deref(), Some("gitlab.com"));
                 assert_eq!(repo.owner, "o");
@@ -473,6 +485,7 @@ mod internal_tests {
                 assert!(version.is_none());
                 assert!(branch.is_none());
                 assert!(commit.is_none());
+                assert!(include_prereleases.is_none());
             }
             other => panic!("expected repo source, got {other:?}"),
         }
@@ -539,12 +552,24 @@ fn pick_single_ref(
     branch: &Option<String>,
     tag: &Option<String>,
     commit: &Option<String>,
+    include_prereleases: Option<bool>,
 ) -> anyhow::Result<RefKind> {
+    if include_prereleases.is_some() {
+        anyhow::ensure!(
+            version
+                .as_deref()
+                .and_then(crate::resolver::version_prefix)
+                .is_some(),
+            "include_prereleases requires a numeric version prefix such as v1 or v1.2"
+        );
+    }
     let mut selected = Vec::new();
     if let Some(v) = version {
         selected.push((
             "version",
-            if v.eq_ignore_ascii_case("latest") {
+            if include_prereleases == Some(true) {
+                RefKind::VersionWithPrereleases(v.clone())
+            } else if v.eq_ignore_ascii_case("latest") {
                 RefKind::Latest
             } else {
                 RefKind::Version(v.clone())
@@ -575,7 +600,9 @@ fn pick_single_ref(
         RefKind::Tag(name) => git2::Reference::is_valid_name(&format!("refs/tags/{name}")),
         RefKind::Branch(name) => git2::Reference::is_valid_name(&format!("refs/heads/{name}")),
         RefKind::Commit(id) => crate::git::valid_commit_prefix(id),
-        RefKind::Version(version) => !version.trim().is_empty(),
+        RefKind::Version(version) | RefKind::VersionWithPrereleases(version) => {
+            !version.trim().is_empty()
+        }
         RefKind::None | RefKind::Latest => true,
     };
     anyhow::ensure!(valid, "Invalid revision selector");
@@ -625,6 +652,7 @@ mod tests {
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -643,6 +671,7 @@ mod tests {
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -678,6 +707,7 @@ mod tests {
             branch: None,
             tag: Some("v1.0.0".into()),
             commit: None,
+            include_prereleases: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -701,6 +731,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert_eq!(spec.get_name().unwrap(), "custom-name");
@@ -720,6 +751,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert_eq!(spec.get_name().unwrap(), "r");

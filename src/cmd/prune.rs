@@ -429,6 +429,7 @@ mod tests {
                         branch: None,
                         tag: None,
                         commit: None,
+                        include_prereleases: None,
                     },
                 },
             }

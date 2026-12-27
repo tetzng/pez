@@ -8,6 +8,8 @@ pub(crate) enum RefKind {
     None,
     Latest,
     Version(String),
+    #[serde(rename = "version_with_prereleases")]
+    VersionWithPrereleases(String),
     Tag(String),
     Branch(String),
     Commit(String),
@@ -21,6 +23,24 @@ pub(crate) enum Selection {
     Tag(String),
     Commit(String),
     Version(String),
+    VersionWithPrereleases(String),
+}
+
+pub(crate) fn version_prefix(version: &str) -> Option<(u64, Option<u64>)> {
+    let mut parts = version.strip_prefix('v').unwrap_or(version).split('.');
+    let number = |part: &str| {
+        if part.bytes().all(|b| b.is_ascii_digit()) {
+            part.parse::<u64>().ok()
+        } else {
+            None
+        }
+    };
+    let major = number(parts.next()?)?;
+    let minor = match parts.next() {
+        Some(part) => Some(number(part)?),
+        None => None,
+    };
+    parts.next().is_none().then_some((major, minor))
 }
 
 pub(crate) fn parse_ref_kind(s: &str) -> RefKind {
@@ -47,6 +67,7 @@ pub(crate) fn selection_from_ref_kind(kind: &RefKind) -> Selection {
         RefKind::None => Selection::DefaultHead,
         RefKind::Latest => Selection::Latest,
         RefKind::Version(v) => Selection::Version(v.clone()),
+        RefKind::VersionWithPrereleases(v) => Selection::VersionWithPrereleases(v.clone()),
         RefKind::Tag(t) => Selection::Tag(t.clone()),
         RefKind::Branch(b) => Selection::Branch(b.clone()),
         RefKind::Commit(c) => Selection::Commit(c.clone()),
@@ -61,6 +82,7 @@ pub(crate) fn ref_kind_to_repo_source(repo: &PluginRepo, kind: &RefKind) -> Plug
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         },
         RefKind::Latest => PluginSource::Repo {
             repo: repo.clone(),
@@ -68,13 +90,15 @@ pub(crate) fn ref_kind_to_repo_source(repo: &PluginRepo, kind: &RefKind) -> Plug
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         },
-        RefKind::Version(v) => PluginSource::Repo {
+        RefKind::Version(v) | RefKind::VersionWithPrereleases(v) => PluginSource::Repo {
             repo: repo.clone(),
             version: Some(v.clone()),
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: matches!(kind, RefKind::VersionWithPrereleases(_)).then_some(true),
         },
         RefKind::Tag(t) => PluginSource::Repo {
             repo: repo.clone(),
@@ -82,6 +106,7 @@ pub(crate) fn ref_kind_to_repo_source(repo: &PluginRepo, kind: &RefKind) -> Plug
             branch: None,
             tag: Some(t.clone()),
             commit: None,
+            include_prereleases: None,
         },
         RefKind::Branch(b) => PluginSource::Repo {
             repo: repo.clone(),
@@ -89,6 +114,7 @@ pub(crate) fn ref_kind_to_repo_source(repo: &PluginRepo, kind: &RefKind) -> Plug
             branch: Some(b.clone()),
             tag: None,
             commit: None,
+            include_prereleases: None,
         },
         RefKind::Commit(c) => PluginSource::Repo {
             repo: repo.clone(),
@@ -96,6 +122,7 @@ pub(crate) fn ref_kind_to_repo_source(repo: &PluginRepo, kind: &RefKind) -> Plug
             branch: None,
             tag: None,
             commit: Some(c.clone()),
+            include_prereleases: None,
         },
     }
 }
@@ -108,6 +135,7 @@ pub(crate) fn ref_kind_to_url_source(url: &str, kind: &RefKind) -> PluginSource 
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         },
         RefKind::Latest => PluginSource::Url {
             url: url.to_string(),
@@ -115,13 +143,15 @@ pub(crate) fn ref_kind_to_url_source(url: &str, kind: &RefKind) -> PluginSource 
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: None,
         },
-        RefKind::Version(v) => PluginSource::Url {
+        RefKind::Version(v) | RefKind::VersionWithPrereleases(v) => PluginSource::Url {
             url: url.to_string(),
             version: Some(v.clone()),
             branch: None,
             tag: None,
             commit: None,
+            include_prereleases: matches!(kind, RefKind::VersionWithPrereleases(_)).then_some(true),
         },
         RefKind::Tag(t) => PluginSource::Url {
             url: url.to_string(),
@@ -129,6 +159,7 @@ pub(crate) fn ref_kind_to_url_source(url: &str, kind: &RefKind) -> PluginSource 
             branch: None,
             tag: Some(t.clone()),
             commit: None,
+            include_prereleases: None,
         },
         RefKind::Branch(b) => PluginSource::Url {
             url: url.to_string(),
@@ -136,6 +167,7 @@ pub(crate) fn ref_kind_to_url_source(url: &str, kind: &RefKind) -> PluginSource 
             branch: Some(b.clone()),
             tag: None,
             commit: None,
+            include_prereleases: None,
         },
         RefKind::Commit(c) => PluginSource::Url {
             url: url.to_string(),
@@ -143,6 +175,7 @@ pub(crate) fn ref_kind_to_url_source(url: &str, kind: &RefKind) -> PluginSource 
             branch: None,
             tag: None,
             commit: Some(c.clone()),
+            include_prereleases: None,
         },
     }
 }
