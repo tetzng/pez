@@ -151,6 +151,7 @@ later Fisher removal can delete them even when `pez verify` passes.
 - [Migrate from fisher](docs/migrate-from-fisher.md)
 - [FAQ](docs/faq.md)
 - [Architecture](docs/architecture.md)
+- [Contributing](https://github.com/tetzng/pez/blob/main/CONTRIBUTING.md)
 
 ## Security
 
