@@ -86,7 +86,7 @@ pez history --format json
 ```
 
 Set `PEZ_HISTORY=1` on an operation to save a private backup before an
-install, upgrade, pin, uninstall, prune or migration. Set it in your environment
+install, upgrade, pin, unpin, uninstall, prune or migration. Set it in your environment
 to record each of those commands. This is off by default because it saves
 configuration bytes and installed files. The [snapshot](#snapshot) safety
 checks apply. An incomplete or unverifiable installation can block a
@@ -466,6 +466,24 @@ Use `--dry-run` to perform these checks and print the ID without writing.
 Applying the pin updates `pez.toml` and `pez-lock.toml` together. It leaves
 the checkout and installed files in place and runs no hooks. Repeating
 the same pin is safe.
+
+## unpin
+
+```sh
+pez unpin --dry-run owner/plugin
+pez unpin owner/plugin
+pez upgrade --dry-run owner/plugin
+```
+
+Restore the branch, tag, version or default branch recorded by `pez pin`.
+This uses the same offline checks as [pin](#pin). It updates both state
+files and keeps the installed revision. Review the restored policy with
+`--dry-run` and preview a separate upgrade before changing plugin files.
+
+For a manual commit pin or a lockfile without the previous policy, the
+command stops. Use `pez unpin --default-branch owner/plugin` only if you
+want to track the remote default branch. This explicit choice overrides
+any recorded selector.
 
 ## upgrade
 

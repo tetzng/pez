@@ -138,7 +138,18 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
         cli::Commands::List(args) => {
             let _ = cmd::list::run(args)?;
         }
-        cli::Commands::Pin(args) => cmd::pin::run(args)?,
+        cli::Commands::Pin(args) => cmd::pin::run(args, cmd::pin::Change::Pin)?,
+        cli::Commands::Unpin {
+            args,
+            default_branch,
+        } => {
+            let change = if *default_branch {
+                cmd::pin::Change::DefaultBranch
+            } else {
+                cmd::pin::Change::Restore
+            };
+            cmd::pin::run(args, change)?;
+        }
         cli::Commands::Prune(args) => {
             cmd::prune::run(args).await?;
         }

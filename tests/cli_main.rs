@@ -3879,6 +3879,72 @@ fn cli_pin_records_the_reviewed_revision_and_preserves_installed_bytes() {
 }
 
 #[test]
+fn cli_unpin_restores_tracking_offline_and_requires_a_known_policy() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    let origin = root.join("owner/plugin");
+    let sha = commit_plugin(&origin, "original");
+    let repo = git2::Repository::open(&origin).unwrap();
+    let object = repo
+        .find_object(git2::Oid::from_str(&sha).unwrap(), None)
+        .unwrap();
+    repo.tag_lightweight("v1.0.0", &object, false).unwrap();
+    drop(object);
+    drop(repo);
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    for tracking in [
+        "",
+        "branch = 'main'",
+        "tag = 'v1.0.0'",
+        "version = 'v1'",
+        "version = 'latest'",
+    ] {
+        fs::write(&config, format!("[[plugins]]\nurl='{url}'\n{tracking}\n")).unwrap();
+        assert_success(&run(&["install", "--force"]), "install");
+        let original = read_plugins(&lock);
+        assert_success(&run(&["pin", "owner/plugin"]), "pin");
+        assert_success(&run(&["install", "--force"]), "reinstall pinned revision");
+        let state = || [fs::read(&config).unwrap(), fs::read(&lock).unwrap()];
+        let before = state();
+        fs::rename(&origin, root.join("offline")).unwrap();
+        assert_success(
+            &run(&["unpin", "owner/plugin", "--dry-run"]),
+            "preview unpin",
+        );
+        assert_eq!(state(), before);
+        assert_success(&run(&["unpin", "owner/plugin"]), "unpin");
+        assert_eq!(read_plugins(&lock), original);
+        assert_success(&run(&["lock", "--check"]), "tracking restored");
+        assert_eq!(
+            fs::read_to_string(fish.join("functions/plugin.fish")).unwrap(),
+            "original"
+        );
+        fs::rename(root.join("offline"), &origin).unwrap();
+    }
+    fs::write(
+        &config,
+        format!("plugins=[{{url='{url}', commit='{sha}'}}]\n"),
+    )
+    .unwrap();
+    assert_success(&run(&["install", "--force"]), "manual pin");
+    let before = fs::read(&config).unwrap();
+    let result = run(&["unpin", "owner/plugin"]);
+    assert!(!result.status.success());
+    assert!(output_text(&result).contains("--default-branch"));
+    assert_eq!(fs::read(&config).unwrap(), before);
+    assert_success(
+        &run(&["unpin", "--default-branch", "owner/plugin"]),
+        "explicit tracking",
+    );
+    assert_eq!(read_plugins(&lock)[0]["selector"].as_str(), Some("none"));
+    assert_success(&run(&["lock", "--check"]), "default branch");
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

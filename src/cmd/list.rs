@@ -355,7 +355,7 @@ fn selected_ref<'a>(
         .unwrap_or(&resolver::RefKind::None)
 }
 
-fn describe_selection(selection: &resolver::Selection) -> String {
+pub(super) fn describe_selection(selection: &resolver::Selection) -> String {
     match selection {
         resolver::Selection::DefaultHead => "origin/HEAD".to_string(),
         resolver::Selection::Latest => "latest".to_string(),
