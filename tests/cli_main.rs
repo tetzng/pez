@@ -132,6 +132,34 @@ fn cli_checks_git_timeout_before_starting_workers() {
 }
 
 #[test]
+fn cli_validates_the_git_retry_limit_before_writing() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |value: &str, command: &str| {
+        let mut cmd = pez_command();
+        apply_test_env(
+            &mut cmd,
+            &root.join("config"),
+            &root.join("data"),
+            &root.join("fish"),
+        );
+        cmd.env("PEZ_GIT_RETRIES", value)
+            .arg(command)
+            .output()
+            .unwrap()
+    };
+    for raw in ["", "-1", "1.5", "6", "256"] {
+        let out = run(raw, "init");
+        assert!(!out.status.success(), "{raw}");
+        assert!(output_text(&out).contains("PEZ_GIT_RETRIES"));
+    }
+    assert_eq!(fs::read_dir(root).unwrap().count(), 0);
+    for raw in ["0", "1", "5"] {
+        assert_success(&run(raw, "--version"), "valid retries");
+    }
+}
+
+#[test]
 fn cli_preserves_toml_when_adding_and_removing_plugins() {
     for body in [
         "[[plugins]]\r\nrepo='owner/keep' # a note\r\n",

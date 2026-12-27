@@ -10,16 +10,47 @@ static CALLBACKS_CONFIGURED: AtomicUsize = AtomicUsize::new(0);
 #[cfg(test)]
 static FETCH_OPTIONS_CONFIGURED: AtomicUsize = AtomicUsize::new(0);
 
-fn retry_timeout<T>(
+pub(crate) fn retry_limit() -> anyhow::Result<u8> {
+    match std::env::var("PEZ_GIT_RETRIES") {
+        Err(std::env::VarError::NotPresent) => Some(1),
+        Ok(raw) => raw.parse::<u8>().ok().filter(|n| *n <= 5),
+        Err(_) => None,
+    }
+    .context("PEZ_GIT_RETRIES must be a whole number from 0 to 5")
+}
+
+fn transient(error: &git2::Error) -> bool {
+    use git2::{ErrorClass, ErrorCode};
+    error.code() == ErrorCode::Timeout
+        || (error.code() == ErrorCode::Eof
+            && matches!(
+                error.class(),
+                ErrorClass::Net | ErrorClass::Http | ErrorClass::Ssl | ErrorClass::Ssh
+            ))
+}
+
+fn retry_transfer<T>(
+    limit: u8,
     mut transfer: impl FnMut() -> Result<T, git2::Error>,
 ) -> Result<T, git2::Error> {
-    match transfer() {
-        Err(err) if err.code() == git2::ErrorCode::Timeout => {
-            tracing::warn!("Git transfer timed out. Retrying once.");
-            transfer()
+    let mut result = transfer();
+    for retry in 0..limit {
+        match &result {
+            Err(err) if transient(err) => {
+                let delay = std::time::Duration::from_millis(100 << retry);
+                tracing::warn!(
+                    "Git transfer interrupted. Retrying {}/{} in {} ms.",
+                    retry + 1,
+                    limit,
+                    delay.as_millis()
+                );
+                std::thread::sleep(delay);
+                result = transfer();
+            }
+            _ => break,
         }
-        result => result,
     }
+    result
 }
 
 pub(crate) fn clone_repository(
@@ -29,7 +60,7 @@ pub(crate) fn clone_repository(
     if repo_url.contains("://") || repo_url.starts_with("git@") {
         crate::models::check_remote_url(repo_url)?;
     }
-    let repo = retry_timeout(|| {
+    let repo = retry_transfer(retry_limit()?, || {
         let mut options = git2::build::RepoBuilder::new();
         options.fetch_options(setup_fetch_options(setup_remote_callbacks()));
         options.clone(repo_url, target_path)
@@ -289,7 +320,7 @@ pub(crate) fn resolve_selection(
     {
         return Ok(id);
     }
-    let remote = retry_timeout(|| {
+    let remote = retry_transfer(retry_limit()?, || {
         let mut remote = repo.find_remote("origin")?;
         let url = remote.url()?;
         if url.contains("://") || url.starts_with("git@") {
@@ -401,19 +432,28 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
-    fn retries_a_timeout_once_and_propagates_other_errors() {
-        use git2::ErrorCode::{Auth, Certificate, NotFound, Timeout};
-        for (code, expected) in [(Timeout, 2), (Auth, 1), (Certificate, 1), (NotFound, 1)] {
+    fn retries_only_transient_transfers_within_the_limit() {
+        use git2::ErrorClass::{Http, Net, Odb};
+        use git2::ErrorCode::{Auth, Certificate, Eof, NotFound, Timeout};
+        for (code, class, limit, expected) in [
+            (Timeout, Net, 0, 1),
+            (Timeout, Net, 2, 3),
+            (Eof, Http, 1, 2),
+            (Eof, Odb, 2, 1),
+            (Auth, Net, 2, 1),
+            (Certificate, Net, 2, 1),
+            (NotFound, Net, 2, 1),
+        ] {
             let mut attempts = 0;
-            let result = retry_timeout(|| {
+            let result = retry_transfer(limit, || {
                 attempts += 1;
-                Err::<(), _>(git2::Error::new(code, git2::ErrorClass::Net, "test"))
+                Err::<(), _>(git2::Error::new(code, class, "test"))
             });
             assert_eq!(result.unwrap_err().code(), code);
             assert_eq!(attempts, expected);
         }
         let mut attempts = 0;
-        let result = retry_timeout(|| {
+        let result = retry_transfer(2, || {
             attempts += 1;
             if attempts == 1 {
                 Err(git2::Error::new(Timeout, git2::ErrorClass::Net, "test"))
@@ -422,6 +462,14 @@ mod tests {
             }
         });
         assert_eq!(result.unwrap(), 42);
+        assert_eq!(attempts, 2);
+
+        let mut errors = [Timeout, Auth].into_iter();
+        let error = retry_transfer(3, || {
+            Err::<(), _>(git2::Error::new(errors.next().unwrap(), Net, "test"))
+        })
+        .unwrap_err();
+        assert_eq!(error.code(), Auth);
     }
 
     #[test]

@@ -31,6 +31,7 @@ fn hooks_disabled() -> bool {
 }
 
 pub async fn run() -> anyhow::Result<()> {
+    git::retry_limit()?;
     let args = std::env::args_os().collect::<Vec<_>>();
     for arg in args.iter().skip(1) {
         let arg = arg.to_string_lossy();

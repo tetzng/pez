@@ -361,6 +361,7 @@ Restart fish after updating pez to load the current wrapper.
 | `PEZ_SUPPRESS_EMIT` | Used internally by the fish wrapper to suppress duplicate events. |
 | `PEZ_JOBS` | Default parallel job count when `--jobs` is not set. |
 | `PEZ_GIT_TIMEOUT_SECONDS` | Socket connection and I/O timeout in whole seconds. Defaults to 30. |
+| `PEZ_GIT_RETRIES` | Extra attempts per interrupted clone or fetch, from 0 to 5. Defaults to 1. |
 | `RUST_LOG` | Override `-v` log filtering unless `--quiet` is set. |
 
 fish and XDG variables also participate in path resolution:
@@ -394,5 +395,9 @@ take longer while data keeps arriving. DNS and external SSH clients may
 have separate timeouts.
 
 Set `PEZ_GIT_TIMEOUT_SECONDS` to a positive integer to adjust the limit.
-The CLI retries a timed-out clone or fetch once. It does not retry failed
-authentication, certificate validation or missing revisions.
+Set `PEZ_GIT_RETRIES` to control additional attempts after a timeout or an
+unexpected end of a network stream reported by libgit2. The default is one
+retry. Set it to `0` for a single attempt or up to `5` for six attempts
+in total. The delay starts at 100 ms and doubles on each retry. The CLI
+stops immediately on other errors, including authentication failures,
+certificate errors and missing revisions.
