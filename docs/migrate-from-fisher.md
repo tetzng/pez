@@ -117,10 +117,14 @@ before restoring anything.
 - Check every skipped line, including subdirectory sources such as
   `owner/repo//fish`, SourceHut names and nested groups. Never substitute
   the repository root for a requested subdirectory.
-- In 0.7.0 a bare `@<SHA>` can become a version selector. Use an explicit
-  `commit` with the full reviewed ID in `pez.toml`. For an exact tag use
-  `tag = "v6"`. A `version = "v6"` selector can choose a branch or a
-  newer tag such as `v6.1.0`. Use `branch` for a branch.
+- Check the selector in the preview. Migration converts a bare 40-digit
+  hexadecimal ID on a repository name to `commit`. If you imported it
+  with 0.7.0, check for an incorrect `version` field in `pez.toml`.
+  Confirm short IDs against the full commit before installing.
+- For an exact tag use `tag = "v6"`. A `version = "v6"` selector can choose
+  a branch or a newer tag such as `v6.1.0`. Use `branch` for a branch.
+  The special value `latest` selects the default branch. Use an explicit
+  tag or branch to request a literal name such as `latest` or a hex ID.
 - The default import merges entries. In 0.7.0, even a successful preview
   can skip every plugin. Avoid `--force` and `--install` on partial imports.
   They can replace the list or install only the accepted subset.

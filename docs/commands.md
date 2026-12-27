@@ -826,8 +826,14 @@ with a different spelling, including its selector. Review those lines in
 `pez.toml`. Other hosts keep their own identities. Distinct local paths
 with the same plugin name stop the import.
 
-Both preview and migration
-summarize skipped entries by line number and reason, including duplicates,
-invalid sources and retained settings. The report omits the original lines
+For repository shorthand, a bare `@` followed by 40 hexadecimal digits
+becomes a commit pin. The preview labels selectors as `@commit:`, `@tag:`,
+`@branch:` or `@version:`. Check warnings for short IDs, bare refs and
+`latest`. Use explicit selectors in a working copy of the list or review
+`pez.toml` before installing. Migration does not contact the remote to
+guess the intended revision.
+
+Both preview and migration summarize skipped entries by line number and
+reason, including duplicates, invalid sources and retained settings. The report omits the original lines
 so invalid URLs cannot disclose credentials. If all entries are skipped,
 even `--force` leaves the plugin list intact.

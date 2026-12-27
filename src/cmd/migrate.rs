@@ -2,6 +2,7 @@ use crate::{
     cli::{InstallArgs, MigrateArgs},
     config::{self, PluginSource, PluginSpec},
     models::{InstallTarget, ResolvedInstallTarget},
+    resolver::RefKind,
     utils,
 };
 use console::Emoji;
@@ -27,6 +28,26 @@ impl MigratedEntry {
             raw,
             resolved,
             spec,
+        }
+    }
+
+    fn revision_warning(&self) -> Option<&'static str> {
+        match &self.resolved.ref_kind {
+            RefKind::Latest => Some(
+                "latest selects the default branch. Use an explicit tag or branch for a literal name",
+            ),
+            RefKind::Version(value) if self.raw.split_once('@')?.1 == value => {
+                if (4..40).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    Some(
+                        "abbreviated ID or ref. Confirm the full commit ID or choose a tag or branch",
+                    )
+                } else {
+                    Some(
+                        "version selector checks branches first and can expand numeric prefixes. Confirm the intended branch, tag or version",
+                    )
+                }
+            }
+            _ => None,
         }
     }
 }
@@ -95,7 +116,15 @@ fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, 
         return Err("URL with a ref. Set the selector separately in pez.toml");
     }
     let converted;
-    let raw = if ssh_urls && raw.starts_with("git@") {
+    let raw = if url_path.is_none()
+        && !crate::git::is_local_source(raw)
+        && let Some((repo, id)) = raw.split_once('@')
+        && id.len() == 40
+        && crate::git::valid_commit_prefix(id)
+    {
+        converted = format!("{repo}@commit:{id}");
+        &converted
+    } else if ssh_urls && raw.starts_with("git@") {
         let reason = "unsupported SCP path. Check the SSH URL manually";
         crate::models::check_remote_url(raw).map_err(|_| reason)?;
         let (host, path) = raw.split_once(':').ok_or(reason)?;
@@ -201,7 +230,8 @@ enum MigratedRef {
 impl MigratedRef {
     fn into_suffix(self) -> String {
         match self {
-            MigratedRef::Version(v) => v,
+            MigratedRef::Version(v) if v.is_empty() => v,
+            MigratedRef::Version(v) => format!("version:{v}"),
             MigratedRef::Tag(t) => format!("tag:{t}"),
             MigratedRef::Branch(b) => format!("branch:{b}"),
             MigratedRef::Commit(c) => format!("commit:{c}"),
@@ -432,6 +462,9 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
             existing.source = entry.spec.source.clone();
         } else {
             after.push(entry.spec.clone());
+        }
+        if let Some(reason) = entry.revision_warning() {
+            warn!("Review fish_plugins line {}: {reason}", entry.line);
         }
         planned.push(entry);
     }
@@ -1026,7 +1059,7 @@ mod tests {
     fn migrated_ref_suffixes_render() {
         assert_eq!(
             MigratedRef::Version("1.2.3".to_string()).into_suffix(),
-            "1.2.3"
+            "version:1.2.3"
         );
         assert_eq!(MigratedRef::Tag("v1".to_string()).into_suffix(), "tag:v1");
         assert_eq!(
@@ -1083,7 +1116,7 @@ mod tests {
                 commit: None,
             },
         };
-        assert_eq!(describe_spec(&spec), "[invalid source]@1.0.0");
+        assert_eq!(describe_spec(&spec), "[invalid source]@version:1.0.0");
     }
 
     #[test]
