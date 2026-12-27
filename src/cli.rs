@@ -306,6 +306,9 @@ pub(crate) struct SyncArgs {
     #[arg(long, help = "Preview changes only (the default)")]
     pub(crate) dry_run: bool,
 
+    #[arg(long, conflicts_with_all = ["locked", "offline"], help = "Include removals after successful installs and upgrades")]
+    pub(crate) prune: bool,
+
     #[arg(long, help = "Restore from the matching lockfile without updating it")]
     pub(crate) locked: bool,
 

@@ -2503,6 +2503,46 @@ fn cli_sync_previews_before_applying_configured_changes() {
 }
 
 #[test]
+fn cli_sync_only_removes_reviewed_plugins_when_requested() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let toml = config.join("pez.toml");
+    let url = url::Url::from_file_path(root.join("owner/a")).unwrap();
+    fs::write(&toml, format!("[[plugins]]\nurl = '{url}'\n")).unwrap();
+    let a = fish.join("functions/a.fish");
+    let b = fish.join("functions/b.fish");
+    let c = fish.join("functions/c.fish");
+    commit_plugin(&root.join("owner/a"), "next");
+    fs::rename(data.join("owner/c"), root.join("saved")).unwrap();
+    let preview = run(&["sync", "--prune", "--json"]);
+    assert_success(&preview, "preview optional removals");
+    let changes = parse_json_stdout(&preview);
+    assert_eq!(changes["changes"][1]["action"], "remove");
+    assert_eq!(changes["changes"][2]["action"], "skip");
+    for flag in ["--locked", "--offline"] {
+        assert!(!run(&["sync", "--prune", "--apply", flag]).status.success());
+    }
+    let apply = ["sync", "--apply", "--prune"];
+    fs::write(&b, "user edit").unwrap();
+    assert!(!run(&apply).status.success());
+    assert_eq!(fs::read_to_string(&a).unwrap(), "original");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "user edit");
+    fs::write(&b, "original").unwrap();
+    assert_success(&run(&apply), "upgrade then prune");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "next");
+    assert!(!b.exists());
+    assert!(c.is_file());
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    fs::write(&toml, "plugins = []\n").unwrap();
+    assert!(!run(&apply).status.success());
+    assert!(a.is_file() && c.is_file());
+    assert_eq!(fs::read(&lock).unwrap(), before);
+}
+
+#[test]
 fn cli_sync_installs_new_repositories_and_checks_missing_caches() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

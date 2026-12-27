@@ -1,7 +1,7 @@
 use super::{preview, restore_locked, sync_plugin_files};
 use crate::{
     cli::{InstallArgs, PreviewArgs, SyncArgs},
-    cmd::upgrade,
+    cmd::{prune, upgrade},
     utils,
 };
 use anyhow::{Result, ensure};
@@ -11,6 +11,7 @@ pub(crate) async fn run(args: &SyncArgs) -> Result<()> {
     let install = InstallArgs {
         locked: args.locked,
         offline: args.offline,
+        prune: args.prune,
         preview: PreviewArgs {
             dry_run: !args.apply,
             json: args.json,
@@ -22,6 +23,7 @@ pub(crate) async fn run(args: &SyncArgs) -> Result<()> {
         return restore_locked(&install, "sync");
     }
     let mut batch = preview::prepare(&install, true).await?;
+    let removals = batch.plan.removals();
     batch.plan.operation = "sync";
     batch.plan.report(&install.preview)?;
     if !args.apply {
@@ -40,5 +42,9 @@ pub(crate) async fn run(args: &SyncArgs) -> Result<()> {
         &path,
         || Ok(()),
     )?;
-    upgrade::apply_planned(&batch.upgrades, &batch.config, &mut lock, &path).await
+    upgrade::apply_planned(&batch.upgrades, &batch.config, &mut lock, &path).await?;
+    if !removals.is_empty() {
+        prune::after_sync(&batch.config, &mut lock, &path, &removals).await?;
+    }
+    Ok(())
 }
