@@ -362,6 +362,7 @@ Restart fish after updating pez to load the current wrapper.
 | `PEZ_JOBS` | Default parallel job count when `--jobs` is not set. |
 | `PEZ_GIT_TIMEOUT_SECONDS` | Socket connection and I/O timeout in whole seconds. Defaults to 30. |
 | `PEZ_GIT_RETRIES` | Extra attempts per interrupted clone or fetch, from 0 to 5. Defaults to 1. |
+| `PEZ_GIT_DEADLINE_SECONDS` | Optional overall time limit per remote transfer, including retries. |
 | `RUST_LOG` | Override `-v` log filtering unless `--quiet` is set. |
 
 fish and XDG variables also participate in path resolution:
@@ -401,3 +402,16 @@ retry. Set it to `0` for a single attempt or up to `5` for six attempts
 in total. The delay starts at 100 ms and doubles on each retry. The CLI
 stops immediately on other errors, including authentication failures,
 certificate errors and missing revisions.
+
+To bound time spent waiting for the remote, set `PEZ_GIT_DEADLINE_SECONDS`
+to a positive integer. For example, `PEZ_GIT_DEADLINE_SECONDS=90` allows
+90 seconds per repository for DNS, connection, transfer, retries and their
+delays together. The deadline excludes local checkout and installation.
+Each repository in a batch has its own deadline. A cached full commit ID
+still needs no transfer.
+
+This limit is off by default. When enabled, pez downloads all branches and
+tags to a private temporary mirror in a separate process. This can use
+more bandwidth and temporary space than an incremental fetch and needs
+a readable remote default branch. The process has no interactive stdin.
+A deadline stops the worker before importing anything into the cache.
