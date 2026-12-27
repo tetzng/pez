@@ -165,6 +165,9 @@ pub(crate) enum Commands {
         json: bool,
     },
 
+    #[command(about = "Preview or apply configured installs and updates without hooks")]
+    Sync(SyncArgs),
+
     /// Install fish plugin(s)
     Install(InstallArgs),
 
@@ -293,6 +296,31 @@ pub(crate) struct WhyArgs {
 
     #[arg(long, value_enum, help = "Print a machine-readable report")]
     pub(crate) format: Option<ReportFormat>,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct SyncArgs {
+    #[arg(long, conflicts_with_all = ["dry_run", "json", "format"], help = "Apply changes after checking the plan")]
+    pub(crate) apply: bool,
+
+    #[arg(long, help = "Preview changes only (the default)")]
+    pub(crate) dry_run: bool,
+
+    #[arg(long, help = "Restore from the matching lockfile without updating it")]
+    pub(crate) locked: bool,
+
+    #[arg(
+        long,
+        visible_alias = "frozen",
+        help = "Restore locked files using only local paths and existing caches"
+    )]
+    pub(crate) offline: bool,
+
+    #[arg(long, value_enum, help = "Output format for the preview")]
+    pub(crate) format: Option<ReportFormat>,
+
+    #[arg(long, conflicts_with = "format", help = "Shorthand for --format json")]
+    pub(crate) json: bool,
 }
 
 #[derive(Args, Debug, Default)]

@@ -60,8 +60,45 @@ pub(in crate::cmd) fn diff(args: &crate::cli::DiffArgs, config: &config::Config)
 pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()> {
     crate::recovery::check()?;
     if args.locked || args.offline {
-        return super::restore_locked(args);
+        return super::restore_locked(args, "install");
     }
+    prepare(args, include_upgrades)
+        .await?
+        .plan
+        .report(&args.preview)
+}
+
+fn check_existing(
+    plugin: &lock_file::Plugin,
+    target: &crate::models::ResolvedInstallTarget,
+    name: &str,
+    data: &std::path::Path,
+) -> Result<()> {
+    anyhow::ensure!(
+        plugin.name == name && plugin.source == target.source,
+        "Configured name or source differs from the lock"
+    );
+    if !target.is_local {
+        let cache = data.join(plugin.repo.cache_path());
+        utils::check_managed_path(data, &cache)?;
+        if !cache.try_exists()? {
+            plugin.check_target(target, name)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) struct PreparedPlan {
+    pub(super) plan: Plan,
+    pub(super) config: config::Config,
+    pub(super) lock: lock_file::LockFile,
+    pub(super) installs: Vec<super::PreparedInstall>,
+    pub(super) upgrades: Vec<(crate::models::PluginRepo, String)>,
+}
+
+pub(super) async fn prepare(args: &InstallArgs, include_upgrades: bool) -> Result<PreparedPlan> {
+    let mut installs = Vec::new();
+    let mut upgrades = Vec::new();
     let (config, _) = utils::load_optional_config()?;
     let mut config = match config {
         Some(config) => config,
@@ -104,16 +141,31 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
             (spec.get_name()?, ExistingRepoPolicy::InstallAll)
         };
         let previous = lock.get_plugin_by_repo(repo);
+        if include_upgrades
+            && let Some(plugin) = previous
+            && let Err(err) = check_existing(plugin, target, &name, &data)
+        {
+            changes.push(Change::blocked(repo, ("source", err)));
+            continue;
+        }
         let config_change = explicit && config.ensure_plugin_from_resolved(target);
         let prepared = if include_upgrades && target.is_local && previous.is_some() {
             Ok(None)
         } else {
-            prepare_plugin_from_resolved(&name, target, previous, args.force, &data, policy, true)
+            prepare_plugin_from_resolved(
+                &name,
+                target,
+                previous,
+                args.force,
+                &data,
+                policy,
+                args.preview.dry_run,
+            )
         };
         let mut change = match prepared {
             Err(err) => Change::blocked(repo, ("source", err)),
             Ok(None) if include_upgrades => {
-                crate::cmd::upgrade::preview_change(
+                let change = crate::cmd::upgrade::preview_change(
                     repo,
                     &config,
                     &lock,
@@ -122,7 +174,11 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
                     &mut copies,
                     true,
                 )
-                .await
+                .await;
+                if let Some(commit) = &change.to {
+                    upgrades.push((repo.clone(), commit.clone()));
+                }
+                change
             }
             Ok(None) => Change::new(repo, "skip"),
             Ok(Some(mut entry)) => match plan_entry(&mut entry, &lock, &root, &mut copies) {
@@ -140,6 +196,9 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
                     if entry.checkout.is_some() {
                         change.cache = Some(data.join(repo.cache_path()));
                     }
+                    if !args.preview.dry_run {
+                        installs.push(entry);
+                    }
                     change
                 }
             },
@@ -154,10 +213,15 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
         requires_confirmation = prune.requires_confirmation;
         changes.extend(prune.changes);
     }
-    Plan {
-        requires_confirmation,
-        operation: if include_upgrades { "plan" } else { "install" },
-        changes,
-    }
-    .report(&args.preview)
+    Ok(PreparedPlan {
+        config,
+        lock,
+        installs,
+        upgrades,
+        plan: Plan {
+            requires_confirmation,
+            operation: if include_upgrades { "plan" } else { "install" },
+            changes,
+        },
+    })
 }

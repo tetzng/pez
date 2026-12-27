@@ -35,6 +35,7 @@ impl Retention {
 #[serde(rename_all = "lowercase")]
 pub(super) enum Action {
     Install,
+    Sync,
     Upgrade,
     Uninstall,
     Pin,
@@ -84,6 +85,8 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
             Action::Repair
         }
         Commands::Install(args) if !args.preview.dry_run => Action::Install,
+        Commands::Sync(args) if args.apply && (args.locked || args.offline) => Action::Repair,
+        Commands::Sync(args) if args.apply => Action::Sync,
         Commands::Dev { preview, .. } if !preview.dry_run => Action::Install,
         Commands::Pin(args) if !args.dry_run => Action::Pin,
         Commands::Unpin { args, .. } if !args.dry_run => Action::Unpin,
