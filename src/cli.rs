@@ -46,6 +46,13 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum LockCommand {
+    #[command(about = "Compare the recorded revisions and files in two lockfiles offline")]
+    Diff {
+        old: std::path::PathBuf,
+        new: std::path::PathBuf,
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
     #[command(about = "Preview a version 1 to 2 migration without recording new hashes")]
     Migrate {
         #[arg(long, help = "Write the migrated lockfile")]
@@ -114,7 +121,7 @@ pub(crate) enum Commands {
     Config(ConfigCommand),
 
     #[command(
-        about = "Check or migrate the lockfile",
+        about = "Check, compare or migrate lockfiles",
         args_conflicts_with_subcommands = true,
         subcommand_negates_reqs = true
     )]

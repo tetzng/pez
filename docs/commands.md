@@ -77,6 +77,34 @@ This check works before installing plugins. It cannot tell whether a
 branch or tag has moved. Use `pez verify` to check installed bytes and
 `pez list --outdated` to compare with upstream.
 
+### Compare two lockfiles
+
+```sh
+pez lock diff before.toml pez-lock.toml
+pez lock diff before.toml pez-lock.toml --format json
+```
+
+Compare two saved lockfiles offline. The first file is the baseline.
+The command requires no active configuration, checkout or installed files.
+A successful comparison exits with zero even when the files differ.
+
+The report compares the lockfile version, then matches plugins by repository
+ID. A different source for the same ID appears as a move. A different ID
+appears as removal and addition. The output lists changed metadata fields
+without printing source URLs. Row order and TOML formatting are ignored.
+
+Within a plugin, a file move requires a disappearing path, a new path and
+a matching SHA-256 unique in both versions. Ambiguous moves and files
+without checksums at different paths appear as removals and additions.
+A checksum change at the same path includes gaining or losing a recorded
+checksum. Two missing checksums give no evidence about the file contents.
+
+Use `--format json` for `from_version`, `to_version` and a `plugins` array
+sorted by repository ID. Each entry includes the action, old and new
+revisions (`from` and `to`), changed fields and file changes. File records
+include the path, previous path for moves, and old and new SHA-256 values
+when available. Use `pez verify` to check installed bytes separately.
+
 ### Migrate a legacy lockfile
 
 ```sh
