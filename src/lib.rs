@@ -154,6 +154,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
         }
         cli::Commands::Status(args) => cmd::status::run(args)?,
         cli::Commands::Outdated { format } => cmd::list::outdated::run(format.as_ref())?,
+        cli::Commands::Info { repo, format } => cmd::info::run(repo, format.is_some())?,
         cli::Commands::List(args) => {
             let _ = cmd::list::run(args)?;
         }

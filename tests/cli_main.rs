@@ -1110,6 +1110,104 @@ fn assert_install_rejected(root: &Path, args: &[&str]) {
 }
 
 #[test]
+fn cli_info_describes_locked_assets_without_config_or_source() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let plugin = make_local_plugin(root, "demo");
+    fs::create_dir_all(plugin.join("themes")).unwrap();
+    fs::write(plugin.join("themes/night sky.theme"), "SECRET").unwrap();
+    fs::create_dir_all(plugin.join("functions")).unwrap();
+    fs::write(plugin.join("functions/demo.fish"), "echo hello").unwrap();
+    assert_success(&run(&["dev", plugin.to_str().unwrap()]), "dev");
+    fs::remove_dir_all(&plugin).unwrap();
+    fs::remove_file(config.join("pez.toml")).unwrap();
+    fs::remove_file(fish.join("conf.d/demo.fish")).unwrap();
+    fs::write(fish.join("functions/demo.fish"), "SECRET").unwrap();
+
+    let out = run(&["info", "local/demo", "--format", "json"]);
+    assert_success(&out, "local info");
+    let info = parse_json_stdout(&out);
+    assert_eq!(info["repo"], "local/demo");
+    assert_eq!(info["name"], "demo");
+    assert_eq!(info["source"], serde_json::json!(plugin));
+    assert_eq!(info["commit"], "local");
+    assert_eq!(info["source_sha256"].as_str().unwrap().len(), 64);
+    assert_eq!(info["target_dir"], serde_json::json!(fish));
+    assert!(info["description"].as_str().unwrap().contains("1 theme"));
+    assert_eq!(
+        info["files"],
+        serde_json::json!([
+            {"path": Path::new("conf.d").join("demo.fish"), "status":"missing"},
+            {"path": Path::new("functions").join("demo.fish"), "status":"modified"},
+            {"path": Path::new("themes").join("night sky.theme"), "status":"verified"}
+        ])
+    );
+    assert!(!output_text(&out).contains("SECRET"));
+    assert!(!config.join("pez.toml").exists() && !plugin.exists());
+    assert!(!fish.join("conf.d/demo.fish").exists());
+}
+
+#[test]
+fn cli_info_uses_the_locked_selector_and_hides_unsafe_source_urls() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let report = || run(&["info", "owner/demo", "--format", "json"]);
+    let lock = root.join("pez-lock.toml");
+    let sha = "a".repeat(40);
+    let contents = format!(
+        r#"version = 2
+[[plugins]]
+name = "demo\nline"
+repo = "owner/demo"
+source = "https://SECRET@example.org/owner/demo"
+commit_sha = "{sha}"
+selector = {{ tag = "v2" }}
+files = []
+"#
+    );
+    fs::write(&lock, &contents).unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        "plugins = [{repo='owner/demo',branch='main'}]",
+    )
+    .unwrap();
+    let out = report();
+    assert_success(&out, "remote info");
+    let info = parse_json_stdout(&out);
+    assert_eq!(info["source"], "[redacted]");
+    assert_eq!(info["selector"], "tag:v2");
+    assert_eq!(info["commit"], sha);
+    let text = run(&["info", "owner/demo"]);
+    assert_success(&text, "text");
+    let text = output_text(&text);
+    assert!(text.contains("tag:v2") && text.contains(r"demo\nline"));
+    assert!(!text.contains("SECRET") && !output_text(&out).contains("SECRET"));
+    assert!(!data.exists() && !fish.exists());
+
+    let legacy = contents
+        .replace("selector = { tag = \"v2\" }", "")
+        .replace(&sha, "invalid");
+    fs::write(&lock, legacy).unwrap();
+    let out = report();
+    assert_success(&out, "unknown revision and selector");
+    let info = parse_json_stdout(&out);
+    assert!(info["commit"].is_null() && info["selector"].is_null());
+
+    let missing = run(&["info", "owner/other", "--format", "json"]);
+    assert!(!missing.status.success() && missing.stdout.is_empty());
+    fs::write(&lock, contents.replace("version = 2", "version = 999")).unwrap();
+    let invalid = report();
+    assert!(!invalid.status.success() && invalid.stdout.is_empty());
+}
+
+#[test]
 fn cli_themes_reports_only_managed_themes_in_path_order() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
