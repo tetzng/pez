@@ -307,8 +307,10 @@ editing your fish environment. The command needs a config file and can
 contact Git remotes. It uses temporary checkouts and never writes managed
 files, runs hooks, prompts or applies a plan.
 
-- New plugins and local paths follow [install preview](#preview-an-install)
-  rules. A configured local path can be reinstalled even if its files match.
+- New plugins follow [install preview](#preview-an-install) rules.
+- Installed local plugins follow `upgrade --include-local`. Unchanged
+  sources show `skip`, changed files show `upgrade` and empty sources
+  block the plan. Use `install --locked` to restore missing copies.
 - Cached remote plugins follow [upgrade preview](#preview-an-upgrade) rules.
   For a missing checkout, the install preview takes priority.
 - Lock entries outside the config follow `install --prune` rules. A missing

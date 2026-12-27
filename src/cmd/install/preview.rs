@@ -105,8 +105,11 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
         };
         let previous = lock.get_plugin_by_repo(repo);
         let config_change = explicit && config.ensure_plugin_from_resolved(target);
-        let prepared =
-            prepare_plugin_from_resolved(&name, target, previous, args.force, &data, policy, true);
+        let prepared = if include_upgrades && target.is_local && previous.is_some() {
+            Ok(None)
+        } else {
+            prepare_plugin_from_resolved(&name, target, previous, args.force, &data, policy, true)
+        };
         let mut change = match prepared {
             Err(err) => Change::blocked(repo, ("source", err)),
             Ok(None) if include_upgrades => {
@@ -117,7 +120,7 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
                     &root,
                     &mut next,
                     &mut copies,
-                    false,
+                    true,
                 )
                 .await
             }
