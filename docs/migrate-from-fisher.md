@@ -125,9 +125,13 @@ before restoring anything.
   a branch or a newer tag such as `v6.1.0`. Use `branch` for a branch.
   The special value `latest` selects the default branch. Use an explicit
   tag or branch to request a literal name such as `latest` or a hex ID.
-- The default import merges entries. In 0.7.0, even a successful preview
-  can skip every plugin. Avoid `--force` and `--install` on partial imports.
-  They can replace the list or install only the accepted subset.
+- A normal merge can save a partial list. Check every warning before
+  installing. If all plugins are unsupported, migration fails. Fisher
+  itself and comments are expected skips.
+- Resolve unsupported sources and ambiguous revisions in a private copy
+  of the list. Both `--force` and `--install` stop on unresolved input,
+  including in previews. Version 0.7.0 can replace the list or install
+  a subset in these cases. Avoid both options on that version.
 
 ## Command Mapping
 

@@ -2583,9 +2583,12 @@ fn cli_migrate_ssh_urls_is_explicit_and_preserves_nested_paths() {
     );
     fs::write(root.join("fish_plugins"), &input).unwrap();
     let preview = run(&["migrate", "--ssh-urls", "--dry-run", "--install"]);
+    assert!(!preview.status.success());
+    assert!(output_text(&preview).contains("incomplete"));
+    let preview = run(&["migrate", "--ssh-urls", "--dry-run"]);
     assert_success(&preview, "SSH preview");
     let plan = output_text(&preview);
-    assert!(plan.contains("pez migrate --ssh-urls --install"));
+    assert!(!plan.contains("pez migrate --ssh-urls --install"));
     assert!(plan.contains("Skipped 4 entries") && !plan.contains("secret"));
     assert!(!config.exists() && !root.join("data").exists());
     let applied = run(&["migrate", "--ssh-urls"]);
@@ -2755,6 +2758,78 @@ fn cli_migrate_preserves_commit_pins_and_flags_ambiguous_revisions() {
 }
 
 #[test]
+fn cli_migrate_stops_incomplete_replacements_and_installs_before_writes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    fs::create_dir(&fish).unwrap();
+    let config = root.join("config");
+    let data = root.join("data");
+    let plugin = make_local_plugin(root, "valid");
+    let list = fish.join("fish_plugins");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("PEZ_HISTORY", "1")
+            .arg("migrate")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for unsupported in ["org/secret//fish", "org/secret@", "git.sr.ht/~secret/name"] {
+        fs::write(&list, format!("{}\n{unsupported}\n", plugin.display())).unwrap();
+        for args in [
+            &["--install"][..],
+            &["--force"],
+            &["--dry-run", "--install"],
+            &["--force", "--install"],
+        ] {
+            let out = run(args);
+            assert!(!out.status.success(), "{args:?}");
+            let text = output_text(&out);
+            assert!(
+                text.contains("line 2:") && text.contains("incomplete"),
+                "{text}"
+            );
+            assert!(!text.contains("secret") && !text.contains("Next steps"));
+            assert!(!config.exists() && !data.exists() && !fish.join("conf.d").exists());
+        }
+        let preview = run(&["--dry-run"]);
+        assert_success(&preview, "inspect subset");
+        assert!(!output_text(&preview).contains("Install migrated plugins"));
+        fs::write(&list, unsupported).unwrap();
+        for args in [&["--dry-run"][..], &[]] {
+            assert!(!run(args).status.success());
+            assert!(!config.exists() && !data.exists());
+        }
+    }
+    fs::create_dir(&config).unwrap();
+    let original = "# preserve\n[[plugins]]\nrepo='owner/stable'\n";
+    let file = config.join("pez.toml");
+    fs::write(&file, original).unwrap();
+    for entry in [
+        "org/other@v6",
+        "org/other@latest",
+        "org/other@abc1234",
+        "org/other//fish",
+    ] {
+        fs::write(&list, format!("{}\n{entry}\n", plugin.display())).unwrap();
+        let out = run(&["--force"]);
+        assert!(!out.status.success());
+        assert_eq!(fs::read_to_string(&file).unwrap(), original);
+        assert!(!data.exists());
+    }
+    fs::write(
+        &list,
+        format!("jorgebucaran/fisher\n{}\n", plugin.display()),
+    )
+    .unwrap();
+    let out = run_pez(&["migrate", "--install"], &config, &data, &fish);
+    assert_success(&out, "expected self-skip");
+    assert!(fish.join("conf.d/valid.fish").is_file());
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
@@ -2790,7 +2865,7 @@ fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     assert!(!saved.contains("USER_SECRET"));
     fs::write(root.join("fish_plugins"), "jorgebucaran/fisher\nbad@\n").unwrap();
     let output = run_pez(&["migrate", "--force"], root, &root.join("data"), root);
-    assert_success(&output, "skip all");
+    assert!(!output.status.success());
     assert!(output_text(&output).contains("Skipped 2 entries"));
     assert_eq!(fs::read_to_string(config).unwrap(), saved);
 }

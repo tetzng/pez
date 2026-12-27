@@ -75,6 +75,9 @@ pub async fn run() -> anyhow::Result<()> {
         .with_ansi(colors_enabled)
         .init();
 
+    if let cli::Commands::Migrate(args) = &cli.command {
+        cmd::migrate::preflight(args)?;
+    }
     let _locks = operation_lock::acquire(&cli.command)?;
     let backup = snapshot::history::begin(&cli.command)?;
     let result = execute(&cli.command).await;

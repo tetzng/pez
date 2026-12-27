@@ -555,7 +555,7 @@ pub(crate) struct MigrateArgs {
     #[arg(long)]
     pub(crate) dry_run: bool,
 
-    /// Overwrite existing pez.toml plugin list instead of merging
+    /// Replace the plugin list only when every entry is resolved
     #[arg(long)]
     pub(crate) force: bool,
 
@@ -563,7 +563,7 @@ pub(crate) struct MigrateArgs {
     #[arg(long)]
     pub(crate) ssh_urls: bool,
 
-    /// Immediately install migrated plugins
+    /// Install migrated plugins immediately only if the import is complete
     #[arg(long)]
     pub(crate) install: bool,
 }
