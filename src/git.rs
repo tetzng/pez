@@ -1,3 +1,5 @@
+pub(crate) mod deadline;
+
 use crate::resolver::Selection;
 use anyhow::Context;
 use git2::{Cred, FetchOptions, RemoteCallbacks};
@@ -60,11 +62,16 @@ pub(crate) fn clone_repository(
     if repo_url.contains("://") || repo_url.starts_with("git@") {
         crate::models::check_remote_url(repo_url)?;
     }
+    let mirror = deadline::download(repo_url)?;
+    let source = mirror.as_ref().map_or(repo_url, |m| m.url.as_str());
     let repo = retry_transfer(retry_limit()?, || {
         let mut options = git2::build::RepoBuilder::new();
         options.fetch_options(setup_fetch_options(setup_remote_callbacks()));
-        options.clone(repo_url, target_path)
+        options.clone(source, target_path)
     })?;
+    if mirror.is_some() {
+        repo.remote_set_url("origin", repo_url)?;
+    }
     Ok(repo)
 }
 
@@ -320,13 +327,23 @@ pub(crate) fn resolve_selection(
     {
         return Ok(id);
     }
+    let origin = repo.find_remote("origin")?;
+    let url = origin.url()?;
+    if url.contains("://") || url.starts_with("git@") {
+        crate::models::check_remote_url(url)?;
+    }
+    let mirror = deadline::download(url)?;
     let remote = retry_transfer(retry_limit()?, || {
-        let mut remote = repo.find_remote("origin")?;
-        let url = remote.url()?;
-        if url.contains("://") || url.starts_with("git@") {
-            crate::models::check_remote_url(url)
-                .map_err(|err| git2::Error::from_str(&err.to_string()))?;
-        }
+        let mut remote = match &mirror {
+            Some(m) => repo.remote_anonymous(m.url.as_str())?,
+            None => {
+                let remote = repo.find_remote("origin")?;
+                if remote.url()? != url {
+                    return Err(git2::Error::from_str("Git origin changed before fetch"));
+                }
+                remote
+            }
+        };
         let mut options = FetchOptions::new();
         options
             .remote_callbacks(setup_remote_callbacks())

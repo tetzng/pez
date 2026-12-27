@@ -64,6 +64,12 @@ The CLI sets libgit2 socket timeouts in synchronous `main` before starting
 the Tokio runtime. These settings change process-wide state and must be
 configured before any threads start.
 
+With an optional [transfer deadline](configuration.md#git-timeouts), a
+separate pez process fetches into a temporary bare repository. The parent
+waits for success or stops and reaps the worker. Only a completed mirror
+can feed a local clone or refresh the cached refs. The resulting checkout
+keeps the original remote URL.
+
 ## Upgrade Flow
 
 1. Match installed plugins with the configuration. A named upgrade can

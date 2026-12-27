@@ -33,6 +33,25 @@ fn hooks_disabled() -> bool {
 pub async fn run() -> anyhow::Result<()> {
     git::retry_limit()?;
     let args = std::env::args_os().collect::<Vec<_>>();
+    if git::deadline::is_worker(&args) {
+        tracing_subscriber::fmt()
+            .with_writer(std::io::stderr)
+            .without_time()
+            .with_target(false)
+            .init();
+        return git::deadline::fetch().map_err(|err| {
+            if let Some(git) = err.downcast_ref::<git2::Error>() {
+                anyhow::anyhow!(
+                    "Git mirror transfer failed ({:?}, {:?})",
+                    git.class(),
+                    git.code()
+                )
+            } else {
+                err
+            }
+        });
+    }
+    git::deadline::limit()?;
     for arg in args.iter().skip(1) {
         let arg = arg.to_string_lossy();
         if !git::is_local_source(&arg)

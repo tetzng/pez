@@ -4381,6 +4381,78 @@ files=[
 }
 
 #[test]
+fn cli_git_deadline_keeps_origin_refs_and_offline_pins() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = root.join("owner/plugin");
+    let data = root.join("data");
+    let config = root.join("config");
+    let run = |args: &[&str], seconds: &str| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &root.join("fish"));
+        cmd.env("PEZ_GIT_DEADLINE_SECONDS", seconds)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for value in ["0", "-1", "bad", "4294967296"] {
+        let out = run(&["init"], value);
+        assert!(!out.status.success());
+        assert!(output_text(&out).contains("PEZ_GIT_DEADLINE_SECONDS"));
+    }
+    assert!(!config.exists());
+    let first = commit_plugin(&source, "first");
+    let url = url::Url::from_file_path(&source).unwrap();
+    fs::create_dir(&config).unwrap();
+    let write = |extra: &str| {
+        fs::write(
+            config.join("pez.toml"),
+            format!("[[plugins]]\nurl='{url}'\n{extra}\n"),
+        )
+        .unwrap()
+    };
+    write("");
+    let origin = git2::Repository::open(&source).unwrap();
+    let tag = |name: &str| {
+        origin
+            .tag_lightweight(
+                name,
+                &origin
+                    .head()
+                    .unwrap()
+                    .peel_to_commit()
+                    .unwrap()
+                    .into_object(),
+                false,
+            )
+            .unwrap();
+    };
+    tag("v1");
+    assert_success(&run(&["install"], "20"), "install");
+    let cache = git2::Repository::open(data.join("owner/plugin")).unwrap();
+    assert_eq!(
+        cache.find_remote("origin").unwrap().url().unwrap(),
+        url.as_str()
+    );
+    assert_eq!(cache.head().unwrap().target().unwrap().to_string(), first);
+    let second = commit_plugin(&source, "second");
+    tag("v2");
+    assert_success(&run(&["upgrade", "--dry-run"], "20"), "preview");
+    assert!(cache.find_reference("refs/pez/heads/main").is_err());
+    assert_success(&run(&["upgrade"], "20"), "new default head");
+    assert_eq!(cache.head().unwrap().target().unwrap().to_string(), second);
+    assert!(cache.find_reference("refs/pez/tags/v2").is_ok());
+    origin.tag_delete("v2").unwrap();
+    write("tag='v2'");
+    let gone = run(&["outdated", "--format", "json"], "20");
+    assert!(!gone.status.success());
+    assert_eq!(parse_json_stdout(&gone)[0]["reason"], "missing_ref");
+    write(&format!("commit='{second}'"));
+    fs::rename(&source, root.join("disconnected")).unwrap();
+    assert_success(&run(&["upgrade"], "20"), "cached pin");
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
