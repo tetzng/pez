@@ -2199,6 +2199,9 @@ fn cli_update_checks_refuse_an_unexpected_cached_origin() {
     let other_head = commit_plugin(&other, "unexpected");
     let other_url = url::Url::from_file_path(&other).unwrap();
     repo.remote_set_url("origin", other_url.as_str()).unwrap();
+    let report = run(&["outdated", "--format", "json"]);
+    assert!(!report.status.success());
+    assert_eq!(parse_json_stdout(&report)[0]["reason"], "origin_mismatch");
     for args in [
         &["list", "--outdated", "--format", "json"][..],
         &["upgrade"],
@@ -4281,7 +4284,23 @@ fn cli_upgrade_keeps_a_pin_when_a_tag_moves() {
     let lock = root.join("pez-lock.toml");
     let before = fs::read(&lock).unwrap();
     let updated = commit_plugin(&path, "updated");
+    fs::rename(root.join("pez.toml"), root.join("saved")).unwrap();
+    let check = || run(&["outdated", "--format", "json"]);
+    let pinned = check();
+    assert_success(&pinned, "check recorded tag");
+    assert_eq!(parse_json_stdout(&pinned)[0]["status"], "current");
+    assert_eq!(
+        parse_json_stdout(&run(&["list", "--outdated", "--format", "json"])),
+        serde_json::json!([])
+    );
+    fs::rename(root.join("saved"), root.join("pez.toml")).unwrap();
     set_tag(&updated);
+    let moved = check();
+    assert!(!moved.status.success());
+    let moved = parse_json_stdout(&moved);
+    assert_eq!(moved[0]["reason"], "tag_changed");
+    assert_eq!(moved[0]["current"], original);
+    assert_eq!(moved[0]["latest"], updated);
     let report = run(&["list", "--outdated", "--format", "json"]);
     assert_success(&report, "compare moved tag");
     assert_eq!(parse_json_stdout(&report)[0]["latest"], updated);
@@ -5213,6 +5232,93 @@ fn cli_json_outcomes_preserve_failure_status_and_preview_safety() {
     assert_eq!(parse_json_stdout(&bad)["success"], false);
     assert_eq!(parse_json_stdout(&bad)["results"], serde_json::json!([]));
     assert!(!output_text(&bad).contains("PRIVATE"));
+}
+
+#[test]
+fn cli_outdated_keeps_results_after_incomplete_checks() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let lock = config.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    let path = config.join("pez.toml");
+    let mut state: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+    let plugins = state["plugins"].as_array_mut().unwrap();
+    for (index, key) in ["branch", "tag", "version"].iter().enumerate() {
+        plugins[index]
+            .as_table_mut()
+            .unwrap()
+            .insert((*key).into(), "missing".into());
+    }
+    for (index, key, value) in [
+        (5, "commit", "0123456789012345678901234567890123456789"),
+        (7, "branch", "main"),
+    ] {
+        plugins[index]
+            .as_table_mut()
+            .unwrap()
+            .insert(key.into(), value.into());
+    }
+    fs::write(&path, toml::to_string(&state).unwrap()).unwrap();
+    fs::rename(data.join("owner/d"), root.join("missing")).unwrap();
+    let latest = commit_plugin(&root.join("owner/e"), "next");
+    fs::rename(root.join("owner/g"), root.join("offline")).unwrap();
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let output = run(&["outdated", "--format", "json"]);
+    assert!(!output.status.success());
+    let rows = parse_json_stdout(&output);
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), BATCH.len());
+    let row = |repo: &str| rows.iter().find(|row| row["repo"] == repo).unwrap();
+    for repo in &BATCH[..3] {
+        assert_eq!(row(repo)["reason"], "missing_ref");
+        assert!(row(repo)["latest"].is_null());
+    }
+    assert_eq!(row("owner/d")["status"], "skipped");
+    assert_eq!(row("owner/d")["reason"], "missing_cache");
+    assert_eq!(row("owner/e")["status"], "available");
+    assert_eq!(row("owner/e")["latest"], latest);
+    assert_eq!(row("owner/g")["reason"], "resolution_failed");
+    assert_eq!(row("owner/f")["reason"], "missing_ref");
+    assert_eq!(row("owner/h")["status"], "available");
+    assert_eq!(row("owner/h")["reason"], "selector_changed");
+    assert!(!output_text(&output).contains(root.to_str().unwrap()));
+    let plain = run(&["outdated"]);
+    assert!(!plain.status.success());
+    let text = String::from_utf8(plain.stdout).unwrap();
+    assert!(
+        text.contains("branch:missing") && text.contains("owner/e"),
+        "{text}"
+    );
+    let compact = run(&["list", "--outdated", "--format", "json"]);
+    assert!(!compact.status.success());
+    assert!(compact.stdout.is_empty());
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(fish.join("functions/e.fish")).unwrap(),
+        "original"
+    );
+}
+
+#[test]
+fn cli_outdated_accepts_an_empty_setup_and_skips_local_sources() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let check = || {
+        let output = run_pez(
+            &["outdated", "--format", "json"],
+            root,
+            &root.join("data"),
+            &root.join("fish"),
+        );
+        assert_success(&output, "outdated");
+        parse_json_stdout(&output)
+    };
+    assert_eq!(check(), serde_json::json!([]));
+    install_local_plugin(root);
+    let report = check();
+    assert_eq!(report[0]["reason"], "local_source");
+    assert_eq!(report[0]["status"], "skipped");
 }
 
 #[test]

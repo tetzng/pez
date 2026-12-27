@@ -33,7 +33,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez why`](docs/commands.md#why) to trace a file, function or completion to its plugins
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
 - [`pez doctor --fix`](docs/commands.md#repair-missing-files-offline) to preview recovery of missing files
-- `doctor`, `files`, `list --outdated`, `upgrade`, and `prune` commands for routine maintenance
+- `doctor`, `files`, [`outdated`](docs/commands.md#outdated), `upgrade`, and `prune` commands for routine maintenance
 - A guided migration path from fisher
 
 **Upgrading to 0.7.0?** Back up your fish files, configuration, lockfile

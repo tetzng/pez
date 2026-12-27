@@ -140,6 +140,12 @@ pub(crate) enum Commands {
     /// List installed fish plugins
     List(ListArgs),
 
+    #[command(about = "Check installed plugins for updates and explain incomplete checks")]
+    Outdated {
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
+
     /// Prune uninstalled plugins
     Prune(PruneArgs),
 

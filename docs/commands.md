@@ -621,6 +621,35 @@ a required cache is missing or a revision cannot be resolved. It names the
 failed comparison on standard error and leaves standard output empty. It
 never substitutes the default branch for an explicit branch, tag or commit.
 
+## outdated
+
+```sh
+pez outdated
+pez outdated --format json
+```
+
+Check each installed plugin and keep the other results if a comparison
+fails. Use `pez list --outdated` for just the changed revisions. Both commands
+use the configured selector, or the recorded selector when the configuration
+entry is absent. They can fetch Git refs into the cache. They leave the
+checkout, installed files, configuration and lockfile unchanged.
+
+`--format json` writes an array with `repo`, `selector`, `current`, `latest`,
+`status` and `reason`. Unavailable values are `null`. An empty setup returns
+`[]`. Invalid state can stop the command before any checks run.
+
+| Status | Meaning |
+| --- | --- |
+| `current` | The selected revision and selector match the lock. |
+| `available` | The revision differs, or only the selector changed (`selector_changed`). Review with `pez diff` before upgrading. |
+| `skipped` | A local plugin needs no remote check (`local_source`). For `missing_cache`, restore the cache before retrying. |
+| `blocked` | The source or cache failed validation, or an explicit tag points to a different commit (`tag_changed`). Review both IDs before changing a pin. |
+| `failed` | The requested revision was not found (`missing_ref`) or another fetch or lookup error occurred (`resolution_failed`). |
+
+An available update or a local plugin is a successful check. Missing caches,
+blocked updates and failed checks cause a nonzero exit after the report.
+This command only checks revisions. File conflicts can still prevent an upgrade.
+
 ## prune
 
 Actual runs include a [removal summary](#uninstall), even when some caches

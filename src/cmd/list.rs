@@ -1,3 +1,5 @@
+pub(crate) mod outdated;
+
 use crate::models::displayed_source;
 use crate::{cli, config, git, lock_file::Plugin, resolver, utils};
 use anyhow::Context;
@@ -189,9 +191,7 @@ fn get_outdated_plugins(
         if target.as_ref().is_some_and(|t| t.is_local) {
             continue;
         }
-        let selection = target.map_or(resolver::Selection::DefaultHead, |t| {
-            resolver::selection_from_ref_kind(&t.ref_kind)
-        });
+        let selection = resolver::selection_from_ref_kind(selected_ref(plugin, target.as_ref()));
         crate::models::check_remote_url(&plugin.source)?;
         let repo = git::open_cache(&data_dir, plugin).map_err(|status| {
             anyhow::anyhow!("Cannot open cache for {} ({})", plugin.repo, status.label())
@@ -319,6 +319,16 @@ fn list_outdated_json(
             .collect::<Vec<_>>()
     );
     Ok(serde_json::to_string_pretty(&value)?)
+}
+
+fn selected_ref<'a>(
+    plugin: &'a Plugin,
+    target: Option<&'a crate::models::ResolvedInstallTarget>,
+) -> &'a resolver::RefKind {
+    target
+        .map(|target| &target.ref_kind)
+        .or(plugin.selector.as_ref())
+        .unwrap_or(&resolver::RefKind::None)
 }
 
 fn describe_selection(selection: &resolver::Selection) -> String {
