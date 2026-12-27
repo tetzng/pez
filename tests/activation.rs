@@ -30,6 +30,91 @@ fn session(home: &Path, script: &str) {
 
 #[test]
 #[ignore = "requires fish"]
+fn fish_handles_repeated_completions_from_autoload() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let dir = home.join("demo/completions");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("pez_autoload.fish"),
+        "complete -c pez_autoload -fa old\ncomplete -c pez_autoload -fa other\n",
+    )
+    .unwrap();
+    session(
+        home,
+        r#"
+        set -p fish_complete_path "$PEZ_TARGET_DIR/completions"
+        function pez_autoload
+        end
+        pez install ./demo; or exit 1
+        complete -C 'pez_autoload ' | string match -q old; or exit 2
+        echo 'complete -c pez_autoload -fa new' >demo/completions/pez_autoload.fish
+        pez install ./demo; or exit 3
+        complete -C 'pez_autoload ' | string match -q new; or exit 4
+        complete -C 'pez_autoload ' | string match -q old; and exit 5
+        pez uninstall --force local/demo; or exit 6
+        complete -C 'pez_autoload ' | string match -q new; and exit 7
+        exit 0
+    "#,
+    );
+}
+
+#[test]
+#[ignore = "requires fish"]
+fn fish_refreshes_only_unchanged_completion_sets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let dir = home.join("demo/completions");
+    fs::create_dir_all(&dir).unwrap();
+    for command in ["pez_sample", "pez_custom", "pez_mixed", "pez_retired"] {
+        fs::write(
+            dir.join(format!("{command}.fish")),
+            format!("complete -c {command} -fa first\n"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("pez_unsafe.fish"),
+        "complete -c pez_custom -e\ncomplete -c pez_unsafe -fa unsafe\n",
+    )
+    .unwrap();
+    session(
+        home,
+        r#"
+        function has --argument-names name item
+            complete -C "$name " | string match -q -- "$item"
+        end
+        complete -c pez_custom -fa personal
+        pez install ./demo --no-hooks; or exit 1
+        has pez_sample first; and exit 2
+        pez install ./demo; or exit 3
+        has pez_sample first; or exit 4
+        has pez_unsafe unsafe; and exit 5
+        has pez_custom personal; or exit 6
+        has pez_custom first; and exit 7
+        has pez_retired first; or exit 8
+        has pez_mixed first; or exit 9
+        complete -c pez_mixed -fa extra
+        command rm demo/completions/pez_retired.fish
+        echo 'complete -c pez_sample -fa second' >demo/completions/pez_sample.fish
+        pez install ./demo --dry-run; or exit 10
+        has pez_sample first; or exit 11
+        pez install ./demo; or exit 12
+        has pez_retired first; and exit 13
+        has pez_sample first; and exit 14
+        has pez_sample second; or exit 15
+        has pez_mixed extra; or exit 16
+        pez uninstall --force local/demo; or exit 17
+        has pez_sample second; and exit 18
+        has pez_custom personal; or exit 19
+        has pez_mixed extra; or exit 20
+        exit 0
+    "#,
+    );
+}
+
+#[test]
+#[ignore = "requires fish"]
 fn fish_refreshes_only_owned_functions_after_success() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();

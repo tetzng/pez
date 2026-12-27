@@ -152,7 +152,8 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
         let argument = hooks.then(|| plugin.event_argument());
         for file in &plugin.files {
             if (hooks && file.dir != TargetDir::ConfD)
-                || (definitions && file.dir != TargetDir::Functions)
+                || (definitions
+                    && !matches!(file.dir, TargetDir::Functions | TargetDir::Completions))
                 || dir_filter.as_ref().is_some_and(|dir| dir != &file.dir)
             {
                 continue;
@@ -166,7 +167,7 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
                 continue;
             }
             if definitions {
-                if let Some(name) = function_name(&config_dir, file) {
+                if let Some(name) = definition_name(&config_dir, file) {
                     paths.insert(file.get_path(&config_dir), Some(name));
                 }
             } else {
@@ -177,14 +178,25 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
     Ok(paths.into_iter().collect())
 }
 
-fn function_name(root: &std::path::Path, file: &crate::lock_file::PluginFile) -> Option<String> {
+fn definition_name(root: &std::path::Path, file: &crate::lock_file::PluginFile) -> Option<String> {
     let stem = file.name.strip_suffix(".fish")?;
     if stem.contains(['/', '\\']) {
         return None;
     }
     let relative = file.get_path(std::path::Path::new(""));
     let text = super::definitions::read_text(root, &relative).ok()?;
-    let names = super::definitions::Definitions::scan(&text).functions;
+    let found = super::definitions::Definitions::scan(&text);
+    let names = match file.dir {
+        TargetDir::Functions => found.functions,
+        TargetDir::Completions
+            if !found.changes_completion_state
+                && found.functions.lines.is_empty()
+                && !found.functions.uncertain =>
+        {
+            found.completions
+        }
+        _ => return None,
+    };
     (!names.uncertain && names.lines.len() == 1 && names.lines.contains_key(stem))
         .then(|| stem.to_owned())
 }
