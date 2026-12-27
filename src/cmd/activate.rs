@@ -21,7 +21,7 @@ pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     }
 }
 
-const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-3");
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-4");
 
 pub(super) enum FishWrapper {
     Active,
@@ -74,12 +74,15 @@ if not set -q __pez_activate_version
     set -g __pez_activate_version $__pez_version
 
     function __pez_fish_source_and_emit --argument-names phase
-        for path in $argv[2..-1]
+        while set -q argv[3]
+            set -l path "$argv[2]"
+            set -l plugin "$argv[3]"
+            set -e argv[2..3]
             if test -f "$path"
                 source "$path"
                 set -l name (string match -rg -- '(?:^|/)([A-Za-z0-9_.-]+)\.fish\z' "$path")
                 or continue
-                emit -- "$name"_"$phase"
+                emit -- "$name"_"$phase" "$plugin"
             end
         end
     end
@@ -101,7 +104,7 @@ if not set -q __pez_activate_version
         set -l subcmd $argv[1]
         set -l globals $args
         set -e globals[-(count $argv)..-1]
-        set -l lookup $globals files --verified-only --format null --dir conf.d --from $subcmd --
+        set -l lookup $globals files --verified-only --format fish-hooks --dir conf.d --from $subcmd --
 
         if test "$subcmd" = uninstall
             set -a lookup $argv[2..-1]

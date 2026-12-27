@@ -223,7 +223,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         let mut script = format!("set -g remote_revision {value}\nset -ga hooks {value}\n");
         for phase in ["install", "update", "uninstall"] {
             script.push_str(&format!(
-                "function remote_{phase} --on-event remote_{phase}\n    set -ga hooks {phase}-(count $argv)\nend\n"
+                "function remote_{phase} --on-event remote_{phase}\n    set -ga hooks {phase}-(count $argv) \"$argv[1]\"\nend\n"
             ));
         }
         fs::write(remote.join(file), script).unwrap();
@@ -245,7 +245,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     commit("initial");
     let url = url::Url::from_file_path(&remote).unwrap();
     let install = format!("pez install '{url}'");
-    check(&install, 0, "initial install-0");
+    check(&install, 0, "initial install-1 owner/remote");
     check(&install, 0, "");
     check(&format!("{install} ./odd"), 0, "sourced");
     check("pez upgrade", 0, "");
@@ -259,7 +259,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
             .unwrap()
             .contains("initial")
     );
-    check("pez upgrade", 0, "second update-0");
+    check("pez upgrade", 0, "second update-1 owner/remote");
     check("pez upgrade owner/remote", 0, "");
     commit("third");
     check(
@@ -283,7 +283,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     check(
         "pez uninstall --force owner/remote",
         0,
-        "fourth uninstall-0",
+        "fourth uninstall-1 owner/remote",
     );
     check("pez --no-hooks install './my plugins/one'", 0, "");
     check("pez install --no-hooks './my plugins/two'", 0, "");
@@ -297,13 +297,47 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         assert!(!target.join(format!("conf.d/{name}.fish")).exists());
     }
 
+    let config_path = home.join("config/pez.toml");
+    fs::write(
+        &config_path,
+        format!("plugins = [{{url='{url}', branch='main'}}]\n"),
+    )
+    .unwrap();
+    check("pez install", 0, "fourth install-1 owner/remote@main");
+    check("pez upgrade owner/remote", 0, "");
+    commit("next");
+    check(
+        "pez upgrade owner/remote",
+        0,
+        "next update-1 owner/remote@main",
+    );
+    fs::write(
+        &config_path,
+        format!("plugins = [{{url='{url}', tag='changed'}}]\n"),
+    )
+    .unwrap();
+    check(
+        r#"printf 'owner/remote\n' | pez uninstall --stdin"#,
+        0,
+        "next uninstall-1 owner/remote@main",
+    );
+
+    let local = home.join("my plugins/$literal (echo oops)/local-test/conf.d");
+    fs::create_dir_all(&local).unwrap();
+    fs::write(local.join("custom.fish"), "function local_event --on-event custom_install\n set -ga hooks (count $argv) \"$argv[1]\"\nend\n").unwrap();
+    check(
+        r#"pez install "$HOME/my plugins/\$literal (echo oops)/local-test""#,
+        0,
+        "1 ~/my plugins/$literal (echo oops)/local-test",
+    );
+
     let direct = home.join("direct");
     let runtime = direct.join(".config/fish");
     fs::create_dir_all(&runtime).unwrap();
     let mut observers = String::from("set -q remote_revision; or set -g remote_revision absent\n");
     for phase in ["install", "update", "uninstall"] {
         observers.push_str(&format!(
-            "function observe_{phase} --on-event remote_{phase}\n    echo {phase} (count $argv) $remote_revision >>$HOME/events\nend\n"
+            "function observe_{phase} --on-event remote_{phase}\n    echo {phase} (count $argv) $argv $remote_revision >>$HOME/events\nend\n"
         ));
     }
     fs::write(runtime.join("config.fish"), observers).unwrap();
@@ -343,6 +377,6 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     run(&["uninstall", "--no-hooks", "--force", "owner/remote"]);
     assert_eq!(
         fs::read_to_string(direct.join("events")).unwrap(),
-        "install 0 fourth\nupdate 0 fifth\nuninstall 0 absent\n"
+        "install 1 owner/remote next\nupdate 1 owner/remote fifth\nuninstall 1 owner/remote absent\n"
     );
 }

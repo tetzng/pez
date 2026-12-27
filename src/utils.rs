@@ -657,25 +657,29 @@ impl fmt::Display for Event {
 }
 
 tokio::task_local! {
-    static PENDING_EVENTS: std::cell::RefCell<Vec<String>>;
+    static PENDING_EVENTS: std::cell::RefCell<Vec<(String, String)>>;
 }
 
 pub(crate) async fn defer_events<T>(operation: impl Future<Output = T>) -> T {
-    let (result, names) = PENDING_EVENTS
+    let (result, events) = PENDING_EVENTS
         .scope(Default::default(), async {
             let result = operation.await;
             (result, PENDING_EVENTS.with(|events| events.take()))
         })
         .await;
-    for name in names {
-        if let Err(err) = emit_fish_event(&name) {
+    for (name, plugin) in events {
+        if let Err(err) = emit_fish_event(&name, &plugin) {
             error!("Failed to emit {name}: {err:#}");
         }
     }
     result
 }
 
-pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Result<()> {
+pub(crate) fn emit_event(
+    file_name_or_path: &str,
+    event: &Event,
+    plugin: &str,
+) -> anyhow::Result<()> {
     // Allow callers (e.g., fish wrapper) to suppress out-of-process emits to
     // avoid duplicate hooks when the shell itself handles events in-process.
     if crate::hooks_disabled() || std::env::var_os("PEZ_SUPPRESS_EMIT").is_some() {
@@ -693,10 +697,14 @@ pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Resu
             }
             let event_name = format!("{stem}_{event}");
             if PENDING_EVENTS
-                .try_with(|events| events.borrow_mut().push(event_name.clone()))
+                .try_with(|events| {
+                    events
+                        .borrow_mut()
+                        .push((event_name.clone(), plugin.to_owned()))
+                })
                 .is_err()
             {
-                emit_fish_event(&event_name)?;
+                emit_fish_event(&event_name, plugin)?;
             }
         }
         None => {
@@ -710,16 +718,17 @@ pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Resu
     Ok(())
 }
 
-fn emit_fish_event(event_name: &str) -> anyhow::Result<()> {
+fn emit_fish_event(event_name: &str, plugin: &str) -> anyhow::Result<()> {
     let mut fish = std::process::Command::new("fish");
     if crate::outcome::json_requested() {
         fish.stdout(process::Stdio::from(io::stderr()));
     }
     let output = fish
         .arg("-c")
-        .arg(r#"emit -- "$argv[1]""#)
+        .arg(r#"emit -- "$argv[1]" "$argv[2]""#)
         .arg("--")
         .arg(event_name)
+        .arg(plugin)
         .spawn()
         .context("Failed to spawn fish to emit event")?
         .wait_with_output()?;
@@ -1515,7 +1524,7 @@ mod tests {
             std::env::remove_var("PEZ_SUPPRESS_EMIT");
         }
 
-        let (logs, result) = capture_logs(|| emit_event("", &Event::Install));
+        let (logs, result) = capture_logs(|| emit_event("", &Event::Install, "owner/plugin@v1"));
         assert!(result.is_ok());
         assert!(
             logs.iter()
@@ -1557,13 +1566,19 @@ mod tests {
             std::env::set_var("PATH", new_path);
         }
 
-        emit_event("safe-plugin.fish", &Event::Install).unwrap();
+        emit_event("safe-plugin.fish", &Event::Install, "owner/plugin@v1").unwrap();
 
         let args = std::fs::read_to_string(log_path).unwrap();
         let args: Vec<&str> = args.lines().collect();
         assert_eq!(
             args,
-            vec!["-c", r#"emit -- "$argv[1]""#, "--", "safe-plugin_install"]
+            vec![
+                "-c",
+                r#"emit -- "$argv[1]" "$argv[2]""#,
+                "--",
+                "safe-plugin_install",
+                "owner/plugin@v1"
+            ]
         );
     }
 
@@ -1589,7 +1604,8 @@ mod tests {
             std::env::set_var("PATH", new_path);
         }
 
-        let (logs, result) = capture_logs(|| emit_event("bad;touch owned.fish", &Event::Install));
+        let (logs, result) =
+            capture_logs(|| emit_event("bad;touch owned.fish", &Event::Install, "owner/plugin@v1"));
 
         assert!(result.is_ok());
         assert!(!log_path.exists());
@@ -1686,7 +1702,8 @@ mod tests {
             std::env::set_var("PATH", new_path);
         }
 
-        let (logs, result) = capture_logs(|| emit_event("plugin.fish", &Event::Install));
+        let (logs, result) =
+            capture_logs(|| emit_event("plugin.fish", &Event::Install, "owner/plugin@v1"));
         assert!(result.is_ok());
         assert!(
             logs.iter()

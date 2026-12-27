@@ -90,7 +90,11 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
         for result in results {
             let plugin = result?;
             for file in plugin.files.iter().filter(|f| f.dir == TargetDir::ConfD) {
-                let _ = utils::emit_event(&file.name, &utils::Event::Uninstall);
+                let _ = utils::emit_event(
+                    &file.name,
+                    &utils::Event::Uninstall,
+                    &plugin.event_argument(),
+                );
             }
         }
     }
