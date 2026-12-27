@@ -134,6 +134,14 @@ pub(crate) enum Commands {
     #[command(about = "Pin an installed Git plugin to its verified revision")]
     Pin(PinArgs),
 
+    #[command(about = "Restore a pinned plugin's previous tracking policy without upgrading")]
+    Unpin {
+        #[command(flatten)]
+        args: PinArgs,
+        #[arg(long, help = "Explicitly track the remote default branch")]
+        default_branch: bool,
+    },
+
     /// Upgrade installed fish plugin(s)
     Upgrade(UpgradeArgs),
 
@@ -313,7 +321,7 @@ pub(crate) struct UpgradeArgs {
 pub(crate) struct PinArgs {
     pub(crate) repo: PluginRepo,
 
-    #[arg(long, help = "Check and show the revision without writing")]
+    #[arg(long, help = "Show the proposed revision policy without writing")]
     pub(crate) dry_run: bool,
 }
 
