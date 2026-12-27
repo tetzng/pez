@@ -1253,6 +1253,118 @@ fn cli_why_file_reports_every_recorded_owner_without_writing() {
 }
 
 #[test]
+fn cli_conflicts_collects_all_claims_and_incomplete_checks() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("no-cache");
+    let plugin = install_local_plugin(root);
+    let run = |strict| {
+        let mut args = vec!["conflicts", "--format", "json"];
+        if strict {
+            args.push("--strict");
+        }
+        run_pez(&args, root, &data, &fish)
+    };
+    assert_success(&run(true), "matching source and lockfile");
+    let other = make_local_plugin(root, "other");
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let initial = fs::read(&lock).unwrap();
+    fs::write(&config, format!("plugins = [{{path='{}'}}, {{path='{}'}}, {{repo='upstream/absent'}}, {{path='{}/gone'}}]", plugin.display(), other.display(),root.display())).unwrap();
+    fs::remove_file(fish.join("conf.d/plugin.fish")).unwrap();
+    fs::write(other.join("conf.d/plugin.fish"), "SECRET").unwrap();
+    fs::write(fish.join("conf.d/other.fish"), "SECRET").unwrap();
+    fs::write(
+        fish.join("fisher_records"),
+        format!("plugin=SECRET file={}/conf.d/plugin.fish\n", fish.display()),
+    )
+    .unwrap();
+    for source in [&plugin, &other] {
+        fs::create_dir_all(source.join("themes")).unwrap();
+        fs::write(source.join("themes/shared.theme"), "SECRET").unwrap();
+    }
+    fs::create_dir_all(other.join("conf.d/tree.fish")).unwrap();
+    fs::write(other.join("conf.d/tree.fish/child.fish"), "").unwrap();
+    fs::write(plugin.join("conf.d/tree.fish"), "").unwrap();
+    let out = run(false);
+    assert_success(&out, "all collisions");
+    assert!(!output_text(&out).contains("SECRET"));
+    let report = parse_json_stdout(&out);
+    let rows = report["conflicts"].as_array().unwrap();
+    assert_eq!(rows.len(), 5, "{report}");
+    for (kind, path) in [
+        ("unmanaged", "conf.d/other.fish"),
+        ("shared", "conf.d/plugin.fish"),
+        ("fisher", "conf.d/plugin.fish"),
+        ("directory", "conf.d/tree.fish"),
+        ("shared", "themes/shared.theme"),
+    ] {
+        assert!(
+            rows.iter().any(|r| r["kind"] == kind && r["path"] == path),
+            "{report}"
+        );
+    }
+    assert_eq!(
+        rows.last().unwrap()["repos"],
+        serde_json::json!(["local/other", "local/plugin"])
+    );
+    assert_eq!(
+        report["unchecked"],
+        serde_json::json!(["local/gone", "upstream/absent"])
+    );
+    let strict = run(true);
+    assert!(!strict.status.success());
+    assert_eq!(parse_json_stdout(&strict), report);
+    assert_eq!(fs::read(&lock).unwrap(), initial);
+    assert!(!data.exists());
+    assert!(!fish.join("themes").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_conflicts_checks_unsafe_paths_and_unknown_fisher_ownership() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("no-cache");
+    let plugin = make_local_plugin(root, "local");
+    fs::write(
+        root.join("pez.toml"),
+        format!("plugins = [{{path='{}'}}]", plugin.display()),
+    )
+    .unwrap();
+    fs::create_dir(&fish).unwrap();
+    fs::write(fish.join("fish_plugins"), "SECRET\n").unwrap();
+    let run = || {
+        run_pez(
+            &["conflicts", "--strict", "--format", "json"],
+            root,
+            &data,
+            &fish,
+        )
+    };
+    let partial = run();
+    assert!(!partial.status.success());
+    assert_eq!(
+        parse_json_stdout(&partial)["unchecked"],
+        serde_json::json!(["fisher"])
+    );
+    std::os::unix::fs::symlink(&plugin, fish.join("conf.d")).unwrap();
+    std::os::unix::fs::symlink(root.join("pez.toml"), fish.join("fisher_records")).unwrap();
+    let report = parse_json_stdout(&run());
+    assert_eq!(report["unchecked"], serde_json::json!(["fisher"]));
+    assert!(
+        report["conflicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["kind"] == "unsafe" && r["path"] == "conf.d")
+    );
+    assert!(!root.join("pez-lock.toml").exists());
+}
+
+#[test]
 fn cli_install_respects_lock_ownership_of_missing_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

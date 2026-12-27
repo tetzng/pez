@@ -12,6 +12,48 @@ use std::{
 use tracing::{info, warn};
 use walkdir::WalkDir;
 
+pub(crate) struct Assets {
+    pub(crate) dirs: Vec<TargetDir>,
+    pub(crate) files: Vec<PluginFile>,
+}
+
+pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
+    let mut dirs = Vec::new();
+    let mut files = Vec::new();
+    if !source.is_dir() {
+        bail!("Cannot open plugin directory {}", source.display());
+    }
+    for dir in TargetDir::all() {
+        let base = source.join(dir.as_str());
+        if !base.try_exists()? || base.is_symlink() {
+            continue;
+        }
+        dirs.push(dir.clone());
+        let ext = if dir == TargetDir::Themes {
+            "theme"
+        } else {
+            "fish"
+        };
+        for entry in WalkDir::new(&base).follow_root_links(false) {
+            let entry = entry.with_context(|| format!("Failed to scan {}", base.display()))?;
+            if !entry.file_type().is_file() || entry.path().extension() != Some(ext.as_ref()) {
+                continue;
+            }
+            let relative = entry.path().strip_prefix(&base)?;
+            let file = PluginFile {
+                sha256: None,
+                dir: dir.clone(),
+                name: relative
+                    .to_str()
+                    .context("Plugin filename is not UTF-8")?
+                    .to_owned(),
+            };
+            files.push(file);
+        }
+    }
+    Ok(Assets { dirs, files })
+}
+
 pub(crate) struct CopyPlan<'a> {
     root: &'a Path,
     case: utils::PathCase,
@@ -46,40 +88,14 @@ impl<'a> CopyPlan<'a> {
     }
 
     pub(crate) fn add(&mut self, source: &Path, plugin: &Plugin) -> Result<Vec<PluginFile>> {
-        let mut files = Vec::new();
-        if !source.is_dir() {
-            bail!("Cannot open plugin directory {}", source.display());
-        }
-        for dir in TargetDir::all() {
-            let base = source.join(dir.as_str());
-            if !base.try_exists()? || base.is_symlink() {
-                continue;
-            }
+        let Assets { dirs, files } = scan_source(source)?;
+        for dir in dirs {
             self.directory(&self.root.join(dir.as_str()))?;
-            let ext = if dir == TargetDir::Themes {
-                "theme"
-            } else {
-                "fish"
-            };
-            for entry in WalkDir::new(&base).follow_root_links(false) {
-                let entry = entry.with_context(|| format!("Failed to scan {}", base.display()))?;
-                if !entry.file_type().is_file() || entry.path().extension() != Some(ext.as_ref()) {
-                    continue;
-                }
-                let relative = entry.path().strip_prefix(&base)?;
-                let file = PluginFile {
-                    sha256: None,
-                    dir: dir.clone(),
-                    name: relative
-                        .to_str()
-                        .context("Plugin filename is not UTF-8")?
-                        .to_owned(),
-                };
-                let dest = file.get_path(self.root);
-                self.claim(&dest, plugin)?;
-                self.copies.push((entry.into_path(), dest));
-                files.push(file);
-            }
+        }
+        for file in &files {
+            let dest = file.get_path(self.root);
+            self.claim(&dest, plugin)?;
+            self.copies.push((file.get_path(source), dest));
         }
         if files.is_empty() {
             warn!("No valid files found in {}", plugin.repo);
@@ -247,7 +263,7 @@ impl<'a> CopyPlan<'a> {
     }
 }
 
-fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
+pub(crate) fn metadata(path: &Path) -> Result<Option<fs::Metadata>> {
     match fs::symlink_metadata(path) {
         Ok(meta) => Ok(Some(meta)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),

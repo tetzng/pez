@@ -150,6 +150,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
             cmd::migrate::run(args).await?;
         }
         cli::Commands::Why(args) => cmd::why::run(args)?,
+        cli::Commands::Conflicts(args) => cmd::conflicts::run(args)?,
         cli::Commands::Files(args) => {
             let _ = cmd::files::run(args)?;
         }
