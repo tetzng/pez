@@ -153,6 +153,8 @@ Rules:
 
 - `repo = "owner/repo"` resolves to GitHub.
 - `repo = "host/owner/repo"` resolves to `https://host/owner/repo`.
+- `repo = "git.sr.ht/~owner/plugin"` uses HTTPS and retains the tilde in
+  the owner. Use `url = "git@git.sr.ht:~owner/plugin"` to keep SSH syntax.
 - Use `repo = "gitlab.com/group/team/plugin"` to keep every group in
   the ID and cache path. Use the same full ID for later commands.
   Existing `url` entries keep the shorter ID based on the last two path

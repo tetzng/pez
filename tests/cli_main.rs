@@ -3519,7 +3519,7 @@ fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
     )
     .unwrap();
     let list = root.join("fish_plugins");
-    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//../fish@v2\ngit.sr.ht/~SECRET/name\nforge.example/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
+    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//../fish@v2\ngit.sr.ht/~~SECRET/name\nforge.example/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
     fs::write(&list, input).unwrap();
     for args in [&["migrate", "--dry-run"][..], &["migrate"]] {
         let out = run(args);
@@ -3553,6 +3553,28 @@ fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
     }
     assert!(!saved.contains("old"));
     assert_eq!(fs::read_to_string(list).unwrap(), input);
+}
+
+#[test]
+fn cli_migrate_keeps_sourcehut_owner_and_selector() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    fs::write(
+        root.join("fish_plugins"),
+        "git.sr.ht/~owner/demo@branch:main\ngit@git.sr.ht:~owner/other\n",
+    )
+    .unwrap();
+    assert_success(&run(&["migrate"]), "import SourceHut plugins");
+    let saved = fs::read_to_string(root.join("pez.toml")).unwrap();
+    for item in [
+        "git.sr.ht/~owner/demo",
+        "main",
+        "git@git.sr.ht:~owner/other",
+    ] {
+        assert!(saved.contains(item), "{saved}");
+    }
+    assert_success(&run(&["config", "validate"]), "check SourceHut IDs");
 }
 
 #[test]
@@ -3736,7 +3758,7 @@ fn cli_migrate_stops_incomplete_replacements_and_installs_before_writes() {
     for unsupported in [
         "org/secret//../fish",
         "org/secret@",
-        "git.sr.ht/~secret/name",
+        "git.sr.ht/~~secret/name",
     ] {
         fs::write(&list, format!("{}\n{unsupported}\n", plugin.display())).unwrap();
         for args in [

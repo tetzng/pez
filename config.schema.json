@@ -172,7 +172,7 @@
             "type": "string"
           },
           "repo": {
-            "pattern": "^(?:[A-Za-z0-9.-]+/|gitlab[.]com/(?:[A-Za-z0-9_.-]*[A-Za-z0-9_-]/)+)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?://[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*)?$",
+            "pattern": "^(?:[A-Za-z0-9.-]+/|git[.]sr[.]ht/~|gitlab[.]com/(?:[A-Za-z0-9_.-]*[A-Za-z0-9_-]/)+)?[A-Za-z0-9_.-]*[A-Za-z0-9_-]/[A-Za-z0-9_.-]*[A-Za-z0-9_-](?://[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*)?$",
             "type": "string"
           },
           "subdir": {

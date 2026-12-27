@@ -136,9 +136,11 @@ fn parse_entry(
         if url_path.is_none() {
             let base = base.split_once("//").map_or(base, |(repo, _)| repo);
             if base.split_once('/').is_some_and(|(host, path)| {
-                host.eq_ignore_ascii_case("git.sr.ht") && path.starts_with('~')
+                host.eq_ignore_ascii_case("git.sr.ht")
+                    && path.starts_with('~')
+                    && base.parse::<crate::models::PluginRepo>().is_err()
             }) {
-                return Err("SourceHut shorthand. Review a local checkout and use its path");
+                return Err("SourceHut shorthand. Check the owner and repository name");
             }
             if base.split('/').count() > 3 && !base.starts_with("gitlab.com/") {
                 return Err("nested namespace. Review the full Git URL before importing");
