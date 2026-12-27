@@ -749,12 +749,14 @@ printing the report if either list has entries.
 ## why
 
 ```fish
+pez why fish_prompt
+pez why --completion git
 pez why --file functions/fish_prompt.fish
 pez why --file conf.d/example.fish --format json
 ```
 
 Find every owner recorded in `pez-lock.toml`, including duplicate claims.
-Give a path relative to the fish target or an absolute path inside it.
+For `--file`, give a path relative to the fish target or an absolute path inside it.
 Parent components are rejected. The lookup follows the target's case
 rules and checks the installed file without following links below the
 target. It requires a lockfile and works without a config or Git cache.
@@ -764,6 +766,23 @@ and recorded commit or `local`. Ownership survives a missing or edited file.
 An unsafe path is reported as `unsafe`. With `--format json`, `matches`
 contains one object per claim. An unknown commit is `null`. A valid query
 without a match returns an empty list and exits unsuccessfully.
+
+For a function or `--completion COMMAND`, pez reads installed, tracked fish
+scripts without running them. It reports all matching files, including
+providers in `conf.d`. Check the `evidence` field to see why a file matched.
+
+- `declaration` gives the first matching line in the file. Common literal
+  forms include `function NAME`, `complete COMMAND`, `complete -c COMMAND`
+  and `complete --command COMMAND`.
+- `filename` is a hint from a top-level `functions/NAME.fish` or
+  `completions/COMMAND.fish` entry. It can survive a missing file.
+- `lockfile` indicates a direct path lookup.
+
+`unchecked` lists files with signs of dynamic definitions or unreadable
+text. The scan accepts regular UTF-8 scripts up to 1 MiB without NUL bytes.
+It can miss generated names, complex quoting and commands inside
+substitutions. Conditions and runtime load order can change which definitions
+are active. Check the file status before attributing local edits to a plugin.
 
 ## files
 

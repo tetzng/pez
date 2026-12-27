@@ -1365,6 +1365,101 @@ fn cli_conflicts_checks_unsafe_paths_and_unknown_fisher_ownership() {
 }
 
 #[test]
+fn cli_why_distinguishes_declared_names_from_autoload_filenames() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let plugin = make_local_plugin(root, "toolbox");
+    let extra = make_local_plugin(root, "extra");
+    for dir in ["functions", "completions"] {
+        fs::create_dir(plugin.join(dir)).unwrap();
+    }
+    let marker = root.join("executed");
+    fs::write(
+        plugin.join("functions/greet.fish"),
+        format!("touch {}\nfunction $name\nend\n", marker.display()),
+    )
+    .unwrap();
+    fs::write(
+        plugin.join("completions/git.fish"),
+        "complete -c $command\n",
+    )
+    .unwrap();
+    fs::write(
+        extra.join("conf.d/extra.fish"),
+        "# function ignored\nfunction greet; echo SECRET; end\ncomplete -c git -a SECRET\n",
+    )
+    .unwrap();
+    let installed = run_pez(
+        &["install", plugin.to_str().unwrap(), extra.to_str().unwrap()],
+        root,
+        &data,
+        &fish,
+    );
+    assert_success(&installed, "install");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, root, &data, &fish);
+        cmd.args(["why", "--format", "json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for (args, line) in [(vec!["greet"], 2), (vec!["--completion", "git"], 3)] {
+        let out = run(&args);
+        assert_success(&out, "name lookup");
+        assert!(!output_text(&out).contains("SECRET"));
+        let report = parse_json_stdout(&out);
+        let matches = report["matches"].as_array().unwrap();
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0]["repo"], "local/extra");
+        assert_eq!(matches[0]["evidence"], "declaration");
+        assert_eq!(matches[0]["line"], line);
+        assert_eq!(matches[1]["evidence"], "filename");
+        assert!(matches[1]["line"].is_null());
+        assert!(!report["unchecked"].as_array().unwrap().is_empty());
+    }
+    for args in [
+        vec![],
+        vec!["greet", "--completion", "git"],
+        vec!["--file", "functions/greet.fish", "greet"],
+    ] {
+        assert!(!run(&args).status.success());
+    }
+    fs::remove_file(fish.join("functions/greet.fish")).unwrap();
+    let report = parse_json_stdout(&run(&["greet"]));
+    assert_eq!(report["matches"][1]["status"], "missing");
+    let path = fish.join("conf.d/extra.fish");
+    for text in [
+        "function greet\0end".to_owned(),
+        "function greet\n".repeat(80_000),
+    ] {
+        fs::write(&path, text).unwrap();
+        assert_eq!(
+            parse_json_stdout(&run(&["greet"]))["matches"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    #[cfg(unix)]
+    {
+        fs::remove_file(&path).unwrap();
+        std::os::unix::fs::symlink(extra.join("conf.d/extra.fish"), &path).unwrap();
+        assert_eq!(
+            parse_json_stdout(&run(&["greet"]))["matches"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+    assert!(!marker.exists());
+}
+
+#[test]
 fn cli_install_respects_lock_ownership_of_missing_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

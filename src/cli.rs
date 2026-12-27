@@ -164,7 +164,7 @@ pub(crate) enum Commands {
     /// List installed files for plugins
     Files(FilesArgs),
 
-    #[command(about = "Find recorded owners of a fish plugin file")]
+    #[command(about = "Find recorded owners of a fish file, function or completion")]
     Why(WhyArgs),
 
     #[command(about = "List file conflicts without fetching plugins or writing files")]
@@ -181,13 +181,24 @@ pub(crate) struct ConflictsArgs {
 }
 
 #[derive(Args, Debug)]
+#[command(group(clap::ArgGroup::new("lookup").required(true).args(["file","function","completion"])))]
 pub(crate) struct WhyArgs {
+    #[arg(value_name = "FUNCTION", help = "Look up a function name")]
+    pub(crate) function: Option<String>,
+
+    #[arg(
+        long,
+        value_name = "COMMAND",
+        help = "Look up completions for a command"
+    )]
+    pub(crate) completion: Option<String>,
+
     #[arg(
         long,
         value_name = "PATH",
         help = "File relative to the fish target or an absolute path inside it"
     )]
-    pub(crate) file: std::path::PathBuf,
+    pub(crate) file: Option<std::path::PathBuf>,
 
     #[arg(long, value_enum, help = "Print a machine-readable report")]
     pub(crate) format: Option<ReportFormat>,

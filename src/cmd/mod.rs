@@ -1,6 +1,7 @@
 pub mod activate;
 pub mod completion;
 pub mod conflicts;
+mod definitions;
 pub mod doctor;
 pub mod files;
 pub mod init;
