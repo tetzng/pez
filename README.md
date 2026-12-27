@@ -32,6 +32,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez install --offline`](docs/commands.md#restore-from-the-lockfile) to restore from existing checkouts without fetching
 - [`pez verify`](docs/commands.md#verify) to find local edits and missing files
 - [`pez conflicts`](docs/commands.md#conflicts) to find file conflicts and duplicate functions
+- [`pez dev .`](docs/commands.md#dev) to refresh local plugin copies without running hooks
 - [`pez themes`](docs/commands.md#themes) to check the owner and status of installed themes
 - [`pez why`](docs/commands.md#why) to trace a file, function or completion to its plugins
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths

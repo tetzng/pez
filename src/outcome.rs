@@ -112,6 +112,7 @@ pub(crate) async fn track(
         Commands::Prune(args) => ("prune", &args.preview),
         Commands::Upgrade(args) => ("upgrade", &args.preview),
         Commands::Install(args) => ("install", &args.preview),
+        Commands::Dev { preview, .. } => ("install", preview),
         _ => return operation.await,
     };
     if args.dry_run {

@@ -197,9 +197,9 @@ pub(crate) fn checkout_commit(repo: &git2::Repository, commit: &str) -> anyhow::
     checkout_detached(repo, oid)
 }
 
-/// Rough heuristic: a source is a local path if it starts with '/', './', '../', or '~'.
 pub(crate) fn is_local_source(source: &str) -> bool {
-    source.starts_with('/')
+    path::Path::new(source).is_absolute()
+        || source.starts_with('/')
         || source.starts_with("./")
         || source.starts_with("../")
         || source.starts_with('~')

@@ -54,6 +54,8 @@ jobs:
         run: >-
           bash .github/check.sh cargo test --locked --all-features --test cli_main -- --exact
           cli_init_creates_config
+          cli_dev_previews_registers_and_refreshes_local_copies
+          cli_dev_rejects_invalid_directories_and_configured_name_collisions
           cli_list_json_returns_empty_arrays
           cli_list_rejects_invalid_or_unreadable_lock
           cli_install_rejects_overlapping_caches_before_cloning

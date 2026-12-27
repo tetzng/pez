@@ -28,6 +28,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
             vec![utils::load_pez_config_dir()?]
         }
         Commands::Pin(args) | Commands::Unpin { args, .. } if args.dry_run => return Ok(Vec::new()),
+        Commands::Dev { preview, .. } if preview.dry_run => return Ok(Vec::new()),
         Commands::Install(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Upgrade(args) if args.preview.dry_run => return Ok(Vec::new()),
         Commands::Uninstall(args) if args.preview.dry_run => return Ok(Vec::new()),
@@ -35,6 +36,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         Commands::Doctor(crate::cli::DoctorArgs { apply: true, .. })
         | Commands::Rollback { apply: Some(_), .. }
         | Commands::Snapshot(_)
+        | Commands::Dev { .. }
         | Commands::Install(_)
         | Commands::Uninstall(_)
         | Commands::Pin(_)
