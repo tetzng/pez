@@ -1250,6 +1250,12 @@ after updating pez. This checks activation, not individual plugins or handlers.
   It preserves a function defined elsewhere. After successful removal or
   a rename, it erases an obsolete function only if the installed path is
   gone and fish still identifies that exact file as the definition site.
+- The wrapper loads verified `completions/NAME.fish` rules for one matching
+  command if it has no rules yet. It tracks them in the current shell.
+  On update or removal, pez only clears rules that still match its saved
+  set, including an exact duplicate from fish autoload. If other rules
+  were added or the shell was restarted, pez leaves the set alone. Start
+  a fresh shell to clear stale mixed rules.
   See [current shell behavior](configuration.md#hooks-and-activation).
 - The wrapper uses `--verified-only` for every phase. It skips missing,
   modified, unverified and unsafe hook files. This only affects files sourced

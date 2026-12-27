@@ -21,7 +21,7 @@ pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     }
 }
 
-const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-5");
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-6");
 
 pub(super) enum FishWrapper {
     Active,
@@ -72,6 +72,7 @@ if not set -q __pez_activate_version
     or not functions -q pez
     or not functions -q __pez_fish_source_and_emit
     or not functions -q __pez_fish_refresh
+    or not functions -q __pez_fish_completion
     set -g __pez_activate_version $__pez_version
 
     function __pez_fish_source_and_emit --argument-names phase
@@ -88,6 +89,32 @@ if not set -q __pez_activate_version
         end
     end
 
+    function __pez_fish_completion --argument-names action path name
+        set -l key __pez_completion_(string escape --style=var -- "$path")
+        set -l current (builtin complete -c "$name" | string collect)
+        if set -q -g $key
+            set -l previous "$$key"
+            set -e -g $key
+            if test "$current" != "$previous"
+                contains -- (string replace -r '/[^/]+$' '' -- "$path") $fish_complete_path
+                or return
+                set -l repeated (string join \n -- "$previous" "$previous" | string collect)
+                test "$current" = "$repeated"; or return
+            end
+            builtin complete -e -c "$name"
+            or return
+        else if test -n "$current"
+            return
+        end
+        if test "$action" = load
+            source "$path"
+            set -l added (builtin complete -c "$name" | string collect)
+            if test -n "$added"
+                set -g $key "$added"
+            end
+        end
+    end
+
     function __pez_fish_refresh --argument-names action
         while set -q argv[3]
             set -l path "$argv[2]"
@@ -95,10 +122,16 @@ if not set -q __pez_activate_version
             set -e argv[2..3]
             if test "$action" = remove
                 test -e "$path"; and continue
+            else
+                test -f "$path"; or continue
+            end
+            if string match -rq -- '/completions/[^/]+\.fish\z' "$path"
+                __pez_fish_completion "$action" "$path" "$name"
+            else if test "$action" = remove
                 if test (functions --details -- "$name" | string collect) = "$path"
                     functions --erase -- "$name"
                 end
-            else if test -f "$path"
+            else
                 set -l origin (functions --details -- "$name" | string collect)
                 if test "$origin" = n/a; or test "$origin" = "$path"
                     source "$path"

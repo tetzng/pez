@@ -45,6 +45,7 @@ impl Names {
 
 #[derive(Default)]
 pub(super) struct Definitions {
+    pub(super) changes_completion_state: bool,
     pub(super) functions: Names,
     pub(super) completions: Names,
 }
@@ -87,16 +88,28 @@ impl Definitions {
                 .unwrap_or_default()
                 .trim_start_matches(['f', 'F', 'k', 'r', 'x']);
             match arg {
-                "--erase" | "--do-complete" | "--path" => return,
-                _ if short.starts_with(['e', 'C', 'p']) => return,
+                "--erase" | "--do-complete" | "--path" => {
+                    self.changes_completion_state = true;
+                    return;
+                }
+                _ if short.starts_with(['e', 'C', 'p']) => {
+                    self.changes_completion_state = true;
+                    return;
+                }
                 "--command" => names.push(args.next().unwrap_or_default()),
                 _ if short == "c" => names.push(args.next().unwrap_or_default()),
                 _ if !arg.starts_with('-') => names.push(arg),
-                "--arguments" | "--condition" | "--description" | "--wraps" | "--short-option"
-                | "--long-option" | "--old-option" => {
+                "--arguments" | "--condition" | "--description" | "--short-option"
+                | "--long-option" | "--old-option" | "--short" | "--long" | "--old" => {
                     args.next();
                 }
-                _ if matches!(short, "a" | "n" | "d" | "w" | "s" | "l" | "o") => {
+                _ if short.starts_with('w') || arg == "--wraps" || arg.starts_with("--wraps=") => {
+                    self.changes_completion_state = true;
+                    if short == "w" || arg == "--wraps" {
+                        args.next();
+                    }
+                }
+                _ if matches!(short, "a" | "n" | "d" | "s" | "l" | "o") => {
                     args.next();
                 }
                 _ => {
