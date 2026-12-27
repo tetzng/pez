@@ -31,23 +31,23 @@ jobs:
           working_directory: .github
           cache: false
           install_args: --locked
-      - run: cargo audit --deny warnings
-      - run: cargo deny --locked --workspace --all-features check --hide-inclusion-graph bans licenses sources
+      - run: bash .github/check.sh cargo audit --deny warnings
+      - run: bash .github/check.sh cargo deny --locked --workspace --all-features check --hide-inclusion-graph bans licenses sources
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: actionlint
+      - run: bash .github/check.sh actionlint
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: shellcheck .github/check.sh
+      - run: bash .github/check.sh shellcheck .github/check.sh
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: zizmor --strict-collection .
+      - run: bash .github/check.sh zizmor --strict-collection .
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Test release tooling
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: python3 -B -m unittest discover -s .github/release
+        run: bash .github/check.sh python3 -B -m unittest discover -s .github/release
       - name: Test maintenance tooling
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: python3 -B -m unittest discover -s .github/maintenance
+        run: bash .github/check.sh python3 -B -m unittest discover -s .github/maintenance
       - name: Summarize Cargo dependency changes
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         shell: bash
