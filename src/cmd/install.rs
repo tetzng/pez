@@ -694,41 +694,32 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
             lock_file.check_prune(&ignored_lock_file_plugins, &fish_config_dir, &pez_data_dir)?;
             for plugin in ignored_lock_file_plugins {
                 info!("{}Removing plugin: {}", Emoji("🐟 ", ""), &plugin.name);
-                let repo_path = pez_data_dir.join(plugin.repo.as_str());
+                let cache = super::uninstall::removal_cache(&plugin, &pez_data_dir)?;
                 let file_paths: Vec<_> = plugin
                     .files
                     .iter()
                     .map(|file| file.get_path(&fish_config_dir))
                     .collect();
 
-                if !repo_path.exists() {
-                    let path_display = repo_path.display();
-                    warn!(
-                        "{}Repository directory at {} does not exist.",
-                        Emoji("🚧 ", ""),
-                        path_display
+                if cache.is_none() && !force {
+                    info!(
+                        "{}Detected plugin files based on pez-lock.toml:",
+                        Emoji("📄 ", ""),
                     );
 
-                    if !force {
-                        info!(
-                            "{}Detected plugin files based on pez-lock.toml:",
-                            Emoji("📄 ", ""),
-                        );
-
-                        file_paths
-                            .iter()
-                            .for_each(|dest_path| info!("   - {}", dest_path.display()));
-                        info!("If you want to remove these files, use the --force flag.");
-                        Outcome::Skipped("missing_cache").record(&plugin.repo, "prune");
-                        continue;
-                    }
+                    file_paths
+                        .iter()
+                        .for_each(|dest_path| info!("   - {}", dest_path.display()));
+                    info!("If you want to remove these files, use the --force flag.");
+                    Outcome::Skipped("missing_cache").record(&plugin.repo, "prune");
+                    continue;
                 }
 
                 Outcome::Failed("remove_failed").record(&plugin.repo, "prune");
                 let recovery = crate::recovery::Recovery::begin(&lock_file_path, "install-prune")?;
                 let staged_file_removals = utils::stage_files_for_removal(&recovery, &file_paths)?;
                 let staged_repo_removals =
-                    utils::stage_dirs_for_removal(&recovery, std::slice::from_ref(&repo_path))?;
+                    utils::stage_dirs_for_removal(&recovery, cache.as_slice())?;
 
                 info!(
                     "{}Removing plugin files based on pez-lock.toml:",

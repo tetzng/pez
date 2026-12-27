@@ -147,43 +147,30 @@ where
             let fish_config_dir = fish_config_dir.clone();
             let data_dir = data_dir.clone();
             async move {
-                let repo_path = data_dir.join(plugin.repo.as_str());
+                let cache = super::uninstall::removal_cache(&plugin, &data_dir)?;
                 let file_paths: Vec<_> = plugin
                     .files
                     .iter()
                     .map(|file| file.get_path(&fish_config_dir))
                     .collect();
-                if !repo_path.exists() {
-                    let path_display = repo_path.display();
-                    warn!(
-                        "{} {} Repository directory at {} does not exist.",
-                        Emoji("🚧 ", ""),
-                        crate::utils::label_warning(),
-                        path_display
+                if cache.is_none() && !force {
+                    info!(
+                        "{}Detected plugin files based on pez-lock.toml:",
+                        Emoji("📄 ", ""),
                     );
-                    if !force {
-                        info!(
-                            "{}Detected plugin files based on pez-lock.toml:",
-                            Emoji("📄 ", ""),
-                        );
-                        for file in &plugin.files {
-                            let dest_path =
-                                fish_config_dir.join(file.dir.as_str()).join(&file.name);
-                            info!("   - {}", dest_path.display());
-                        }
-                        Outcome::Skipped("missing_cache").record(&plugin.repo, "prune");
-                        return Ok::<_, anyhow::Error>(None);
+                    for dest_path in &file_paths {
+                        info!("   - {}", dest_path.display());
                     }
+                    Outcome::Skipped("missing_cache").record(&plugin.repo, "prune");
+                    return Ok::<_, anyhow::Error>(None);
                 }
 
                 let (staged_file_removals, staged_repo_removals) =
                     tokio::task::spawn_blocking(move || {
                         let staged_file_removals =
                             utils::stage_files_for_removal(&recovery, &file_paths)?;
-                        let staged_repo_removals = utils::stage_dirs_for_removal(
-                            &recovery,
-                            std::slice::from_ref(&repo_path),
-                        )?;
+                        let staged_repo_removals =
+                            utils::stage_dirs_for_removal(&recovery, cache.as_slice())?;
                         Ok::<_, anyhow::Error>((staged_file_removals, staged_repo_removals))
                     })
                     .await

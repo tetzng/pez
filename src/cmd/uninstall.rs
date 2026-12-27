@@ -198,6 +198,33 @@ pub(super) fn preview_removal(
     Ok(change)
 }
 
+pub(super) fn removal_cache(
+    plugin: &Plugin,
+    data: &std::path::Path,
+) -> anyhow::Result<Option<std::path::PathBuf>> {
+    let path = data.join(plugin.repo.as_str());
+    utils::check_managed_path(data, &path)?;
+    if crate::git::is_local_source(&plugin.source) || plugin.commit_sha == "local" {
+        warn!(
+            "{} {} {} uses a local path. Its source directory will be kept.",
+            Emoji("🚧 ", ""),
+            utils::label_warning(),
+            plugin.repo
+        );
+        return Ok(None);
+    }
+    if utils::ensure_dir_removable_if_exists(&path)? {
+        return Ok(Some(path));
+    }
+    warn!(
+        "{} {} Repository directory at {} does not exist.",
+        Emoji("🚧 ", ""),
+        utils::label_warning(),
+        path.display()
+    );
+    Ok(None)
+}
+
 fn plan_removal(repo: &PluginRepo, lock: &LockFile, force: bool) -> Result<Removal, Blocker> {
     let data = utils::load_pez_data_dir().map_err(|err| ("cache_directory", err))?;
     lock.check_cache_path(repo, utils::PathCase::at(&data))
@@ -222,38 +249,27 @@ fn plan_removal(repo: &PluginRepo, lock: &LockFile, force: bool) -> Result<Remov
             });
         }
     }
-    let repo_path = data.join(repo.as_str());
-    let cached = utils::check_managed_path(&data, &repo_path)
-        .and_then(|_| utils::ensure_dir_removable_if_exists(&repo_path))
-        .map_err(|err| ("cache_conflict", err))?;
-    if !cached {
-        warn!(
-            "{} {} Repository directory at {} does not exist.",
-            Emoji("🚧 ", ""),
-            utils::label_warning(),
-            repo_path.display()
+    let cache = removal_cache(plugin, &data).map_err(|err| ("cache_conflict", err))?;
+    if cache.is_none() && !force {
+        info!(
+            "{}Detected plugin files based on pez-lock.toml:",
+            Emoji("📄 ", "")
         );
-        if !force {
-            info!(
-                "{}Detected plugin files based on pez-lock.toml:",
-                Emoji("📄 ", "")
-            );
-            for file in &files {
-                info!("   - {}", file.path.display());
-            }
-            error!("If you want to remove these files, use the --force flag.");
-            return Err((
-                "missing_cache",
-                anyhow::anyhow!(
-                    "Repository directory does not exist. Use --force to remove files listed in lock file"
-                ),
-            ));
+        for file in &files {
+            info!("   - {}", file.path.display());
         }
+        error!("If you want to remove these files, use the --force flag.");
+        return Err((
+            "missing_cache",
+            anyhow::anyhow!(
+                "No Git cache for {repo}. Use --force to remove the files listed in the lockfile"
+            ),
+        ));
     }
     Ok(Removal {
         plugin: plugin.clone(),
         files,
-        cache: cached.then_some(repo_path),
+        cache,
     })
 }
 
