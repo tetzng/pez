@@ -316,8 +316,11 @@ pub(crate) struct ListArgs {
     #[arg(long)]
     pub(crate) outdated: bool,
 
-    /// Filter plugins by source kind
-    #[arg(long, value_enum)]
+    #[arg(
+        long,
+        value_enum,
+        help = "Filter by source kind or show Git plugins without a matching full commit pin"
+    )]
     pub(crate) filter: Option<ListFilter>,
 }
 
@@ -347,6 +350,7 @@ pub(crate) enum ListFilter {
     All,
     Local,
     Remote,
+    Unpinned,
 }
 
 #[derive(clap::ValueEnum, Clone, Debug)]

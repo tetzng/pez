@@ -3770,6 +3770,53 @@ fn commit_plugin(path: &Path, contents: &str) -> String {
 }
 
 #[test]
+fn cli_lists_remote_plugins_without_a_matching_full_pin_offline() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let run = |args: &[&str]| run_pez(args, root, &data, &root.join("fish"));
+    let sha = "a".repeat(40);
+    let mut lock = String::from("version = 2\n");
+    for name in ["pin", "short", "branch", "drift", "missing"] {
+        lock.push_str(&format!(
+            "[[plugins]]\nrepo='owner/{name}'\nname='{name}'\nsource='https://github.com/owner/{name}'\ncommit_sha='{sha}'\nfiles=[]\n"
+        ));
+    }
+    lock.push_str("[[plugins]]\nrepo='local/demo'\nname='demo'\nsource='/demo'\ncommit_sha='local'\nfiles=[]\n");
+    fs::write(root.join("pez-lock.toml"), &lock).unwrap();
+    let path = root.join("pez.toml");
+    fs::write(&path, format!(
+        "[[plugins]]\nrepo='owner/pin'\ncommit='{sha}'\n[[plugins]]\nrepo='owner/short'\ncommit='aaaaaaa'\n[[plugins]]\nrepo='owner/branch'\nbranch='main'\n[[plugins]]\nrepo='owner/drift'\ncommit='{}'\n", "b".repeat(40)
+    )).unwrap();
+    let args = ["list", "--filter", "unpinned"];
+    let out = run(&args);
+    assert_success(&out, "unpinned");
+    assert_eq!(
+        out.stdout,
+        b"owner/short\nowner/branch\nowner/drift\nowner/missing\n"
+    );
+    let json = run(&["list", "--filter", "unpinned", "--format", "json"]);
+    assert_eq!(parse_json_stdout(&json).as_array().unwrap().len(), 4);
+    fs::rename(&path, root.join("saved")).unwrap();
+    assert_eq!(
+        String::from_utf8(run(&args).stdout)
+            .unwrap()
+            .lines()
+            .count(),
+        5
+    );
+    fs::write(&path, "plugins = invalid").unwrap();
+    let bad = run(&args);
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+    assert_success(&run(&["list"]), "regular list still works");
+    assert!(!data.exists());
+    assert_eq!(
+        fs::read_to_string(root.join("pez-lock.toml")).unwrap(),
+        lock
+    );
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
