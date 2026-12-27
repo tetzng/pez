@@ -115,6 +115,73 @@ fn fish_refreshes_only_unchanged_completion_sets() {
 
 #[test]
 #[ignore = "requires fish"]
+fn fish_tracks_private_helpers_in_the_same_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let dir = home.join("demo/functions");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("bundle.fish"),
+        "function bundle; _helper; end\nfunction _helper; echo original; end\nfunction _old; end\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("blocked.fish"),
+        "function blocked; end\nfunction _taken; echo bad; end\n",
+    )
+    .unwrap();
+    session(
+        home,
+        r#"
+        function _taken; echo personal; end
+        pez install ./demo; or exit 1
+        test (bundle) = original; or exit 2
+        functions -q blocked; and exit 3
+        test (_taken) = personal; or exit 4
+        functions -q _old; or exit 5
+        echo 'function bundle; _helper; end; function _helper; echo changed; end' >demo/functions/bundle.fish
+        pez install ./demo; or exit 6
+        test (bundle) = changed; or exit 7
+        functions -q _old; and exit 8
+        function _helper; echo personal; end
+        pez uninstall --force local/demo; or exit 9
+        functions -q bundle; and exit 10
+        test (_helper) = personal; or exit 11
+        test (_taken) = personal; or exit 12
+        exit 0
+    "#,
+    );
+}
+
+#[test]
+#[ignore = "requires fish"]
+fn fish_does_not_source_a_new_autoloaded_function_twice() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let dir = home.join("demo/functions");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("pez_loaded.fish"),
+        "set -ga loads once\nfunction pez_loaded; end\nfunction _pez_private; end\n",
+    )
+    .unwrap();
+    session(
+        home,
+        r#"
+        set -p fish_function_path "$PEZ_TARGET_DIR/functions"
+        pez install ./demo; or exit 1
+        functions -q -- pez_loaded; or exit 2
+        test (count $loads) -eq 1; or exit 3
+        pez uninstall --force local/demo; or exit 4
+        functions -q pez_loaded; and exit 5
+        functions -q _pez_private; and exit 6
+        exit 0
+    "#,
+    );
+}
+
+#[test]
+#[ignore = "requires fish"]
 fn fish_refreshes_only_owned_functions_after_success() {
     let tmp = tempfile::tempdir().unwrap();
     let home = tmp.path();

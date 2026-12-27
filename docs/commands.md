@@ -1245,11 +1245,12 @@ after updating pez. This checks activation, not individual plugins or handlers.
   If a batch fails, the wrapper skips all post-command hooks, including
   those for plugins that succeeded in the same batch.
 - The wrapper makes verified `functions/NAME.fish` files available before
-  install and update handlers run. It looks for one literal function
-  matching the filename and skips nested files and ambiguous declarations.
-  It preserves a function defined elsewhere. After successful removal or
-  a rename, it erases an obsolete function only if the installed path is
-  gone and fish still identifies that exact file as the definition site.
+  install and update handlers run. A literal function matching the filename
+  may share the file with private helpers whose names start with `_`.
+  The wrapper skips nested files, ambiguous names and groups containing
+  a function defined elsewhere. It checks the definition path in fish
+  before erasing a function whose file was removed or a helper omitted
+  from a verified replacement.
 - The wrapper loads verified `completions/NAME.fish` rules for one matching
   command if it has no rules yet. It tracks them in the current shell.
   On update or removal, pez only clears rules that still match its saved

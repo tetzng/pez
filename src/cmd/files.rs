@@ -167,8 +167,8 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
                 continue;
             }
             if definitions {
-                if let Some(name) = definition_name(&config_dir, file) {
-                    paths.insert(file.get_path(&config_dir), Some(name));
+                if let Some(names) = definition_names(&config_dir, file) {
+                    paths.insert(file.get_path(&config_dir), Some(names));
                 }
             } else {
                 paths.insert(file.get_path(&config_dir), argument.clone());
@@ -178,7 +178,7 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
     Ok(paths.into_iter().collect())
 }
 
-fn definition_name(root: &std::path::Path, file: &crate::lock_file::PluginFile) -> Option<String> {
+fn definition_names(root: &std::path::Path, file: &crate::lock_file::PluginFile) -> Option<String> {
     let stem = file.name.strip_suffix(".fish")?;
     if stem.contains(['/', '\\']) {
         return None;
@@ -186,19 +186,29 @@ fn definition_name(root: &std::path::Path, file: &crate::lock_file::PluginFile) 
     let relative = file.get_path(std::path::Path::new(""));
     let text = super::definitions::read_text(root, &relative).ok()?;
     let found = super::definitions::Definitions::scan(&text);
-    let names = match file.dir {
-        TargetDir::Functions => found.functions,
+    match file.dir {
+        TargetDir::Functions => {
+            let mut functions = found.functions;
+            functions.lines.remove(stem)?;
+            if functions.uncertain || functions.lines.keys().any(|name| !name.starts_with('_')) {
+                return None;
+            }
+            let mut names: Vec<_> = functions.lines.into_keys().collect();
+            names.push(stem.to_owned());
+            Some(names.join(" "))
+        }
         TargetDir::Completions
             if !found.changes_completion_state
                 && found.functions.lines.is_empty()
-                && !found.functions.uncertain =>
+                && !found.functions.uncertain
+                && !found.completions.uncertain
+                && found.completions.lines.len() == 1
+                && found.completions.lines.contains_key(stem) =>
         {
-            found.completions
+            Some(stem.to_owned())
         }
-        _ => return None,
-    };
-    (!names.uncertain && names.lines.len() == 1 && names.lines.contains_key(stem))
-        .then(|| stem.to_owned())
+        _ => None,
+    }
 }
 
 fn repos_from_command(

@@ -21,7 +21,7 @@ pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     }
 }
 
-const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-6");
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-7");
 
 pub(super) enum FishWrapper {
     Active,
@@ -115,27 +115,54 @@ if not set -q __pez_activate_version
         end
     end
 
-    function __pez_fish_refresh --argument-names action
-        while set -q argv[3]
-            set -l path "$argv[2]"
-            set -l name "$argv[3]"
-            set -e argv[2..3]
+    function __pez_fish_refresh
+        set -l previous
+        set -l action remove
+        while set -q argv[1]
+            if test "$argv[1]" = --
+                set action load
+                set -e argv[1]
+                continue
+            end
+            set -l path "$argv[1]"
+            set -l names (string split ' ' -- "$argv[2]")
+            set -e argv[1..2]
             if test "$action" = remove
-                test -e "$path"; and continue
+                set -a previous "$path"
             else
                 test -f "$path"; or continue
             end
             if string match -rq -- '/completions/[^/]+\.fish\z' "$path"
-                __pez_fish_completion "$action" "$path" "$name"
+                if test "$action" = load; or not test -e "$path"
+                    __pez_fish_completion "$action" "$path" "$names[1]"
+                end
             else if test "$action" = remove
-                if test (functions --details -- "$name" | string collect) = "$path"
-                    functions --erase -- "$name"
+                set -l retained
+                if test -e "$path"
+                    set -l next (contains -i -- "$path" $argv)
+                    or continue
+                    set retained (string split ' ' -- "$argv[(math $next + 1)]")
+                end
+                for name in $names
+                    contains -- "$name" $retained; and continue
+                    if test (functions --details -- "$name" | string collect) = "$path"
+                        functions --erase -- "$name"
+                    end
                 end
             else
-                set -l origin (functions --details -- "$name" | string collect)
-                if test "$origin" = n/a; or test "$origin" = "$path"
-                    source "$path"
+                set -l origin
+                for name in $names
+                    set origin (functions --details -- "$name" | string collect)
+                    if test "$origin" != n/a; and test "$origin" != "$path"
+                        break
+                    end
                 end
+                if test "$origin" = "$path"
+                    contains -- "$path" $previous; or continue
+                else if test "$origin" != n/a
+                    continue
+                end
+                source "$path"
             end
         end
     end
@@ -191,7 +218,7 @@ if not set -q __pez_activate_version
                 command rm -f -- "$input"
             end
             if test $exit_status -eq 0
-                __pez_fish_refresh remove $before >&2
+                __pez_fish_refresh $before >&2
             end
             return $exit_status
         end
@@ -219,8 +246,7 @@ if not set -q __pez_activate_version
             set phase update
         end
         set -l after (command pez $definitions -- $changed | string split0)
-        __pez_fish_refresh remove $before >&2
-        __pez_fish_refresh load $after >&2
+        __pez_fish_refresh $before -- $after >&2
         set -l paths (command pez $lookup -- $changed | string split0)
         if set -q response[1]
             __pez_fish_source_and_emit $phase $paths >&2
