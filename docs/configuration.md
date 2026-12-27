@@ -189,6 +189,24 @@ Prefer full commit IDs for pins. A short prefix can become ambiguous over time.
 A complete version such as `v1.2.3` requires that exact version. A prefix
 such as `v1.2` can select a later patch release.
 
+Numeric prefixes select stable SemVer tags by default. If only prereleases
+match, pez reports a missing ref. To track candidates as well, set
+`include_prereleases = true` on a Git source with a major or major.minor
+prefix. The highest matching version wins. An exact branch still takes
+precedence. An exact prerelease such as `version = "v1.2.4-rc.1"` or
+`tag = "v1.2.4-rc.1"` works without this setting.
+
+```toml
+[[plugins]]
+repo = "owner/plugin"
+version = "v1.2"
+include_prereleases = true
+```
+
+Changing this policy changes the recorded selector. Review the result with
+`pez outdated`, then run `pez upgrade` to update the lock. A pin remembers
+the policy for `pez unpin`.
+
 A fresh install resolves the refs received during cloning. For cached
 repositories, pez fetches branches and tags together into `refs/pez/`.
 A deleted remote ref cannot be selected from a stale local branch or tag.

@@ -118,56 +118,28 @@ fn render_plugins_plain(plugins: &[Plugin]) -> String {
     output
 }
 
+fn selector_of(cfg: Option<&config::Config>, repo: &crate::models::PluginRepo) -> Option<String> {
+    let spec = cfg?
+        .plugins
+        .as_ref()?
+        .iter()
+        .find(|p| p.get_plugin_repo().ok().as_ref() == Some(repo))?;
+    if let config::PluginSource::Path { .. } = &spec.source {
+        return Some("local".into());
+    }
+    let kind = spec.to_resolved().ok()?.ref_kind;
+    match kind {
+        resolver::RefKind::None => None,
+        resolver::RefKind::Latest => Some("version:latest".into()),
+        _ => Some(describe_selection(&resolver::selection_from_ref_kind(
+            &kind,
+        ))),
+    }
+}
+
 fn list_table(plugins: &[Plugin], config: Option<&crate::config::Config>) -> String {
     fn short7(s: &str) -> String {
         s.chars().take(7).collect()
-    }
-    fn selector_of(
-        cfg: Option<&crate::config::Config>,
-        repo: &crate::models::PluginRepo,
-    ) -> String {
-        let cfg = match cfg {
-            Some(c) => c,
-            None => return "-".into(),
-        };
-        let spec = match cfg.plugins.as_ref().and_then(|ps| {
-            ps.iter()
-                .find(|p| p.get_plugin_repo().ok().as_ref() == Some(repo))
-        }) {
-            Some(s) => s,
-            None => return "-".into(),
-        };
-        match &spec.source {
-            crate::config::PluginSource::Repo {
-                version,
-                branch,
-                tag,
-                commit,
-                ..
-            }
-            | crate::config::PluginSource::Url {
-                version,
-                branch,
-                tag,
-                commit,
-                ..
-            } => {
-                if let Some(c) = commit {
-                    return format!("commit:{}", c);
-                }
-                if let Some(b) = branch {
-                    return format!("branch:{}", b);
-                }
-                if let Some(t) = tag {
-                    return format!("tag:{}", t);
-                }
-                if let Some(v) = version {
-                    return format!("version:{}", v);
-                }
-                "-".into()
-            }
-            crate::config::PluginSource::Path { .. } => "local".into(),
-        }
     }
     let plugin_rows = plugins
         .iter()
@@ -175,7 +147,7 @@ fn list_table(plugins: &[Plugin], config: Option<&crate::config::Config>) -> Str
             name: p.get_name(),
             repo: p.repo.as_str().clone(),
             source: displayed_source(&p.source).to_owned(),
-            selector: selector_of(config, &p.repo),
+            selector: selector_of(config, &p.repo).unwrap_or_else(|| "-".into()),
             commit: short7(&p.commit_sha),
         })
         .collect::<Vec<PluginRow>>();
@@ -267,47 +239,6 @@ fn list_outdated_table(
 }
 
 fn list_json(plugins: &[Plugin], config: Option<&crate::config::Config>) -> anyhow::Result<String> {
-    fn selector_of(
-        cfg: Option<&crate::config::Config>,
-        repo: &crate::models::PluginRepo,
-    ) -> Option<String> {
-        let cfg = cfg?;
-        let spec = cfg.plugins.as_ref().and_then(|ps| {
-            ps.iter()
-                .find(|p| p.get_plugin_repo().ok().as_ref() == Some(repo))
-        })?;
-        match &spec.source {
-            crate::config::PluginSource::Repo {
-                version,
-                branch,
-                tag,
-                commit,
-                ..
-            }
-            | crate::config::PluginSource::Url {
-                version,
-                branch,
-                tag,
-                commit,
-                ..
-            } => {
-                if let Some(c) = commit {
-                    return Some(format!("commit:{}", c));
-                }
-                if let Some(b) = branch {
-                    return Some(format!("branch:{}", b));
-                }
-                if let Some(t) = tag {
-                    return Some(format!("tag:{}", t));
-                }
-                if let Some(v) = version {
-                    return Some(format!("version:{}", v));
-                }
-                None
-            }
-            crate::config::PluginSource::Path { .. } => Some("local".into()),
-        }
-    }
     let value = json!(
         plugins
             .iter()
@@ -363,6 +294,9 @@ pub(super) fn describe_selection(selection: &resolver::Selection) -> String {
         resolver::Selection::Tag(name) => format!("tag:{name}"),
         resolver::Selection::Commit(sha) => format!("commit:{sha}"),
         resolver::Selection::Version(version) => format!("version:{version}"),
+        resolver::Selection::VersionWithPrereleases(version) => {
+            format!("version:{version} (including prereleases)")
+        }
     }
 }
 
@@ -498,6 +432,7 @@ mod tests {
                     branch: Some("main".to_string()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -625,6 +560,7 @@ mod tests {
                     branch: Some("main".to_string()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -828,6 +764,7 @@ mod tests {
                     branch: Some("feature".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -871,6 +808,7 @@ mod tests {
                     branch: Some("feature".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -915,6 +853,7 @@ mod tests {
                     branch: Some("feature".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -961,6 +900,7 @@ mod tests {
                     branch: Some("feature".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -1016,6 +956,7 @@ mod tests {
                     branch: None,
                     tag: Some("v1.0.0".into()),
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -1066,6 +1007,7 @@ mod tests {
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };
@@ -1114,6 +1056,7 @@ mod tests {
                     branch: Some("missing".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         };

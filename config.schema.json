@@ -107,6 +107,23 @@
                 ]
               }
             }
+          },
+          {
+            "if": {
+              "required": [
+                "include_prereleases"
+              ]
+            },
+            "then": {
+              "properties": {
+                "version": {
+                  "pattern": "^v?[0-9]+(?:[.][0-9]+)?$"
+                }
+              },
+              "required": [
+                "version"
+              ]
+            }
           }
         ],
         "properties": {
@@ -115,6 +132,9 @@
           },
           "commit": {
             "type": "string"
+          },
+          "include_prereleases": {
+            "type": "boolean"
           },
           "name": {
             "type": "string"

@@ -205,7 +205,7 @@ impl RefSet<'_> {
             .with_context(|| MissingRef(format!("Tag not found: {name}")))
     }
 
-    fn version(&self, version: &str) -> anyhow::Result<String> {
+    fn version(&self, version: &str, include_prereleases: bool) -> anyhow::Result<String> {
         if let Some(commit) = self.lookup(self.branches, version)? {
             if self
                 .repo
@@ -224,9 +224,10 @@ impl RefSet<'_> {
                 tags.push(name.to_owned());
             }
         }
-        let name = pick_tag_for_version(&tags, version)?.with_context(|| {
-            MissingRef(format!("No matching branch or tag for version: {version}"))
-        })?;
+        let name =
+            pick_tag_for_version(&tags, version, include_prereleases)?.with_context(|| {
+                MissingRef(format!("No matching branch or tag for version: {version}"))
+            })?;
         self.tag(&name)
     }
 
@@ -240,7 +241,8 @@ impl RefSet<'_> {
             Selection::Branch(name) => self.branch(name),
             Selection::Tag(name) => self.tag(name),
             Selection::Version(v) if v == "latest" => default_head(),
-            Selection::Version(v) => self.version(v),
+            Selection::Version(v) => self.version(v, false),
+            Selection::VersionWithPrereleases(v) => self.version(v, true),
             Selection::Commit(sha) => commit_id(self.repo, sha),
         }
     }
@@ -324,7 +326,11 @@ pub(crate) fn resolve_selection(
     })
 }
 
-fn pick_tag_for_version(tags: &[String], v: &str) -> anyhow::Result<Option<String>> {
+fn pick_tag_for_version(
+    tags: &[String],
+    v: &str,
+    include_prereleases: bool,
+) -> anyhow::Result<Option<String>> {
     use semver::Version;
     let v_trim = v.strip_prefix('v').unwrap_or(v);
     if let Ok(exact) = Version::parse(v_trim) {
@@ -341,37 +347,20 @@ fn pick_tag_for_version(tags: &[String], v: &str) -> anyhow::Result<Option<Strin
             })
             .cloned());
     }
-    let parts: Vec<&str> = v_trim.split('.').collect();
-    let mut semver_tags: Vec<(Version, String)> = Vec::new();
-    for t in tags {
-        let name = t.trim();
-        let name_trim = name.trim_start_matches('v');
-        if let Ok(ver) = Version::parse(name_trim) {
-            // Exclude pre-release tags by default
-            if ver.pre.is_empty() {
-                semver_tags.push((ver, name.to_string()));
-            }
-        }
-    }
-    if !semver_tags.is_empty()
-        && parts.len() <= 2
-        && parts.iter().all(|part| part.parse::<u64>().is_ok())
-    {
-        let want_major = parts.first().and_then(|s| s.parse::<u64>().ok());
-        let want_minor = parts.get(1).and_then(|s| s.parse::<u64>().ok());
-        if let Some(mj) = want_major {
-            let mut candidates: Vec<(Version, String)> = semver_tags
-                .into_iter()
-                .filter(|(sv, _)| sv.major == mj && want_minor.is_none_or(|mn| sv.minor == mn))
-                .collect();
-            if !candidates.is_empty() {
-                candidates.sort_by(|a, b| a.0.cmp(&b.0));
-                let tag = candidates.last().map(|(_, tag)| tag.clone());
-                if let Some(ref t) = tag {
-                    tracing::debug!(version = %v, tag = %t, "Selected highest semver tag by prefix");
-                }
-                return Ok(tag);
-            }
+    let prefix = crate::resolver::version_prefix(v);
+    if let Some((major, minor)) = prefix {
+        let best = tags
+            .iter()
+            .filter_map(|name| {
+                let version = Version::parse(name.strip_prefix('v').unwrap_or(name)).ok()?;
+                (version.major == major
+                    && minor.is_none_or(|n| n == version.minor)
+                    && (include_prereleases || version.pre.is_empty()))
+                .then_some((version, name))
+            })
+            .max();
+        if let Some((_, name)) = best {
+            return Ok(Some(name.clone()));
         }
     }
     if tags.iter().any(|t| t == v) {
@@ -379,18 +368,14 @@ fn pick_tag_for_version(tags: &[String], v: &str) -> anyhow::Result<Option<Strin
         return Ok(Some(v.to_string()));
     }
     let mut candidates: Vec<(Vec<u64>, String)> = Vec::new();
+    let dotted = format!("{v}.");
+    let with_v = format!("v{v}.");
     for t in tags {
-        if t == v {
-            return Ok(Some(t.clone()));
-        }
-        if let Some(rest) = t.strip_prefix(&format!("{v}.")) {
-            let nums: Vec<u64> = rest
-                .split('.')
-                .map(|s| s.parse::<u64>().unwrap_or(0))
-                .collect();
-            candidates.push((nums, t.clone()));
-        } else if let Some(rest) = t.strip_prefix(&format!("v{v}.")) {
-            let nums: Vec<u64> = rest
+        if let Some(rest) = t.strip_prefix(&dotted).or_else(|| t.strip_prefix(&with_v)) {
+            if prefix.is_some() && !rest.split('.').all(|n| n.parse::<u64>().is_ok()) {
+                continue;
+            }
+            let nums = rest
                 .split('.')
                 .map(|s| s.parse::<u64>().unwrap_or(0))
                 .collect();
@@ -573,9 +558,11 @@ mod tests {
             "v2.0.0".to_string(),
             "v1.3.0-beta1".to_string(),
         ];
-        let sel = pick_tag_for_version(&tags, "v1").unwrap().unwrap();
+        let sel = pick_tag_for_version(&tags, "v1", false).unwrap().unwrap();
         assert_eq!(sel, "v1.2.1");
-        let exact = pick_tag_for_version(&tags, "v2.0.0").unwrap().unwrap();
+        let exact = pick_tag_for_version(&tags, "v2.0.0", false)
+            .unwrap()
+            .unwrap();
         assert_eq!(exact, "v2.0.0");
     }
 
@@ -587,15 +574,16 @@ mod tests {
             "v1.4.5".to_string(),
             "2.0.0".to_string(),
         ];
-        let sel = pick_tag_for_version(&tags, "1").unwrap().unwrap();
-        // Should prefer highest among 1.x.y (either with or without v prefix)
-        assert!(sel == "1.3.0" || sel == "v1.4.5");
+        let sel = pick_tag_for_version(&tags, "1", false).unwrap().unwrap();
+        assert_eq!(sel, "v1.4.5");
     }
 
     #[test]
     fn pick_tag_for_version_prefers_exact_semver_match() {
         let tags = vec!["1.2.3".to_string(), "1.2.4".to_string()];
-        let sel = pick_tag_for_version(&tags, "1.2.3").unwrap().unwrap();
+        let sel = pick_tag_for_version(&tags, "1.2.3", false)
+            .unwrap()
+            .unwrap();
         assert_eq!(sel, "1.2.3");
     }
 
@@ -606,22 +594,59 @@ mod tests {
             "1.2.3".to_string(),
             "1.3.0".to_string(),
         ];
-        let sel = pick_tag_for_version(&tags, "1.2").unwrap().unwrap();
+        let sel = pick_tag_for_version(&tags, "1.2", false).unwrap().unwrap();
         assert_eq!(sel, "1.2.3");
+    }
+
+    #[test]
+    fn version_prefix_prefers_a_final_release_and_keeps_dotted_tag_support() {
+        let tags = vec!["v1.2.0-rc.1".into(), "1.2.0".into(), "v2.0.0-alpha".into()];
+        assert_eq!(
+            pick_tag_for_version(&tags, "v1", true).unwrap().as_deref(),
+            Some("1.2.0")
+        );
+        assert_eq!(pick_tag_for_version(&tags, "2", false).unwrap(), None);
+        let partial = vec![
+            "v1.2".into(),
+            "v1.3-rc".into(),
+            "release.2".into(),
+            "release.10".into(),
+        ];
+        assert_eq!(
+            pick_tag_for_version(&partial, "1", false)
+                .unwrap()
+                .as_deref(),
+            Some("v1.2")
+        );
+        assert_eq!(
+            pick_tag_for_version(&partial, "release", false)
+                .unwrap()
+                .as_deref(),
+            Some("release.10")
+        );
     }
 
     #[test]
     fn pick_tag_for_version_missing_non_semver_returns_none() {
         let tags = vec!["alpha".to_string(), "beta".to_string()];
-        let sel = pick_tag_for_version(&tags, "release").unwrap();
+        let sel = pick_tag_for_version(&tags, "release", false).unwrap();
         assert!(sel.is_none());
     }
 
     #[test]
-    fn pick_tag_for_version_non_semver_dotted_suffix() {
+    fn version_prefix_only_selects_prereleases_when_requested() {
         let tags = vec!["1.2.0-beta".to_string(), "1.3.0-rc1".to_string()];
-        let sel = pick_tag_for_version(&tags, "1").unwrap().unwrap();
-        assert_eq!(sel, "1.3.0-rc1");
+        assert_eq!(pick_tag_for_version(&tags, "1", false).unwrap(), None);
+        assert_eq!(
+            pick_tag_for_version(&tags, "1", true).unwrap().as_deref(),
+            Some("1.3.0-rc1")
+        );
+        assert_eq!(
+            pick_tag_for_version(&tags, "v1.2.0-beta", false)
+                .unwrap()
+                .as_deref(),
+            Some("1.2.0-beta")
+        );
     }
 
     #[test]
@@ -664,9 +689,11 @@ mod tests {
     #[test]
     fn a_missing_patch_never_selects_another_patch() {
         let tags = vec!["v1.2.4".to_string()];
-        assert_eq!(pick_tag_for_version(&tags, "v1.2.3").unwrap(), None);
+        assert_eq!(pick_tag_for_version(&tags, "v1.2.3", false).unwrap(), None);
         assert_eq!(
-            pick_tag_for_version(&tags, "v1.2").unwrap().as_deref(),
+            pick_tag_for_version(&tags, "v1.2", false)
+                .unwrap()
+                .as_deref(),
             Some("v1.2.4")
         );
     }

@@ -22,7 +22,7 @@ fn update(existing: &mut dyn TableLike, desired: &Table) -> Result<()> {
     }
     for (key, item) in desired {
         if let Some(old) = existing.get_mut(key) {
-            if old.as_str() != item.as_str() {
+            if old.as_str() != item.as_str() || old.as_bool() != item.as_bool() {
                 let mut value = item.as_value().context("Expected a plugin field")?.clone();
                 *value.decor_mut() = old
                     .as_value()

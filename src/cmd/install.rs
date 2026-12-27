@@ -914,6 +914,7 @@ mod tests {
                         branch: None,
                         tag: None,
                         commit: None,
+                        include_prereleases: None,
                     },
                 },
                 added_plugin_spec: PluginSpec {
@@ -928,6 +929,7 @@ mod tests {
                         branch: None,
                         tag: None,
                         commit: None,
+                        include_prereleases: None,
                     },
                 },
             }
@@ -1550,6 +1552,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let repo_for_id = plugin_spec.get_plugin_repo().unwrap();
@@ -1612,6 +1615,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let repo_for_id = plugin_spec.get_plugin_repo().unwrap();
@@ -1738,6 +1742,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let repo_for_id = plugin_spec.get_plugin_repo().unwrap();
@@ -1842,6 +1847,7 @@ mod tests {
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -2090,6 +2096,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         test_env.setup_config(config::Config {
@@ -2183,6 +2190,7 @@ mod tests {
                 branch: Some("missing-branch".to_string()),
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         test_env.setup_config(config::Config {

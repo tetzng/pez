@@ -4054,6 +4054,70 @@ fn cli_local_digest_covers_installable_paths_and_contents_only() {
 }
 
 #[test]
+fn cli_version_prefix_requires_opt_in_for_prereleases() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    let origin = root.join("owner/plugin");
+    let stable = commit_plugin(&origin, "stable");
+    let candidate = commit_plugin(&origin, "candidate");
+    let repo = git2::Repository::open(&origin).unwrap();
+    let tag = |name, id: &str| {
+        let obj = repo
+            .find_object(git2::Oid::from_str(id).unwrap(), None)
+            .unwrap();
+        repo.tag_lightweight(name, &obj, false).unwrap();
+    };
+    tag("v1.2.4-rc.1", &candidate);
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let configure = |selector: &str| {
+        fs::write(&config, format!("[[plugins]]\nurl='{url}'\n{selector}\n")).unwrap()
+    };
+    configure("version = 'v1.2'");
+    let missing = run(&["install"]);
+    assert!(!missing.status.success(), "{}", output_text(&missing));
+    assert!(!lock.exists() || read_plugins(&lock).is_empty());
+    tag("v1.2.3", &stable);
+    assert_success(&run(&["install"]), "stable release");
+    assert_eq!(
+        read_plugins(&lock)[0]["commit_sha"].as_str(),
+        Some(stable.as_str())
+    );
+    configure("version = 'v1.2'\ninclude_prereleases = true");
+    assert!(!run(&["lock", "--check"]).status.success());
+    let outdated = run(&["outdated", "--format", "json"]);
+    assert_success(&outdated, "outdated");
+    assert_eq!(parse_json_stdout(&outdated)[0]["latest"], candidate);
+    assert_success(&run(&["upgrade"]), "upgrade");
+    assert_eq!(
+        read_plugins(&lock)[0]["commit_sha"].as_str(),
+        Some(candidate.as_str())
+    );
+    assert_success(&run(&["lock", "--check"]), "updated lock");
+    let listed = run(&["list", "--format", "json"]);
+    assert_eq!(
+        parse_json_stdout(&listed)[0]["selector"],
+        "version:v1.2 (including prereleases)"
+    );
+    let original = read_plugins(&lock);
+    assert_success(&run(&["pin", "owner/plugin"]), "pin");
+    assert_success(&run(&["unpin", "owner/plugin"]), "unpin");
+    assert_eq!(read_plugins(&lock), original);
+    assert!(
+        fs::read_to_string(&config)
+            .unwrap()
+            .contains("include_prereleases = true")
+    );
+    assert_success(&run(&["install", "--offline"]), "offline install");
+    for selector in ["branch = 'main'", "version = 'latest'", "version = '1.2.3'"] {
+        configure(&format!("{selector}\ninclude_prereleases = true"));
+        assert!(!run(&["config", "validate"]).status.success());
+    }
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

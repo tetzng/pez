@@ -572,6 +572,7 @@ mod tests {
                             branch: None,
                             tag: None,
                             commit: None,
+                            include_prereleases: None,
                         },
                     }]),
                 }
@@ -697,6 +698,7 @@ mod tests {
                     branch: None,
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -760,6 +762,7 @@ mod tests {
                     branch: Some("pinned".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });
@@ -798,6 +801,7 @@ mod tests {
                     branch: Some("missing-branch".into()),
                     tag: None,
                     commit: None,
+                    include_prereleases: None,
                 },
             }]),
         });

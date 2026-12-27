@@ -803,6 +803,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -867,6 +868,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -922,6 +924,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1129,6 +1132,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1179,6 +1183,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1240,6 +1245,7 @@ mod tests {
                 branch: None,
                 tag: Some("v1".to_string()),
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert_eq!(describe_spec(&with_tag), "owner/repo@tag:v1");
@@ -1252,6 +1258,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert_eq!(describe_spec(&empty_version), "owner/repo");
@@ -1267,6 +1274,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert_eq!(describe_spec(&spec), "[invalid source]@version:1.0.0");
@@ -1286,6 +1294,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let incoming = PluginSpec {
@@ -1300,6 +1309,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert!(should_update_existing(&existing, &incoming));
@@ -1315,6 +1325,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let incoming = PluginSpec {
@@ -1329,6 +1340,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert!(!should_update_existing(&existing, &incoming));
@@ -1366,6 +1378,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let incoming_same = PluginSpec {
@@ -1376,6 +1389,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         let incoming_new = PluginSpec {
@@ -1386,6 +1400,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         assert!(!should_update_existing(&existing, &incoming_same));
@@ -1477,6 +1492,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1520,6 +1536,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
@@ -1668,6 +1685,7 @@ mod tests {
                 branch: None,
                 tag: None,
                 commit: None,
+                include_prereleases: None,
             },
         };
         env.setup_config(config::Config {
