@@ -47,7 +47,7 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
                 .inspect_err(|_| Outcome::Failed("stage_failed").record(&repo, "uninstall"))
         }) {
             Ok(removal) => {
-                lock_file.remove_plugin(&removal.plugin.source);
+                lock_file.remove_plugin(&removal.plugin.repo);
                 if let Some(specs) = &mut config.plugins {
                     specs.retain(|p| p.get_plugin_repo().map_or(true, |r| r != repo));
                 }
@@ -206,7 +206,7 @@ pub(super) fn removal_cache(
     plugin: &Plugin,
     data: &std::path::Path,
 ) -> anyhow::Result<Option<std::path::PathBuf>> {
-    let path = data.join(plugin.repo.as_str());
+    let path = data.join(plugin.repo.cache_path());
     utils::check_managed_path(data, &path)?;
     if crate::git::is_local_source(&plugin.source) || plugin.commit_sha == "local" {
         warn!(
@@ -492,7 +492,7 @@ owner/plugin-a
         assert!(res.is_ok());
 
         // Assert: repo directory removed
-        assert!(std::fs::metadata(env.data_dir.join(repo.as_str())).is_err());
+        assert!(std::fs::metadata(env.data_dir.join(repo.cache_path())).is_err());
         // Assert: destination file removed
         assert!(std::fs::metadata(&dest_file).is_err());
         // Assert: lock file updated (plugin removed)
@@ -802,7 +802,7 @@ owner/plugin-a
         );
         assert!(blocked_path.is_file());
         assert!(
-            env.data_dir.join(repo.as_str()).exists(),
+            env.data_dir.join(repo.cache_path()).exists(),
             "repo directory should remain when file deletion fails"
         );
         assert!(
@@ -864,7 +864,7 @@ owner/plugin-a
         });
         env.setup_data_repo(vec![repo.clone()]);
         env.setup_fish_config();
-        let repo_path = env.data_dir.join(repo.as_str());
+        let repo_path = env.data_dir.join(repo.cache_path());
         let plugin_file = env
             .fish_config_dir
             .join(TargetDir::ConfD.as_str())
@@ -953,7 +953,7 @@ owner/plugin-a
         });
         env.setup_data_repo(vec![repo.clone()]);
         env.setup_fish_config();
-        let repo_path = env.data_dir.join(repo.as_str());
+        let repo_path = env.data_dir.join(repo.cache_path());
         let plugin_file = env
             .fish_config_dir
             .join(TargetDir::ConfD.as_str())
@@ -1040,7 +1040,7 @@ owner/plugin-a
         });
         env.setup_data_repo(vec![repo.clone()]);
         env.setup_fish_config();
-        let repo_path = env.data_dir.join(repo.as_str());
+        let repo_path = env.data_dir.join(repo.cache_path());
         let repo_file = repo_path.join("repo-file");
         std::fs::write(&repo_file, "repo data").unwrap();
         let original_perms = std::fs::metadata(&repo_path).unwrap().permissions();

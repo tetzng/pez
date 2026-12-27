@@ -149,8 +149,8 @@ impl LockFile {
         Ok(())
     }
 
-    pub(crate) fn remove_plugin(&mut self, source: &str) {
-        self.plugins.retain(|p| p.source != source);
+    pub(crate) fn remove_plugin(&mut self, repo: &PluginRepo) {
+        self.plugins.retain(|p| &p.repo != repo);
     }
 
     pub(crate) fn check_cache_path(
@@ -158,12 +158,12 @@ impl LockFile {
         repo: &PluginRepo,
         case: crate::utils::PathCase,
     ) -> anyhow::Result<()> {
-        let candidate = case.key(path::Path::new(&repo.as_str()));
+        let candidate = case.key(&repo.cache_path());
         for plugin in &self.plugins {
             if plugin.repo == *repo {
                 continue;
             }
-            let other = case.key(path::Path::new(&plugin.repo.as_str()));
+            let other = case.key(&plugin.repo.cache_path());
             if candidate.starts_with(&other) || other.starts_with(&candidate) {
                 anyhow::bail!(
                     "Cannot change overlapping cache paths for {} and {}",
@@ -181,8 +181,7 @@ impl LockFile {
 
     pub(crate) fn merge_plugins(&mut self, new_plugins: Vec<Plugin>) {
         for new_plugin in new_plugins {
-            let source = new_plugin.source.clone();
-            if let Some(plugin) = self.plugins.iter_mut().find(|p| p.source == source) {
+            if let Some(plugin) = self.plugins.iter_mut().find(|p| p.repo == new_plugin.repo) {
                 *plugin = new_plugin;
             } else {
                 self.plugins.push(new_plugin);
@@ -219,7 +218,7 @@ impl LockFile {
         for plugin in plugins {
             self.check_files_before_change(plugin, fish_dir)?;
             self.check_cache_path(&plugin.repo, case)?;
-            crate::utils::check_managed_path(data_dir, &data_dir.join(plugin.repo.as_str()))?;
+            crate::utils::check_managed_path(data_dir, &data_dir.join(plugin.repo.cache_path()))?;
         }
         Ok(())
     }
@@ -624,6 +623,23 @@ mod tests {
         moved.source = "https://elsewhere.example/owner/repo".into();
         assert!(lock.upsert_plugin_by_repo(moved).is_err());
         assert_eq!(toml::to_string(&lock).unwrap(), before);
+    }
+
+    #[test]
+    fn merging_and_removing_one_id_preserves_another_with_the_same_source() {
+        let mut lock = init();
+        let first = plugin_with("https://example.com/group/mono", "one");
+        let mut second = first.clone();
+        second.repo = plugin_repo("group", "two");
+        second.name = "two".to_owned();
+        lock.merge_plugins(vec![first.clone(), second.clone()]);
+        second.commit_sha = "updated".to_owned();
+        lock.merge_plugins(vec![second.clone()]);
+        assert_eq!(lock.plugins.len(), 2);
+        assert_eq!(lock.plugins[0].commit_sha, first.commit_sha);
+        lock.remove_plugin(&second.repo);
+        assert_eq!(lock.plugins.len(), 1);
+        assert_eq!(lock.plugins[0].repo, first.repo);
     }
 
     #[test]

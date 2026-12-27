@@ -83,7 +83,7 @@ pub(super) fn plan_upgrade(
     candidate.files = copies.add(source, &candidate)?;
     let mut change = Change::new(&installed.repo, "upgrade");
     change.compare(root, Some(installed), &candidate)?;
-    change.cache = Some(utils::load_pez_data_dir()?.join(installed.repo.as_str()));
+    change.cache = Some(utils::load_pez_data_dir()?.join(installed.repo.cache_path()));
     lock.upsert_plugin_by_repo(candidate)?;
     Ok(change)
 }

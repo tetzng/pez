@@ -133,7 +133,7 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
                     );
                     change.compare(&root, previous, &entry.plugin)?;
                     if entry.checkout.is_some() {
-                        change.cache = Some(data.join(repo.as_str()));
+                        change.cache = Some(data.join(repo.cache_path()));
                     }
                     change
                 }
