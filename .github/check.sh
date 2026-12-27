@@ -25,6 +25,7 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
       zizmor) echo 'Review the workflow location and audit rule. Set GH_TOKEN for online checks.' ;;
       python3) echo 'Check the failing test and traceback in the step log.' ;;
       "nix flake") echo 'Check the failing system and flake output in the evaluation log.' ;;
+      "nix eval") echo 'Inspect the package metadata for each supported system.' ;;
       "nix build") echo 'Run nix log with the failing derivation from the build log.' ;;
     esac
     case "$check" in

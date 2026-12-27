@@ -36,7 +36,7 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bash .github/check.sh actionlint
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-      - run: bash .github/check.sh shellcheck .github/check.sh
+      - run: bash .github/check.sh shellcheck .github/*.sh
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
       - run: bash .github/check.sh zizmor --strict-collection .
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
