@@ -94,8 +94,9 @@ restore state before the command reports an error.
 
 [Recovery journals](configuration.md#interrupted-operations) record work
 in progress. A pending journal blocks further writes until reviewed.
-[Named snapshots](commands.md#snapshot) restore missing files offline.
-They never replace conflicting files.
+[Named snapshots](commands.md#snapshot) restore missing files offline by
+default. Managed replacement requires a reviewed plan ID. It shares file
+staging, late edit checks and reverse backups with rollback.
 
 When `PEZ_HISTORY=1`, supported operations capture a backup before the
 change and record the resulting state afterward. Rollback checks that

@@ -77,11 +77,24 @@ pub(crate) enum SnapshotCommand {
         )]
         fisher: bool,
     },
-    #[command(about = "Restore missing files from a named snapshot")]
+    #[command(about = "Restore missing files or review a managed replacement")]
     Restore {
         name: String,
         #[arg(long, help = "Check every file and show the changes without writing")]
         dry_run: bool,
+        #[arg(
+            long,
+            help = "Preview replacing pez state and removing later managed files"
+        )]
+        replace_managed: bool,
+        #[arg(
+            long,
+            value_name = "ID",
+            requires = "replace_managed",
+            conflicts_with = "dry_run",
+            help = "Apply the reviewed replacement after saving a reverse backup"
+        )]
+        apply: Option<String>,
     },
     #[command(about = "List saved snapshots for the current setup")]
     List {

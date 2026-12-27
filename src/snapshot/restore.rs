@@ -134,13 +134,69 @@ pub(super) fn publish(
     Ok(())
 }
 
-pub(super) fn run(name: &str, dry_run: bool) -> Result<()> {
+fn replace(dir: &Path, data: &Manifest, name: &str, apply: Option<&str>) -> Result<()> {
+    ensure!(
+        !data.files.iter().any(|f| f.key == Key::FisherRecords),
+        "Fisher snapshots support missing-file restoration only"
+    );
+    let blob = |key: Key| {
+        data.files
+            .iter()
+            .position(|f| f.key == key)
+            .map(|i| dir.join(i.to_string()))
+            .context("Managed replacement requires a saved configuration and lockfile")
+    };
+    let config = config::load(&blob(Key::Config)?)?;
+    lock_file::load(&blob(Key::Lock)?)?.check_config(&config)?;
+    let current = super::capture(None, None)?;
+    ensure!(current.setup == data.setup, "Setup changed during review");
+    let live_config = config::load(&Key::Config.path(&current.setup)?)
+        .context("Managed replacement requires the current configuration")?;
+    lock_file::load(&Key::Lock.path(&current.setup)?)
+        .context("Managed replacement requires the current lockfile")?
+        .check_config(&live_config)?;
+    let reviewed = serde_json::to_vec(&(name, data, &current.files))?;
+    let id = lock_file::copy_and_hash(&reviewed[..], io::sink())?;
+    if let Some(requested) = apply {
+        ensure!(requested == id, "Restore plan changed. Preview again");
+    }
+    let changes = super::rollback::changes(data, &current)?;
+    if changes.is_empty() {
+        println!("No files to restore");
+        return Ok(());
+    }
+    super::rollback::print(&changes);
+    if apply.is_none() {
+        println!(
+            "This plan can replace config edits and remove tracked files. A reverse backup will be saved."
+        );
+        println!("Apply with pez snapshot restore {name} --replace-managed --apply {id}");
+        return Ok(());
+    }
+    super::rollback::apply_reviewed(
+        dir,
+        &changes,
+        data,
+        &current,
+        super::history::Action::Restore,
+    )
+}
+
+pub(super) fn run(
+    name: &str,
+    dry_run: bool,
+    replace_managed: bool,
+    apply: Option<&str>,
+) -> Result<()> {
     ensure!(valid_name(name), "Invalid snapshot name");
     recovery::check()?;
     let dir = store(false)?.join(name);
     let data = manifest(&dir)?;
     ensure!(data.command.is_none(), "Expected a named snapshot");
     validate(&dir, &data)?;
+    if replace_managed {
+        return replace(&dir, &data, name, apply);
+    }
 
     let mut missing = Vec::new();
     for (i, file) in data.files.iter().enumerate() {
