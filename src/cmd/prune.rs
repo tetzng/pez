@@ -201,14 +201,10 @@ where
         }
     }
     if !staged.is_empty() {
-        let mut sources = std::collections::HashSet::new();
         for (plugin, _, _) in &staged {
-            sources.insert(&plugin.source);
+            ctx.lock_file.remove_plugin(&plugin.repo);
             Outcome::Failed("save_failed").record(&plugin.repo, "prune");
         }
-        ctx.lock_file
-            .plugins
-            .retain(|p| !sources.contains(&p.source));
         recovery.record("save-lock", ctx.lock_file_path, None)?;
         ctx.lock_file.save(ctx.lock_file_path)?;
         recovery.state_saved(ctx.lock_file_path);

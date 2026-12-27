@@ -5783,9 +5783,17 @@ fn cli_git_subdirectories_keep_pins_caches_and_assets_independent() {
     fs::remove_file(&first).unwrap();
     assert_success(&run(&["install", "--offline"]), "offline restore");
     assert_eq!(fs::read_to_string(&first).unwrap(), "new");
+    let both = fs::read_to_string(&config).unwrap();
     assert_success(&run(&["uninstall", "--force", a]), "remove one");
     assert!(!first.exists() && second.is_file());
     assert_success(&run(&["lock", "--check"]), "check remaining");
+    let keep_b = fs::read_to_string(&config).unwrap();
+    fs::write(&config, both).unwrap();
+    assert_success(&run(&["install"]), "restore first subdirectory");
+    fs::write(&config, keep_b).unwrap();
+    assert_success(&run(&["prune"]), "prune only first subdirectory");
+    assert!(!first.exists() && second.is_file());
+    assert_success(&run(&["lock", "--check"]), "retain sibling lock entry");
     assert_success(&run(&["uninstall", "--force", b]), "remove second");
     assert!(!second.exists());
 }
