@@ -2386,6 +2386,49 @@ fn cli_removals_never_follow_a_replaced_parent_directory() {
 }
 
 #[test]
+fn cli_local_removals_leave_source_directories_in_the_cache_tree_alone() {
+    for args in [
+        &["uninstall", "--force", "local/plugin"][..],
+        &["prune", "--force", "--yes"],
+        &["install", "--prune", "--force"],
+    ] {
+        let temp = tempdir().unwrap();
+        let root = temp.path();
+        let data = root.join("data");
+        let source = make_local_plugin(&data.join("local"), "plugin");
+        let note = source.join("notes.txt");
+        fs::write(&note, "keep").unwrap();
+        let fish = root.join("fish");
+        let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+        assert_success(&run(&["install", source.to_str().unwrap()]), "install");
+        if args[0] != "uninstall" {
+            keep_another_plugin(root);
+        }
+        if args[0] == "uninstall" {
+            assert!(!run(&["uninstall", "local/plugin"]).status.success());
+            assert!(fish.join("conf.d/plugin.fish").exists());
+        }
+        let mut preview = args.to_vec();
+        preview.extend(["--dry-run", "--json"]);
+        let out = run(&preview);
+        assert_success(&out, "preview");
+        let report = parse_json_stdout(&out);
+        let remove = report["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|change| change["repo"] == "local/plugin")
+            .unwrap();
+        assert!(remove["cache"].is_null(), "{args:?}");
+        assert_success(&run(args), "remove local plugin");
+        assert!(!fish.join("conf.d/plugin.fish").exists());
+        assert!(source.join("conf.d/plugin.fish").exists());
+        assert_eq!(fs::read_to_string(note).unwrap(), "keep");
+        assert_success(&run(&["lock", "--check"]), "remaining plugins");
+    }
+}
+
+#[test]
 fn cli_reinstall_removes_obsolete_hooks_and_preserves_local_files() {
     for explicit in [false, true] {
         let temp = tempdir().unwrap();
@@ -2580,7 +2623,7 @@ fn cli_quiet_keeps_reports_warnings_and_failures() {
         "--quiet",
         "local/quiet",
     ]);
-    assert!(String::from_utf8_lossy(&warn.stderr).contains("does not exist"));
+    assert!(String::from_utf8_lossy(&warn.stderr).contains("source directory will be kept"));
     let failed = run(&["-q", "uninstall", "local/missing"]);
     assert!(!failed.status.success() && !failed.stderr.is_empty() && failed.stdout.is_empty());
     fs::write(config.join("pez.toml"), "plugins=[]\n").unwrap();

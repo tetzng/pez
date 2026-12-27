@@ -508,6 +508,11 @@ pez uninstall [OPTIONS] [PLUGINS]...
 Removes plugin files recorded in `pez-lock.toml`, removes the cached repository
 when present, and removes the matching entry from `pez.toml`.
 
+Local path plugins have no Git cache. Use `pez uninstall --force local/my-plugin`
+to remove the managed copies and configuration entry. Uninstall and prune
+leave the source and any unrelated files in place, even if the plugin
+lives at `PEZ_DATA_DIR/local/my-plugin`.
+
 When you name several plugins, pez saves the successful removals together in
 `pez.toml` and `pez-lock.toml`. It then deletes the staged files and cached
 repositories in parallel, up to the job limit. If a plugin fails to uninstall,
@@ -845,8 +850,10 @@ When `plugins` is missing or set to `[]`, both `pez prune` and
 `--force` only allows removal when a cached repository is missing.
 Modified or unverified files still block removal. The preview runs the same
 file and path checks before listing removals. See [verify](#verify).
-A missing cache without `--force` produces a `skip`. A `blocked` entry
-prevents the batch from starting and makes the preview exit unsuccessfully.
+A missing cache without `--force` produces a `skip`. This includes
+[local path plugins](#uninstall), even if a directory matches their ID in
+the cache tree. A `blocked` entry prevents the batch from starting and makes
+the preview exit unsuccessfully.
 The JSON field `requires_confirmation` indicates whether the real command
 would ask before pruning everything.
 Use `pez prune --dry-run` to preview or `pez prune --yes` to confirm
