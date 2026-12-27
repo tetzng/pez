@@ -857,6 +857,16 @@ Options:
 | `--format` | `plain`, `table`, `json` | Output format. |
 | `--outdated` | | Compare remote plugins with their latest selected revision. |
 | `--filter` | `all`, `local`, `remote`, `unpinned` | Filter by source or pin status. |
+| `--regex` | `PATTERN` | Match the installed name or full plugin ID using a Rust regular expression. |
+
+```sh
+pez list --regex '^owner/'
+pez list --filter local --regex '(?i)theme$' --format json
+```
+
+Matching is case-sensitive by default and ignores source URLs and paths.
+Only matching plugins are checked against remotes with `--outdated`. Invalid
+patterns exit with an error.
 
 Run `pez list --filter unpinned` to find installed Git plugins without a
 matching full commit pin in `pez.toml`. Branches, tags, versions and short
@@ -872,7 +882,7 @@ Output fields:
 
 With `--format json`, a successful command writes one array to standard output.
 The array is empty (`[]`) if the lockfile is missing, contains no plugins, or
-no plugins match `--filter` or `--outdated`. If pez cannot read or validate
+no plugins match `--filter`, `--regex` or `--outdated`. If pez cannot read or validate
 `pez-lock.toml`, all formats exit with a nonzero status and print the error
 to standard error.
 

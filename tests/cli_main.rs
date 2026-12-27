@@ -509,6 +509,52 @@ files = []
 }
 
 #[test]
+fn cli_list_regex_matches_names_and_ids_before_remote_checks() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    fs::write(
+        root.join("pez-lock.toml"),
+        r#"
+version = 1
+[[plugins]]
+name = "prompt"
+repo = "owner/tide"
+source = "https://example.com/owner/tide"
+commit_sha = "abc"
+files = []
+[[plugins]]
+name = "local-theme"
+repo = "local/theme"
+source = "/tmp/private"
+commit_sha = "local"
+files = []
+"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    for pattern in ["^owner/", "^(prompt|other)$"] {
+        let out = run(&["list", "--regex", pattern]);
+        assert_success(&out, "match a plugin");
+        assert_eq!(out.stdout, b"owner/tide\n");
+    }
+    let local = run(&[
+        "list", "--filter", "local", "--regex", "theme$", "--format", "json",
+    ]);
+    assert_eq!(parse_json_stdout(&local)[0]["repo"], "local/theme");
+    let skipped = run(&[
+        "list",
+        "--outdated",
+        "--regex",
+        "private",
+        "--format",
+        "json",
+    ]);
+    assert_success(&skipped, "ignore source paths and unmatched remote plugins");
+    assert_eq!(parse_json_stdout(&skipped), serde_json::json!([]));
+    assert!(!run(&["list", "--regex", "["]).status.success());
+}
+
+#[test]
 fn cli_list_rejects_invalid_or_unreadable_lock() {
     for directory in [false, true] {
         let temp = tempdir().unwrap();

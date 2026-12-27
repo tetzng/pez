@@ -430,6 +430,13 @@ pub(crate) struct PinArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct ListArgs {
+    #[arg(
+        long,
+        value_name = "PATTERN",
+        help = "Match installed plugin names or IDs with a regular expression"
+    )]
+    pub(crate) regex: Option<regex::Regex>,
+
     /// Output format. JSON returns an array, including [] when no plugins match
     #[arg(long, value_enum)]
     pub(crate) format: Option<ListFormat>,

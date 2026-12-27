@@ -42,6 +42,11 @@ fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Re
     let (lock_file, _) = utils::load_optional_lock_file()?;
     let mut plugins = lock_file.map(|lock| lock.plugins).unwrap_or_default();
     let installed = !plugins.is_empty();
+    if let Some(pattern) = &args.regex {
+        plugins.retain(|plugin| {
+            pattern.is_match(&plugin.repo.as_str()) || pattern.is_match(&plugin.get_name())
+        });
+    }
     match args.filter {
         Some(cli::ListFilter::Local) => plugins.retain(|p| git::is_local_source(&p.source)),
         Some(cli::ListFilter::Remote | cli::ListFilter::Unpinned) => {
@@ -351,6 +356,7 @@ mod tests {
         let mut env = TestEnvironmentSetup::new();
         let (_remote_repo, _local_repo) = setup_list_env(&mut env);
         let args = cli::ListArgs {
+            regex: None,
             format: Some(cli::ListFormat::Plain),
             outdated: false,
             filter: Some(cli::ListFilter::Remote),
@@ -366,6 +372,7 @@ mod tests {
         let mut env = TestEnvironmentSetup::new();
         setup_list_env(&mut env);
         let args = cli::ListArgs {
+            regex: None,
             format: Some(cli::ListFormat::Plain),
             outdated: false,
             filter: Some(cli::ListFilter::Remote),
@@ -383,6 +390,7 @@ mod tests {
         let mut env = TestEnvironmentSetup::new();
         setup_list_env(&mut env);
         let args = cli::ListArgs {
+            regex: None,
             format: Some(cli::ListFormat::Table),
             outdated: false,
             filter: None,
@@ -398,6 +406,7 @@ mod tests {
         let mut env = TestEnvironmentSetup::new();
         let (remote_repo, _local_repo) = setup_list_env(&mut env);
         let args = cli::ListArgs {
+            regex: None,
             format: Some(cli::ListFormat::Json),
             outdated: false,
             filter: None,
