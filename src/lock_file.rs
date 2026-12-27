@@ -125,12 +125,10 @@ impl LockFile {
         Ok(())
     }
 
-    pub(crate) fn add_plugin(&mut self, plugin: Plugin) -> anyhow::Result<()> {
-        if self
-            .plugins
-            .iter()
-            .any(|p| p.source == plugin.source || p.name == plugin.name)
-        {
+    fn check_unique(&self, plugin: &Plugin, replacing: Option<usize>) -> anyhow::Result<()> {
+        if self.plugins.iter().enumerate().any(|(index, p)| {
+            Some(index) != replacing && (p.source == plugin.source || p.name == plugin.name)
+        }) {
             error!(
                 "Plugin already exists: name={}, source={}",
                 plugin.name,
@@ -142,6 +140,11 @@ impl LockFile {
                 crate::models::displayed_source(&plugin.source)
             );
         }
+        Ok(())
+    }
+
+    pub(crate) fn add_plugin(&mut self, plugin: Plugin) -> anyhow::Result<()> {
+        self.check_unique(&plugin, None)?;
         self.plugins.push(plugin);
         Ok(())
     }
@@ -176,12 +179,6 @@ impl LockFile {
         self.plugins.iter().find(|p| &p.repo == repo)
     }
 
-    pub(crate) fn update_plugin(&mut self, plugin: Plugin) -> anyhow::Result<()> {
-        self.remove_plugin(&plugin.source);
-        self.add_plugin(plugin)?;
-        Ok(())
-    }
-
     pub(crate) fn merge_plugins(&mut self, new_plugins: Vec<Plugin>) {
         for new_plugin in new_plugins {
             let source = new_plugin.source.clone();
@@ -198,13 +195,18 @@ impl LockFile {
         self.plugins.iter().any(|p| &p.repo == repo)
     }
 
-    /// Upsert a plugin by repo (or source) semantics. If repo exists, update; otherwise add.
     pub(crate) fn upsert_plugin_by_repo(&mut self, plugin: Plugin) -> anyhow::Result<()> {
-        if self.contains_repo(&plugin.repo) {
-            self.update_plugin(plugin)
-        } else {
-            self.add_plugin(plugin)
-        }
+        let Some(index) = self.plugins.iter().position(|p| p.repo == plugin.repo) else {
+            return self.add_plugin(plugin);
+        };
+        anyhow::ensure!(
+            self.plugins[index].source == plugin.source,
+            "Source mismatch for {}",
+            plugin.repo
+        );
+        self.check_unique(&plugin, Some(index))?;
+        self.plugins[index] = plugin;
+        Ok(())
     }
 
     pub(crate) fn check_prune(
@@ -571,6 +573,24 @@ mod tests {
             err.to_string().contains("Plugin already exists"),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn rejected_updates_keep_the_original_entry_and_order() {
+        let mut lock = init();
+        let first = plugin_with("https://example.com/owner/repo", "alpha");
+        let mut second = plugin_with("https://example.com/owner/other", "beta");
+        second.repo = plugin_repo("owner", "other");
+        lock.add_plugin(first.clone()).unwrap();
+        lock.add_plugin(second).unwrap();
+        let before = toml::to_string(&lock).unwrap();
+        let mut renamed = first.clone();
+        renamed.name = "beta".into();
+        assert!(lock.upsert_plugin_by_repo(renamed).is_err());
+        let mut moved = first;
+        moved.source = "https://elsewhere.example/owner/repo".into();
+        assert!(lock.upsert_plugin_by_repo(moved).is_err());
+        assert_eq!(toml::to_string(&lock).unwrap(), before);
     }
 
     #[test]
