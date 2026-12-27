@@ -17,7 +17,7 @@ pub(crate) fn run(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
                 println!("{line}");
             }
         }
-        FilesFormat::Null | FilesFormat::FishHooks => {
+        FilesFormat::Null | FilesFormat::FishHooks | FilesFormat::FishDefinitions => {
             let mut stdout = std::io::stdout().lock();
             for (path, argument) in paths.iter().zip(arguments) {
                 stdout.write_all(path.as_os_str().as_encoded_bytes())?;
@@ -89,10 +89,13 @@ fn render_paths_json(paths: &[PathBuf]) -> anyhow::Result<String> {
 
 fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String>)>> {
     let hooks = args.format == FilesFormat::FishHooks;
-    anyhow::ensure!(
-        !hooks || (args.verified_only && args.dir == FilesDir::ConfD && args.from.is_some()),
-        "Expected verified hook lookup"
-    );
+    let definitions = args.format == FilesFormat::FishDefinitions;
+    if hooks || definitions {
+        anyhow::ensure!(
+            args.verified_only && args.from.is_some(),
+            "Expected verified shell lookup"
+        );
+    }
     let command = if let Some(from) = &args.from {
         let Some(command) = parse_from(from, &args.passthrough)? else {
             return Ok(vec![]);
@@ -135,17 +138,23 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
         anyhow::bail!("No plugins are installed.");
     }
 
-    if hooks {
+    if hooks || definitions {
         lock_file.index()?;
     }
     let mut paths = std::collections::BTreeMap::new();
     for repo in repos {
-        let plugin = lock_file
-            .get_plugin_by_repo(&repo)
-            .ok_or_else(|| anyhow!("Plugin is not installed: {repo}"))?;
+        let Some(plugin) = lock_file.get_plugin_by_repo(&repo) else {
+            if definitions {
+                continue;
+            }
+            anyhow::bail!("Plugin is not installed: {repo}");
+        };
         let argument = hooks.then(|| plugin.event_argument());
         for file in &plugin.files {
-            if dir_filter.as_ref().is_some_and(|dir| dir != &file.dir) {
+            if (hooks && file.dir != TargetDir::ConfD)
+                || (definitions && file.dir != TargetDir::Functions)
+                || dir_filter.as_ref().is_some_and(|dir| dir != &file.dir)
+            {
                 continue;
             }
             if args.verified_only
@@ -156,10 +165,28 @@ fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String
             {
                 continue;
             }
-            paths.insert(file.get_path(&config_dir), argument.clone());
+            if definitions {
+                if let Some(name) = function_name(&config_dir, file) {
+                    paths.insert(file.get_path(&config_dir), Some(name));
+                }
+            } else {
+                paths.insert(file.get_path(&config_dir), argument.clone());
+            }
         }
     }
     Ok(paths.into_iter().collect())
+}
+
+fn function_name(root: &std::path::Path, file: &crate::lock_file::PluginFile) -> Option<String> {
+    let stem = file.name.strip_suffix(".fish")?;
+    if stem.contains(['/', '\\']) {
+        return None;
+    }
+    let relative = file.get_path(std::path::Path::new(""));
+    let text = super::definitions::read_text(root, &relative).ok()?;
+    let names = super::definitions::Definitions::scan(&text).functions;
+    (!names.uncertain && names.lines.len() == 1 && names.lines.contains_key(stem))
+        .then(|| stem.to_owned())
 }
 
 fn repos_from_command(
@@ -272,16 +299,17 @@ fn parse_plugin_arg(raw: &str) -> anyhow::Result<PluginRepo> {
 mod tests {
     use super::*;
 
+    use crate::cli::{FilesArgs, FilesDir, FilesFormat, FilesFrom};
+    use crate::lock_file::{LockFile, Plugin, PluginFile};
+    use crate::models::{PluginRepo, TargetDir};
+    use crate::tests_support::env::TestEnvironmentSetup;
+
     fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
         Ok(collect_files(args)?
             .into_iter()
             .map(|(path, _)| path)
             .collect())
     }
-    use crate::cli::{FilesArgs, FilesDir, FilesFormat, FilesFrom};
-    use crate::lock_file::{LockFile, Plugin, PluginFile};
-    use crate::models::{PluginRepo, TargetDir};
-    use crate::tests_support::env::TestEnvironmentSetup;
 
     fn with_env<F: FnOnce() -> anyhow::Result<()>>(env: &TestEnvironmentSetup, f: F) {
         let _lock = crate::tests_support::log::env_lock().lock().unwrap();

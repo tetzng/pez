@@ -361,6 +361,12 @@ plugin files during uninstall.
 pez activate fish | source
 ```
 
+After a successful install or upgrade, the wrapper refreshes simple
+top-level function definitions from verified files, including under a
+custom `PEZ_TARGET_DIR`. Review those files before installing. Sourcing
+a function file can also execute other commands in it. Use `--no-hooks`
+to skip this step. A new shell uses its own fish autoload paths.
+
 The activation wrapper sets `PEZ_SUPPRESS_EMIT` to avoid duplicate events.
 After install and upgrade it selects only plugins whose files were applied.
 Restart fish after updating pez to load the current wrapper.
