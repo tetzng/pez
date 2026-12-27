@@ -800,16 +800,32 @@ files with other names.
 pez migrate [OPTIONS]
 ```
 
-Imports fisher's `fish_plugins` into `pez.toml`.
+Imports Fisher's `fish_plugins` into `pez.toml`.
 
 Options:
 
 | Option | Meaning |
 | --- | --- |
 | `--dry-run` | Print the planned config changes without writing files. |
+| `--check` | Check the import and the current Fisher 5 inventory without changing files. |
 | `--force` | Replace the current plugin list instead of merging into it. |
 | `--ssh-urls` | Convert supported `git@host:owner/repo.git` entries to `ssh://git@host/owner/repo.git`. Review the [path rules](migrate-from-fisher.md#ssh-paths) first. |
-| `--install` | Install migrated plugins immediately after writing `pez.toml`. |
+| `--install` | Immediately install changed entries in a clean setup without Fisher records. |
+
+Use `pez migrate --check` before handing over a Fisher 5 setup. It exits
+with an error on unresolved entries, an unknown or unsafe inventory,
+missing files or paths shared with the pez lockfile. It reads the runtime
+inventory and any additional inventory in the install target. A list
+with only comments, blank lines or Fisher itself needs no inventory.
+Use `--dry-run` separately to see the proposed changes. Neither command
+contacts remotes or runs hooks. A successful check covers current records
+only. It cannot prove Fisher recorded every plugin or predict which files
+a future install would add.
+
+The `--install` shortcut refuses to install when `fisher_records` exists
+in the fish runtime directory or install target, even if the recorded
+files have been moved. Keep the records intact. Follow the
+[migration guide](migrate-from-fisher.md) to separate the two setups.
 
 The dry run validates the resulting configuration without creating the
 config directory, writing files or installing plugins. It lists the old and
@@ -834,8 +850,8 @@ becomes a commit pin. The preview labels selectors as `@commit:`, `@tag:`,
 guess the intended revision.
 
 Both preview and migration summarize skipped entries by line number and
-reason, including duplicates, invalid sources and retained settings. The report omits the original lines
-so invalid URLs cannot disclose credentials.
+reason, including duplicates, invalid sources and retained settings. The
+report omits the original lines so invalid URLs cannot disclose credentials.
 
 The default merge can import the supported part of a list. If any line
 needs review, reconcile it with the original before installing. Both

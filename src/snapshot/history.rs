@@ -63,7 +63,7 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
         Commands::Upgrade(args) if !args.preview.dry_run => Action::Upgrade,
         Commands::Uninstall(args) if !args.preview.dry_run => Action::Uninstall,
         Commands::Prune(args) if !args.preview.dry_run => Action::Prune,
-        Commands::Migrate(args) if !args.dry_run => Action::Migrate,
+        Commands::Migrate(args) if !args.read_only() => Action::Migrate,
         _ => return Ok(None),
     };
     start(action).map(Some)

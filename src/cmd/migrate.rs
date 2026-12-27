@@ -416,10 +416,11 @@ struct MigrationPlan {
     cfg_path: std::path::PathBuf,
     planned: Vec<MigratedEntry>,
     review: bool,
+    records_present: bool,
 }
 
 pub(crate) fn preflight(args: &MigrateArgs) -> anyhow::Result<()> {
-    if !args.dry_run {
+    if !args.read_only() {
         assess(args)?;
     }
     Ok(())
@@ -474,7 +475,11 @@ fn assess(args: &MigrateArgs) -> anyhow::Result<MigrationPlan> {
     }
     cfg.plugins = Some(after);
     cfg.validate()?;
+    let records_present = !planned.is_empty()
+        && (has_records(&utils::load_default_fish_config_dir()?)?
+            || has_records(&utils::load_fish_config_dir()?)?);
     let plan = MigrationPlan {
+        records_present,
         input,
         before,
         cfg,
@@ -482,13 +487,55 @@ fn assess(args: &MigrateArgs) -> anyhow::Result<MigrationPlan> {
         planned,
         review,
     };
-    if review && (args.force || args.install || plan.input.entries.is_empty()) {
+    if review && (args.check || args.force || args.install || plan.input.entries.is_empty()) {
         plan.report();
         anyhow::bail!(
             "Migration is incomplete. Review the listed lines with pez migrate --dry-run before replacing or installing plugins"
         );
     }
+    if args.check && !plan.input.entries.is_empty() {
+        check_ownership()?;
+    }
+    if args.install && records_present {
+        anyhow::bail!(
+            "Found fisher_records. Use pez migrate without --install and verify exclusive ownership before installing in a clean target"
+        );
+    }
     Ok(plan)
+}
+
+fn has_records(dir: &std::path::Path) -> anyhow::Result<bool> {
+    match fs::symlink_metadata(dir.join("fisher_records")) {
+        Ok(_) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err).context("Cannot inspect fisher_records"),
+    }
+}
+
+fn check_ownership() -> anyhow::Result<()> {
+    let runtime = utils::load_default_fish_config_dir()?;
+    let target = utils::load_fish_config_dir()?;
+    let (lock, _) = utils::load_optional_lock_file()?;
+    let mut roots = vec![&runtime];
+    if runtime != target && has_records(&target)? {
+        roots.push(&target);
+    }
+    for root in roots {
+        let records = root.join("fisher_records");
+        let meta = fs::symlink_metadata(&records).context(
+            "Missing or unreadable fisher_records. Ownership is unknown. Compare your full backup",
+        )?;
+        anyhow::ensure!(meta.is_file(), "Expected regular fisher_records");
+        let contents = fs::read_to_string(records).context("Cannot read fisher_records")?;
+        let issues = crate::fisher::ownership_issues(&contents, &target, lock.as_ref())
+            .map_err(|_| anyhow::anyhow!("Cannot safely inspect fisher_records"))?;
+        anyhow::ensure!(
+            issues.is_empty(),
+            "Review fisher_records. {}",
+            issues.join(", ")
+        );
+    }
+    Ok(())
 }
 
 impl MigrationPlan {
@@ -512,6 +559,14 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
     );
     let plan = assess(args)?;
     plan.report();
+    if args.check {
+        if plan.input.entries.is_empty() {
+            info!("No plugins to migrate.");
+        } else {
+            info!("No unresolved entries or conflicts detected in the current Fisher inventory.");
+        }
+        return Ok(());
+    }
     if plan.input.entries.is_empty() {
         warn!("{}No valid entries to migrate.", Emoji("⚠ ", ""));
         print_next_steps(args, 0, false);
@@ -523,6 +578,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
         planned,
         before,
         review,
+        records_present,
         ..
     } = plan;
     if args.dry_run {
@@ -536,8 +592,15 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
             println!("  - {}", describe_spec(&p.spec));
         }
     }
+    if records_present {
+        warn!(
+            "Found fisher_records. Check ownership with pez migrate --check and pez doctor before installing in a clean target."
+        );
+    }
     if review {
         warn!("Review the listed lines and pez.toml before installing any plugins.");
+    }
+    if review || records_present {
         return Ok(());
     }
     if planned.is_empty() {
@@ -618,6 +681,10 @@ mod tests {
             ),
             ("PEZ_CONFIG_DIR", env.config_dir.clone().into_os_string()),
             ("PEZ_DATA_DIR", env.data_dir.clone().into_os_string()),
+            (
+                "__fish_config_dir",
+                env.fish_config_dir.clone().into_os_string(),
+            ),
             ("HOME", env._temp_dir.path().to_path_buf().into_os_string()),
             ("PEZ_SUPPRESS_EMIT", "1".into()),
         ]
@@ -650,6 +717,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -737,6 +805,7 @@ mod tests {
         fs::write(&fish_plugins_path, "joseluisq/gitnow@2.13.0\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -790,6 +859,7 @@ mod tests {
         fs::write(&fish_plugins_path, "joseluisq/gitnow@2.13.0\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -844,6 +914,7 @@ mod tests {
         fs::write(&fish_plugins_path, "IlanCosman/tide\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -880,6 +951,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -921,6 +993,7 @@ mod tests {
         fs::write(&fish_plugins_path, "git@bitbucket.org:team/pkg.git\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -965,6 +1038,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/repo@\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -998,6 +1072,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1046,6 +1121,7 @@ mod tests {
         fs::write(&fish_plugins_path, "bitbucket.org/team/pkg@2.0.0\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1095,6 +1171,7 @@ mod tests {
         fs::write(&fish_plugins_path, "bitbucket.org/team/pkg\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1313,6 +1390,7 @@ mod tests {
         .unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1347,6 +1425,7 @@ mod tests {
         fs::write(&fish_plugins_path, "# comment\n\nowner/repo\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1390,6 +1469,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/new@tag:1.0.0\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: true,
             force: true,
@@ -1432,6 +1512,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/new\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: true,
             force: false,
@@ -1465,6 +1546,7 @@ mod tests {
         assert!(!env.lock_file_path.exists());
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: true,
             force: false,
@@ -1492,6 +1574,7 @@ mod tests {
         fs::write(&fish_plugins_path, "owner/repo\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: true,
             force: false,
@@ -1528,6 +1611,7 @@ mod tests {
         fs::write(&fish_plugins_path, source_dir.to_string_lossy().to_string()).unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1578,6 +1662,7 @@ mod tests {
         assert!(!env.lock_file_path.exists());
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,
@@ -1600,6 +1685,7 @@ mod tests {
         fs::write(&fish_plugins_path, "jorgebucaran/fisher\n").unwrap();
 
         let args = MigrateArgs {
+            check: false,
             ssh_urls: false,
             dry_run: false,
             force: false,

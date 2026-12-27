@@ -551,6 +551,10 @@ impl InstallTarget {
 
 #[derive(Args, Debug)]
 pub(crate) struct MigrateArgs {
+    /// Check import completeness and Fisher 5 ownership without writing files
+    #[arg(long, conflicts_with_all = ["dry_run", "install"])]
+    pub(crate) check: bool,
+
     /// Do not write files; print planned changes
     #[arg(long)]
     pub(crate) dry_run: bool,
@@ -566,6 +570,12 @@ pub(crate) struct MigrateArgs {
     /// Install migrated plugins immediately only if the import is complete
     #[arg(long)]
     pub(crate) install: bool,
+}
+
+impl MigrateArgs {
+    pub(crate) fn read_only(&self) -> bool {
+        self.dry_run || self.check
+    }
 }
 
 #[cfg(test)]
