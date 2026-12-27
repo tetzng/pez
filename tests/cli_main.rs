@@ -1362,6 +1362,53 @@ fn cli_reports_excluded_plugin_files_without_copying_or_naming_them() {
 }
 
 #[test]
+fn cli_local_upgrade_refreshes_only_requested_changes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = install_local_plugin(root);
+    let file = root.join("fish/conf.d/plugin.fish");
+    let source = plugin.join("conf.d/plugin.fish");
+    let lock = root.join("pez-lock.toml");
+    let original = fs::read(&lock).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    let refresh = ["upgrade", "--include-local", "local/plugin"];
+    fs::write(&source, "updated\n").unwrap();
+    assert_success(&run(&["upgrade"]), "default skip");
+    let diff = run(&["diff", "--include-local", "local/plugin"]);
+    assert_success(&diff, "local diff");
+    assert!(output_text(&diff).contains("+updated"));
+    assert_success(
+        &run(&["upgrade", "--include-local", "--dry-run"]),
+        "preview",
+    );
+    assert_eq!(fs::read(&lock).unwrap(), original);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "echo installed\n");
+    assert_success(&run(&refresh), "apply");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "updated\n");
+    assert_success(&run(&["lock", "--check"]), "verify source digest");
+    let updated = fs::read(&lock).unwrap();
+    let same = run(&["upgrade", "--include-local", "--json"]);
+    assert_success(&same, "unchanged");
+    assert!(parse_json_stdout(&same).to_string().contains("up_to_date"));
+    assert_eq!(fs::read(&lock).unwrap(), updated);
+    fs::remove_file(&source).unwrap();
+    assert!(!run(&refresh).status.success());
+    assert!(file.is_file());
+    fs::write(plugin.join("conf.d/new.fish"), "renamed\n").unwrap();
+    fs::write(&file, "edited\n").unwrap();
+    assert!(!run(&refresh).status.success());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "edited\n");
+    assert_eq!(fs::read(&lock).unwrap(), updated);
+    fs::write(&file, "updated\n").unwrap();
+    assert_success(&run(&refresh), "rename");
+    assert!(!file.exists());
+    assert_eq!(
+        fs::read_to_string(root.join("fish/conf.d/new.fish")).unwrap(),
+        "renamed\n"
+    );
+}
+
+#[test]
 fn cli_install_local_plugin_copies_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

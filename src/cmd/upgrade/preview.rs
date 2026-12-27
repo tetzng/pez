@@ -1,6 +1,6 @@
 use super::{Config, LockFile, PluginRepo, Upgrade, prepare_upgrade};
 use crate::{
-    cli::PreviewArgs,
+    cli::UpgradeArgs,
     copy::CopyPlan,
     plan::{Change, Plan},
     utils,
@@ -21,7 +21,7 @@ pub(super) fn isolated_checkout(
 }
 
 pub(super) async fn run(
-    args: &PreviewArgs,
+    args: &UpgradeArgs,
     repos: Vec<PluginRepo>,
     config: &Config,
     installed: LockFile,
@@ -32,8 +32,16 @@ pub(super) async fn run(
     let mut copies = CopyPlan::new(&root, &installed);
     let mut changes = Vec::new();
     for repo in repos {
-        let mut change =
-            preview_change(&repo, config, &installed, &root, &mut next, &mut copies).await;
+        let mut change = preview_change(
+            &repo,
+            config,
+            &installed,
+            &root,
+            &mut next,
+            &mut copies,
+            args.include_local,
+        )
+        .await;
         change.config = added.contains(&repo.as_str());
         changes.push(change);
     }
@@ -42,7 +50,7 @@ pub(super) async fn run(
         changes,
         requires_confirmation: false,
     }
-    .report(args)
+    .report(&args.preview)
 }
 
 pub(in crate::cmd) async fn preview_change(
@@ -52,8 +60,9 @@ pub(in crate::cmd) async fn preview_change(
     root: &Path,
     next: &mut LockFile,
     copies: &mut CopyPlan<'_>,
+    include_local: bool,
 ) -> Change {
-    match prepare_upgrade(repo, config, installed, true).await {
+    match prepare_upgrade(repo, config, installed, true, include_local).await {
         Ok(None) => Change::new(repo, "skip"),
         Err(err) => Change::blocked(repo, ("selection", err)),
         Ok(Some(upgrade)) => match plan_upgrade(&upgrade, root, next, copies) {
@@ -70,20 +79,22 @@ pub(super) fn plan_upgrade(
     copies: &mut CopyPlan<'_>,
 ) -> Result<Change> {
     let installed = upgrade.installed;
-    if installed.commit_sha == upgrade.commit {
+    if upgrade.selector_only() {
         let mut change = Change::new(&installed.repo, "selector");
         change.lockfile = true;
         change.from = Some(installed.commit_sha.clone());
-        change.to = Some(upgrade.commit.clone());
+        change.to = Some(installed.commit_sha.clone());
         return Ok(change);
     }
     lock.check_files_before_change(installed, root)?;
     let mut candidate = upgrade.candidate();
-    let source = upgrade.repo.workdir().context("Missing preview checkout")?;
+    let source = upgrade.source_dir()?;
     candidate.files = copies.add(source, &candidate)?;
     let mut change = Change::new(&installed.repo, "upgrade");
     change.compare(root, Some(installed), &candidate)?;
-    change.cache = Some(utils::load_pez_data_dir()?.join(installed.repo.cache_path()));
+    if upgrade.checkout.is_some() {
+        change.cache = Some(utils::load_pez_data_dir()?.join(installed.repo.cache_path()));
+    }
     lock.upsert_plugin_by_repo(candidate)?;
     Ok(change)
 }

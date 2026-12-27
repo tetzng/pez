@@ -358,6 +358,9 @@ pub(crate) struct UninstallArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct DiffArgs {
+    #[arg(long, conflicts_with = "install", help = "Include local path upgrades")]
+    pub(crate) include_local: bool,
+
     #[arg(help = "Repository IDs, or all configured plugins when omitted")]
     pub(crate) plugins: Vec<PluginRepo>,
 
@@ -376,6 +379,9 @@ pub(crate) struct DiffArgs {
 
 #[derive(Args, Debug)]
 pub(crate) struct UpgradeArgs {
+    #[arg(long, help = "Refresh changed files from installed local paths too")]
+    pub(crate) include_local: bool,
+
     #[command(flatten)]
     pub(crate) preview: PreviewArgs,
 

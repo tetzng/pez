@@ -648,7 +648,12 @@ without adding it to the config. Use `pez install` to add a new plugin.
 
 Rules:
 
-- Local path plugins are skipped.
+- Local path plugins are skipped by default. Pass `--include-local` to
+  refresh copies from the existing source directories. The flag also
+  works with `--dry-run` and `pez diff`. It never pulls Git changes into
+  local sources. A missing directory, symlink at the source root or a
+  source with no installable files blocks a refresh. Unchanged source
+  files trigger no hooks. Use `pez install --locked` for missing copies.
 - Both `list --outdated` and `upgrade` check the cached checkout and its
   origin against the lockfile before contacting the remote. Upgrades
   also require the configured source to agree and the checkout to be at
@@ -684,6 +689,7 @@ update are `failed`. A skipped cache can require a reinstall.
 ```sh
 pez upgrade --dry-run
 pez upgrade --dry-run --format json owner/plugin
+pez upgrade --include-local --dry-run local/demo
 ```
 
 The preview uses the current configuration, lockfile and cached origin.
@@ -694,7 +700,8 @@ It never updates managed files, runs hooks or saves configuration changes.
 The [JSON report](#preview-removals) uses `upgrade`, `selector` (only the
 recorded selector changes), `skip` and `blocked`. Each update includes
 the installed and proposed commits in `from` and `to`, the cache path
-and file operations. A `selection` error can indicate a missing plugin,
+and file operations. Local updates show `local` for both revisions and
+omit the cache path. A `selection` error can indicate a missing plugin,
 a mismatched checkout or an unavailable revision. A `file_conflict`
 blocks unsafe replacements. The real command repeats the checks.
 Pin the reviewed commit in `pez.toml` to avoid a moving target.
@@ -706,6 +713,7 @@ pez diff owner/plugin
 pez diff --conf-d
 pez diff --stat --conf-d owner/plugin
 pez diff --install --conf-d
+pez diff --include-local local/demo
 ```
 
 Use `--install` to review the files a configured install would copy, even
@@ -1244,7 +1252,7 @@ after updating pez. This checks activation, not individual plugins or handlers.
 - After a successful `install` or `upgrade`, the wrapper sources `conf.d`
   files and emits `<stem>_install` or `<stem>_update` only for plugins
   whose files the command installed or replaced. Skipped installs,
-  local or up-to-date upgrades and selector-only changes run no hooks.
+  unchanged or skipped upgrades and selector-only changes run no hooks.
   If a batch fails, the wrapper skips all post-command hooks, including
   those for plugins that succeeded in the same batch.
 - The wrapper makes verified `functions/NAME.fish` files available before

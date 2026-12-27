@@ -117,6 +117,7 @@ pub(super) async fn run(args: &InstallArgs, include_upgrades: bool) -> Result<()
                     &root,
                     &mut next,
                     &mut copies,
+                    false,
                 )
                 .await
             }

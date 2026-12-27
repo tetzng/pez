@@ -36,11 +36,13 @@ pub(crate) async fn run(args: &DiffArgs) -> Result<()> {
         if let Some(plugin) = installed.get_plugin_by_repo(&repo) {
             restore_config_entry(&mut config, plugin)?;
         }
-        let Some(upgrade) = prepare_upgrade(&repo, &config, &installed, true).await? else {
+        let Some(upgrade) =
+            prepare_upgrade(&repo, &config, &installed, true, args.include_local).await?
+        else {
             continue;
         };
         let change = plan_upgrade(&upgrade, &root, &mut next, &mut copies)?;
-        let source = upgrade.repo.workdir().context("Missing preview checkout")?;
+        let source = upgrade.source_dir()?;
         let dir = repo.asset_root(source)?;
         show(args, &root, &dir, Some(upgrade.installed), change)?;
     }
