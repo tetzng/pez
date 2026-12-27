@@ -16,6 +16,7 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     case "$check" in
       "git diff") echo 'Regenerate the configuration schema and commit the resulting changes.' ;;
       "cargo run") echo 'Check the xtask build and the schema generator diagnostics.' ;;
+      "cargo doc") echo 'Check the rustdoc diagnostic and any unresolved links in the workspace.' ;;
       "cargo clippy") echo 'Check the first compiler diagnostic for this feature set.' ;;
       "cargo test") echo 'Check the build diagnostics and failed test names in the step log.' ;;
       "cargo audit") echo 'Check the advisory ID, affected dependency and fixed versions in the log.' ;;
@@ -34,6 +35,8 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
     printf '\nReproduce from the repository root.\n\n```bash\n'
     if [[ "$check" == "git diff" ]]; then
       echo 'cargo run --locked -p xtask -- gen-config-schema'
+    elif [[ "$check" == "cargo doc" ]]; then
+      printf 'RUSTDOCFLAGS=%q ' "$RUSTDOCFLAGS"
     fi
     printf -v command '%q ' "$@"
     printf '%s\n```\n' "${command% }"
