@@ -59,6 +59,7 @@ pub(crate) async fn track(
         Commands::Uninstall(args) if !args.preview.dry_run => "uninstall",
         Commands::Prune(args) if !args.preview.dry_run => "prune",
         Commands::Upgrade(args) if !args.preview.dry_run => "upgrade",
+        Commands::Install(args) if !args.preview.dry_run => "install",
         _ => return operation.await,
     };
     RESULTS

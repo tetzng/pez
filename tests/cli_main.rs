@@ -5090,6 +5090,59 @@ fn cli_removal_summaries_report_only_committed_changes() {
 }
 
 #[test]
+fn cli_install_summary_distinguishes_preparation_from_committed_work() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let one = make_local_plugin(root, "one");
+    let two = make_local_plugin(root, "two");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let args = ["install", one.to_str().unwrap(), two.to_str().unwrap()];
+    fs::write(two.join("conf.d/one.fish"), "duplicate").unwrap();
+    let blocked = run(&args);
+    assert!(!blocked.status.success());
+    let text = output_text(&blocked);
+    assert!(
+        text.contains("install  local/one  blocked  batch_aborted"),
+        "{text}"
+    );
+    assert!(
+        text.contains("install  local/two  blocked  file_conflict"),
+        "{text}"
+    );
+    assert!(!fish.join("conf.d/one.fish").exists());
+    fs::remove_file(two.join("conf.d/one.fish")).unwrap();
+    let installed = run(&args);
+    assert_success(&installed, "install");
+    assert!(output_text(&installed).contains("install  local/two  applied"));
+    fs::remove_file(fish.join("conf.d/one.fish")).unwrap();
+    let restore = run(&["install", "--offline"]);
+    assert_success(&restore, "restore");
+    let text = output_text(&restore);
+    assert!(text.contains("restore  local/one  applied"), "{text}");
+    assert!(
+        text.contains("restore  local/two  unchanged  verified"),
+        "{text}"
+    );
+    assert!(output_text(&run(&["install", "--locked"])).contains("0 applied, 2 unchanged"));
+    fs::write(
+        root.join("pez.toml"),
+        format!("plugins=[{{path='{}'}}]", one.display()),
+    )
+    .unwrap();
+    let prune = run(&["install", "--prune"]);
+    assert_success(&prune, "skip prune without cache");
+    let text = output_text(&prune);
+    assert!(
+        text.contains("prune  local/two  skipped  missing_cache"),
+        "{text}"
+    );
+    assert_success(&run(&["install", "--force", "--prune"]), "force prune");
+    assert!(!fish.join("conf.d/two.fish").exists());
+}
+
+#[test]
 fn cli_batch_uninstall_removes_every_entry() {
     for jobs in ["1", "8"] {
         let tmp = tempdir().unwrap();

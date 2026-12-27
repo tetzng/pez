@@ -5,6 +5,7 @@ use crate::{
     lock_file::{LockFile, Plugin},
     models::TargetDir,
     models::{InstallTarget, ResolvedInstallTarget},
+    outcome::Outcome,
     utils,
 };
 
@@ -46,10 +47,6 @@ async fn handle_installation(args: &InstallArgs) -> anyhow::Result<()> {
     }
     if let Some(plugins) = &args.plugins {
         install(plugins, &args.force).await?;
-        info!(
-            "\n{}All specified plugins have been installed successfully!",
-            Emoji("🎉 ", "")
-        );
     } else {
         install_all(&args.force, &args.prune)?;
     }
@@ -77,10 +74,6 @@ async fn install(targets: &[InstallTarget], force: &bool) -> anyhow::Result<()> 
         &lock_file_path,
         || add_plugins_to_config(&mut config, &config_path, targets),
     )?;
-    info!(
-        "{}All plugins have been installed successfully!",
-        Emoji("✅ ", "")
-    );
     Ok(())
 }
 
@@ -125,16 +118,24 @@ fn add_plugins_to_config(
     config_path: &path::Path,
     targets: &[InstallTarget],
 ) -> anyhow::Result<()> {
-    let mut changed = false;
+    let mut added = Vec::new();
     for target in targets {
         let resolved = target.resolve()?;
         if config.ensure_plugin_from_resolved(&resolved) {
-            changed = true;
+            added.push(resolved.plugin_repo);
         }
     }
-
-    if changed {
-        config.save(config_path)?;
+    if !added.is_empty() {
+        let result = config.save(config_path);
+        for repo in added {
+            let status = if result.is_ok() {
+                Outcome::Applied
+            } else {
+                Outcome::Failed("save_failed")
+            };
+            status.record(&repo, "configure");
+        }
+        result?;
     }
 
     Ok(())
@@ -192,6 +193,9 @@ fn check_cache_paths(
     targets: &[ResolvedInstallTarget],
     data: &path::Path,
 ) -> anyhow::Result<()> {
+    for target in targets {
+        Outcome::Blocked("batch_aborted").record(&target.plugin_repo, "install");
+    }
     let case = utils::PathCase::at(data);
     let mut paths = std::collections::HashMap::new();
     for target in targets {
@@ -239,7 +243,7 @@ async fn clone_plugins(
     pez_data_dir: &path::Path,
 ) -> anyhow::Result<Vec<PreparedInstall>> {
     let unique = unique_targets(resolved_targets)?;
-    let results = stream::iter(unique)
+    let results = stream::iter(unique.iter().cloned())
         .map(|resolved| {
             let locked = lock_file.get_plugin_by_repo(&resolved.plugin_repo).cloned();
             let data = pez_data_dir.to_owned();
@@ -261,10 +265,19 @@ async fn clone_plugins(
         .await;
 
     let mut prepared = Vec::new();
-    for result in results {
-        if let Some(plugin) = result?? {
-            prepared.push(plugin);
+    let mut first_error = None;
+    for (target, result) in unique.iter().zip(results) {
+        match result.map_err(anyhow::Error::from).and_then(|entry| entry) {
+            Ok(Some(plugin)) => prepared.push(plugin),
+            Ok(None) => Outcome::Skipped("existing_cache").record(&target.plugin_repo, "install"),
+            Err(err) => {
+                Outcome::Failed("prepare_failed").record(&target.plugin_repo, "install");
+                first_error.get_or_insert(err);
+            }
         }
+    }
+    if let Some(err) = first_error {
+        return Err(err);
     }
     Ok(prepared)
 }
@@ -417,10 +430,15 @@ fn sync_plugin_files(
         if !repos.insert(repo.as_str()) {
             anyhow::bail!("Multiple installation targets for {repo}");
         }
-        plan_entry(entry, lock_file, &root, &mut plan)?;
+        plan_entry(entry, lock_file, &root, &mut plan).inspect_err(|_| {
+            Outcome::Blocked("file_conflict").record(&entry.plugin.repo, "install")
+        })?;
         if let Some(installed) = lock_file.get_plugin_by_repo(&entry.plugin.repo) {
             previous_files.extend(installed.resolve_paths(&root));
         }
+    }
+    for entry in &prepared {
+        Outcome::Failed("apply_failed").record(&entry.plugin.repo, "install");
     }
     let original_lock = if lock_path.try_exists()? {
         Some(fs::read_to_string(lock_path)?)
@@ -470,6 +488,7 @@ fn sync_plugin_files(
         previous.commit();
     }
     for entry in &prepared {
+        Outcome::Applied.record(&entry.plugin.repo, "install");
         super::activate::report_changed(&entry.plugin.repo);
         emit_event(&entry.plugin, &utils::Event::Install)?;
     }
@@ -520,6 +539,10 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
     let fish = utils::load_fish_config_dir()?;
     let mut plan = crate::copy::CopyPlan::new(&fish, &lock);
     let mut checkouts = Vec::new();
+    let mut restoring = Vec::new();
+    for plugin in &lock.plugins {
+        Outcome::Blocked("batch_aborted").record(&plugin.repo, "restore");
+    }
     for spec in config.plugins.iter().flatten() {
         let target = spec.to_resolved()?;
         let id = &target.plugin_repo;
@@ -557,8 +580,20 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
             change.cache = entry.map(|_| data.join(id.as_str()));
             change.files = files;
             changes.push(change);
-        } else if let Some(entry) = result? {
-            checkouts.push(entry);
+        } else {
+            let entry = result
+                .inspect_err(|_| Outcome::Blocked("restore_conflict").record(id, "restore"))?;
+            if entry.is_some()
+                || plugin
+                    .files
+                    .iter()
+                    .any(|file| plan.restores(&file.get_path(&fish)))
+            {
+                restoring.push(&plugin.repo);
+            } else {
+                Outcome::Unchanged("verified").record(id, "restore");
+            }
+            checkouts.extend(entry);
         }
     }
     if args.preview.dry_run {
@@ -572,6 +607,9 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
     if checkouts.is_empty() && plan.is_empty() {
         info!("All locked files are present");
         return Ok(());
+    }
+    for id in &restoring {
+        Outcome::Failed("restore_failed").record(id, "restore");
     }
     let recovery = crate::recovery::Recovery::begin(&lock_path, "restore")?;
     let copied = plan.apply(&recovery)?;
@@ -589,6 +627,9 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
     }
     recovery.state_saved(&lock_path);
     copied.commit();
+    for id in restoring {
+        Outcome::Applied.record(id, "restore");
+    }
     info!("Restored missing files from the lockfile");
     Ok(())
 }
@@ -615,8 +656,13 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
             &pez_data_dir,
             ExistingRepoPolicy::InstallAll,
             false,
-        )? {
+        )
+        .inspect_err(|_| {
+            Outcome::Failed("prepare_failed").record(&resolved.plugin_repo, "install")
+        })? {
             prepared.push(entry);
+        } else {
+            Outcome::Skipped("existing_cache").record(&resolved.plugin_repo, "install");
         }
     }
     sync_plugin_files(
@@ -631,6 +677,9 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
 
     if !ignored_lock_file_plugins.is_empty() {
         if *prune {
+            for plugin in &ignored_lock_file_plugins {
+                Outcome::Blocked("batch_aborted").record(&plugin.repo, "prune");
+            }
             super::prune::confirm_if_empty(&config, false, super::prune::confirm_removal)?;
             lock_file.check_prune(&ignored_lock_file_plugins, &fish_config_dir, &pez_data_dir)?;
             for plugin in ignored_lock_file_plugins {
@@ -660,10 +709,12 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
                             .iter()
                             .for_each(|dest_path| info!("   - {}", dest_path.display()));
                         info!("If you want to remove these files, use the --force flag.");
+                        Outcome::Skipped("missing_cache").record(&plugin.repo, "prune");
                         continue;
                     }
                 }
 
+                Outcome::Failed("remove_failed").record(&plugin.repo, "prune");
                 let recovery = crate::recovery::Recovery::begin(&lock_file_path, "install-prune")?;
                 let staged_file_removals = utils::stage_files_for_removal(&recovery, &file_paths)?;
                 let staged_repo_removals =
@@ -684,6 +735,7 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
                 recovery.state_saved(&lock_file_path);
                 staged_file_removals.commit();
                 staged_repo_removals.commit();
+                Outcome::Applied.record(&plugin.repo, "prune");
                 emit_event(&plugin, &utils::Event::Uninstall)?;
             }
         } else {
