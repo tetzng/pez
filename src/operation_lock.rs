@@ -37,7 +37,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
             utils::load_pez_config_dir()?,
             utils::load_fish_config_dir()?,
         ],
-        Commands::List(args) if args.outdated => {
+        Commands::List(crate::cli::ListArgs { outdated: true, .. }) | Commands::Outdated { .. } => {
             let cache = utils::load_pez_data_dir()?;
             return if cache.try_exists()? {
                 let cache_lock = lock(&cache)?;

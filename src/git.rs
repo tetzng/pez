@@ -167,6 +167,15 @@ pub(crate) fn is_local_source(source: &str) -> bool {
         || source.starts_with('~')
 }
 
+#[derive(Debug)]
+pub(crate) struct MissingRef(String);
+
+impl std::fmt::Display for MissingRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 struct RefSet<'a> {
     repo: &'a git2::Repository,
     branches: &'static str,
@@ -188,12 +197,12 @@ impl RefSet<'_> {
 
     fn branch(&self, name: &str) -> anyhow::Result<String> {
         self.lookup(self.branches, name)?
-            .with_context(|| format!("Branch not found: {name}"))
+            .with_context(|| MissingRef(format!("Branch not found: {name}")))
     }
 
     fn tag(&self, name: &str) -> anyhow::Result<String> {
         self.lookup(self.tags, name)?
-            .with_context(|| format!("Tag not found: {name}"))
+            .with_context(|| MissingRef(format!("Tag not found: {name}")))
     }
 
     fn version(&self, version: &str) -> anyhow::Result<String> {
@@ -215,8 +224,9 @@ impl RefSet<'_> {
                 tags.push(name.to_owned());
             }
         }
-        let name = pick_tag_for_version(&tags, version)?
-            .with_context(|| format!("No matching branch or tag for version: {version}"))?;
+        let name = pick_tag_for_version(&tags, version)?.with_context(|| {
+            MissingRef(format!("No matching branch or tag for version: {version}"))
+        })?;
         self.tag(&name)
     }
 
@@ -244,9 +254,14 @@ fn commit_id(repo: &git2::Repository, sha: &str) -> anyhow::Result<String> {
     if !valid_commit_prefix(sha) {
         anyhow::bail!("Expected a hexadecimal commit ID with at least seven digits");
     }
-    let commit = repo
-        .find_commit_by_prefix(sha)
-        .with_context(|| format!("Failed to resolve commit '{sha}'"))?;
+    let commit = repo.find_commit_by_prefix(sha).map_err(|err| {
+        let message = format!("Failed to resolve commit '{sha}'");
+        if err.code() == git2::ErrorCode::NotFound {
+            anyhow::Error::new(err).context(MissingRef(message))
+        } else {
+            anyhow::Error::new(err).context(message)
+        }
+    })?;
     Ok(commit.id().to_string())
 }
 
