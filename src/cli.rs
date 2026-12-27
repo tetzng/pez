@@ -407,6 +407,13 @@ pub(crate) struct DiffArgs {
     #[arg(long, help = "Show only startup files in conf.d")]
     pub(crate) conf_d: bool,
 
+    #[arg(
+        long,
+        conflicts_with = "stat",
+        help = "Show added and removed public function names without code"
+    )]
+    pub(crate) functions: bool,
+
     #[arg(long, help = "Show per-file additions and deletions without code")]
     pub(crate) stat: bool,
 }

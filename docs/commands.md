@@ -769,6 +769,7 @@ pez diff --conf-d
 pez diff --stat --conf-d owner/plugin
 pez diff --install --conf-d
 pez diff --include-local local/demo
+pez diff --functions owner/plugin
 ```
 
 Use `--install` to review the files a configured install would copy, even
@@ -794,6 +795,14 @@ inspect those paths first.
 - `--conf-d` restricts the output to startup files.
 - `--stat` reports line additions and deletions per file without printing
   the code. Both options can be combined.
+- `--functions` lists removed (`-`) and added (`+`) public function
+  declarations per plugin. It compares literal names across `functions`
+  and `conf.d`, ignores names beginning with `_` and omits function bodies.
+  Moving a function between files within one plugin leaves its name unchanged.
+  Use `--conf-d` to limit the comparison to startup files. This mode requires
+  UTF-8 fish text up to 1 MiB per file and conflicts with `--stat`.
+  Static inspection can miss generated functions and report declarations
+  inside branches that never run.
 
 This output is for review. Control characters are escaped for display.
 To keep a moving branch or tag from selecting a different commit later,

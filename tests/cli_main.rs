@@ -2465,6 +2465,65 @@ fn cli_diff_reads_install_candidates_before_creating_a_lockfile() {
 }
 
 #[test]
+fn cli_diff_reports_public_functions_without_loading_code() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let source = make_local_plugin(root, "plugin");
+    let startup = source.join("conf.d/plugin.fish");
+    let functions = source.join("functions");
+    fs::create_dir(&functions).unwrap();
+    fs::write(&startup, "function moved\nend\n").unwrap();
+    let file = functions.join("before.fish");
+    fs::write(&file, "function before\nend\nfunction _helper\nend\n").unwrap();
+    fs::write(
+        root.join("pez.toml"),
+        format!("[[plugins]]\npath = '{}'\n", source.display()),
+    )
+    .unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    let preview = run(&["diff", "--install", "--functions"]);
+    assert_success(&preview, "list additions");
+    let text = String::from_utf8(preview.stdout).unwrap();
+    assert!(text.ends_with("+ before\n+ moved\n"), "{text}");
+    assert!(!fish.exists());
+    assert_success(&run(&["install"]), "install plugin");
+    let lock = root.join("pez-lock.toml");
+    let before = fs::read(&lock).unwrap();
+    fs::remove_file(&file).unwrap();
+    fs::write(&startup, "function new_hook\nend\n").unwrap();
+    let marker = root.join("called");
+    fs::write(functions.join("after.fish"), format!(
+        "touch '{}'\nfunction after\nend\nfunction moved\nend\nfunction _private\nend\neval $generated\n",
+        marker.display()
+    )).unwrap();
+    let diff = ["diff", "--functions", "--include-local"];
+    let out = run(&diff);
+    assert_success(&out, "compare public functions");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("- before\n+ after\n+ new_hook\n"), "{text}");
+    assert!(text.contains("incomplete"));
+    for hidden in ["moved", "_private", "_helper", "generated", "touch"] {
+        assert!(!text.contains(hidden), "{text}");
+    }
+    let startup = run(&["diff", "--functions", "--include-local", "--conf-d"]);
+    assert_success(&startup, "only startup declarations");
+    assert!(
+        String::from_utf8(startup.stdout)
+            .unwrap()
+            .ends_with("- moved\n+ new_hook\n")
+    );
+    assert!(!marker.exists());
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert!(!run(&["diff", "--functions", "--stat"]).status.success());
+    fs::write(functions.join("after.fish"), [0xff, 0x00]).unwrap();
+    assert!(!run(&diff).status.success());
+    fs::write(functions.join("after.fish"), "function after\nend\n").unwrap();
+    fs::write(fish.join("functions/before.fish"), "mine").unwrap();
+    assert!(!run(&diff).status.success());
+}
+
+#[test]
 fn cli_diff_reviews_only_managed_assets_without_running_them() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
