@@ -302,6 +302,8 @@ async fn prepare_upgrade<'a>(
         );
     }
     let ref_kind = target.map_or(resolver::RefKind::None, |target| target.ref_kind);
+    let switching_tags =
+        matches!(&ref_kind, resolver::RefKind::Tag(tag) if installed.switches_tag_to(tag));
     let id = plugin_repo.clone();
     let locked = installed.commit_sha.clone();
     let (repo, commit, selector, temporary) = tokio::task::spawn_blocking(move || {
@@ -311,7 +313,7 @@ async fn prepare_upgrade<'a>(
         } else { (repo, None) };
         let commit = resolve_upgrade_commit(&repo, &id, &ref_kind)?;
         if let resolver::RefKind::Tag(tag) = &ref_kind
-            && commit != locked
+            && !switching_tags && commit != locked
         {
             anyhow::bail!(
                 "Tag {tag} for {id} points to {commit}, which differs from the locked commit {locked}. Review the change and set commit to the trusted ID in pez.toml before upgrading."

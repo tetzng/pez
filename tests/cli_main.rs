@@ -6011,6 +6011,68 @@ fn cli_ambiguous_version_warns_and_keeps_branch_precedence() {
 }
 
 #[test]
+fn cli_upgrade_can_switch_between_explicit_tags() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let path = root.join("owner/plugin");
+    let old = commit_plugin(&path, "old");
+    let new = commit_plugin(&path, "new");
+    let origin = git2::Repository::open(&path).unwrap();
+    for (name, sha) in [("v1", &old), ("v2", &new)] {
+        let target = origin
+            .find_object(git2::Oid::from_str(sha).unwrap(), None)
+            .unwrap();
+        origin.tag_lightweight(name, &target, false).unwrap();
+    }
+    let url = url::Url::from_file_path(&path).unwrap();
+    let configure = |tag: &str| {
+        fs::write(
+            root.join("pez.toml"),
+            format!("[[plugins]]\nurl = '{url}'\ntag = '{tag}'\n"),
+        )
+        .unwrap()
+    };
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    let lock = root.join("pez-lock.toml");
+    configure("v1");
+    assert_success(&run(&["install"]), "install first tag");
+    let before = fs::read_to_string(&lock).unwrap();
+    configure("v2");
+    let report = run(&["outdated", "--format", "json"]);
+    assert_success(&report, "compare a different tag");
+    assert_eq!(parse_json_stdout(&report)[0]["status"], "available");
+    for args in [&["diff"][..], &["upgrade", "--dry-run"]] {
+        assert_success(&run(args), "preview the requested switch");
+    }
+    assert_eq!(fs::read_to_string(&lock).unwrap(), before);
+    let mut legacy: toml::Value = toml::from_str(&before).unwrap();
+    legacy["plugins"][0]
+        .as_table_mut()
+        .unwrap()
+        .remove("selector")
+        .unwrap();
+    let legacy = toml::to_string(&legacy).unwrap();
+    fs::write(&lock, &legacy).unwrap();
+    assert!(!run(&["upgrade"]).status.success());
+    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+    fs::write(&lock, before).unwrap();
+    for (tag, sha, content) in [("v2", &new, "new"), ("v1", &old, "old")] {
+        configure(tag);
+        assert_success(&run(&["upgrade"]), "switch to configured tag");
+        assert_success(&run(&["lock", "--check"]), "check selector and commit");
+        assert_eq!(
+            read_plugins(&lock)[0]["commit_sha"].as_str(),
+            Some(sha.as_str())
+        );
+        assert_eq!(
+            fs::read_to_string(fish.join("functions/plugin.fish")).unwrap(),
+            content
+        );
+    }
+}
+
+#[test]
 fn cli_upgrade_keeps_a_pin_when_a_tag_moves() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
