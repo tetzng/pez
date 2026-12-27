@@ -16,17 +16,20 @@ leaves the old records pointing at the new files.
    lockfile and cache. Do this before the first Fisher 5 command. Even
    `fisher --version` can convert Fisher 4 universal variables to
    `fisher_records` and erase the old per-plugin variables.
-2. Try the migration in a separate fish setup first. Copy only the reviewed
+2. On an existing Fisher 5 setup, run `pez migrate --check` after the
+   backup. Resolve warnings about missing or shared files before changing
+   either setup. A successful check covers only existing records.
+3. Try the migration in a separate fish setup first. Copy only the reviewed
    `fish_plugins` into a clean fish configuration directory. Keep its data,
    cache and install target separate from your live setup. Check the
    [directory overrides](configuration.md#locations) before continuing.
-3. Run `pez migrate --dry-run`. Compare every entry and skipped line with
+4. Run `pez migrate --dry-run`. Compare every entry and skipped line with
    `fish_plugins`. Review the [source and revision](#review-the-import)
    before applying changes.
-4. Run `pez migrate` and inspect `pez.toml`. Review startup code with
+5. Run `pez migrate` and inspect `pez.toml`. Review startup code with
    `pez diff --install --conf-d` before a first install. This can fetch
    remote code. Check that each destination has [one manager](#verify-file-ownership).
-5. In the reviewed setup, run these commands in fish.
+6. In the reviewed setup, run these commands in fish.
 
 ```fish
 pez activate fish | source
@@ -41,6 +44,13 @@ Review each warning. Persist [activation](configuration.md#hooks-and-activation)
 only after checking the startup files. Keep the previous setup backed up
 and inactive when switching. Never run `fisher list | fisher remove` on
 paths that pez now uses.
+
+A list copied to a clean setup has no inventory. This is expected there.
+Use `--dry-run` for the list. A strict check reports unknown ownership
+without records. The `--install` shortcut refuses to install while either
+directory contains `fisher_records`. Never delete records to make the
+shortcut run. The separate `pez install` step still needs your ownership
+review.
 
 ## Save a Fisher 5 backup
 

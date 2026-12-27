@@ -2830,6 +2830,99 @@ fn cli_migrate_stops_incomplete_replacements_and_installs_before_writes() {
 }
 
 #[test]
+fn cli_migrate_checks_ownership_without_writes_and_blocks_stale_installs() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = make_local_plugin(root, "example");
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    fs::create_dir(&fish).unwrap();
+    let runtime = root.join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    let list = fish.join("fish_plugins");
+    let records = fish.join("fisher_records");
+    let asset = fish.join("conf.d/example.fish");
+    let claim = format!("plugin=example file={}\n", asset.display());
+    let run = |args: &[&str], runtime: &Path| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.env("PEZ_HISTORY", "1")
+            .env("__fish_config_dir", runtime)
+            .arg("migrate")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::write(&list, "# ignored\nJorgeBucaran/Fisher\n").unwrap();
+    assert_success(&run(&["--check"], &fish), "no plugins");
+    fs::write(&list, format!("{}\n", plugin.display())).unwrap();
+    let check = || run(&["--check"], &fish);
+    let unknown = check();
+    assert!(!unknown.status.success());
+    assert!(output_text(&unknown).contains("fisher_records"));
+    for contents in ["", "plugin=SECRET", &claim] {
+        fs::write(&records, contents).unwrap();
+        for args in [
+            &["--check"][..],
+            &["--install"],
+            &["--dry-run", "--install"],
+        ] {
+            let out = run(args, &fish);
+            assert!(!out.status.success(), "{args:?}");
+            let text = output_text(&out);
+            assert!(
+                text.contains("fisher_records") && !text.contains("SECRET"),
+                "{text}"
+            );
+            assert!(!config.exists() && !data.exists() && !asset.exists());
+            assert_eq!(fs::read_to_string(&records).unwrap(), contents);
+        }
+    }
+    fs::rename(&records, runtime.join("fisher_records")).unwrap();
+    assert!(!run(&["--install"], &runtime).status.success());
+    assert!(!config.exists() && !data.exists());
+    fs::rename(runtime.join("fisher_records"), &records).unwrap();
+    fs::create_dir(fish.join("conf.d")).unwrap();
+    fs::write(&asset, "original").unwrap();
+    let healthy = check();
+    assert_success(&healthy, "read-only inventory");
+    let preview = run(&["--dry-run"], &fish);
+    assert_success(&preview, "preview before handover");
+    let guidance = output_text(&preview);
+    assert!(guidance.contains("fisher_records") && !guidance.contains("Install migrated plugins"));
+    assert!(!output_text(&healthy).contains("Next steps"));
+    assert!(!run(&["--install"], &fish).status.success());
+    assert_eq!(fs::read_to_string(&asset).unwrap(), "original");
+    fs::write(&list, "owner/name@v6\n").unwrap();
+    assert!(!check().status.success());
+    fs::write(&list, "owner/name\norg/repo//subdir\n").unwrap();
+    assert!(!check().status.success());
+    assert!(!config.exists() && !data.exists());
+
+    fs::write(&list, format!("{}\n", plugin.display())).unwrap();
+    fs::remove_file(&asset).unwrap();
+    fs::remove_file(&records).unwrap();
+    assert_success(
+        &run_pez(
+            &["install", plugin.to_str().unwrap()],
+            &config,
+            &data,
+            &fish,
+        ),
+        "simulate a shared file",
+    );
+    fs::write(&records, &claim).unwrap();
+    let shared = check();
+    assert!(!shared.status.success());
+    assert!(
+        output_text(&shared).contains("both managers"),
+        "{}",
+        output_text(&shared)
+    );
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
