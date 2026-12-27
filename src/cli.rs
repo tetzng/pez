@@ -439,6 +439,14 @@ pub(crate) struct StatusArgs {
 pub(crate) struct DoctorArgs {
     #[arg(
         long,
+        value_name = "REPO",
+        conflicts_with = "fix",
+        help = "Check one plugin and its shared destinations"
+    )]
+    pub(crate) plugin: Option<PluginRepo>,
+
+    #[arg(
+        long,
         conflicts_with = "fix",
         help = "Print a shareable JSON summary without paths or check details"
     )]

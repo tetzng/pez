@@ -744,8 +744,8 @@ the entire lockfile unchanged.
 ## doctor
 
 ```sh
-pez doctor [--format json] [--strict]
-pez doctor --report [--strict]
+pez doctor [--plugin owner/plugin] [--format json] [--strict]
+pez doctor --report [--plugin owner/plugin] [--strict]
 pez doctor --fix [--apply] [--format json]
 ```
 
@@ -789,6 +789,29 @@ has a `name`, a `status` (`ok`, `warn`, or `error`), and `details`.
 By default, a completed report exits successfully even when it lists problems.
 With `--strict`, pez prints the same report and then exits with a nonzero status
 if any check reports a warning or error.
+
+### Check a single plugin
+
+```sh
+pez doctor --plugin owner/plugin --strict
+pez doctor --plugin local/example --format json
+```
+
+Use a repository ID from `pez list`, including its host when present.
+`--plugin` limits configuration drift, cache, integrity and theme checks to
+that plugin. It still checks other lock entries for overlapping cache paths
+and shared destinations. Fisher ownership checks include claims on a
+directory containing a selected file. Other plugins' missing files and
+cache errors do not affect this result.
+
+File parsing, recovery state, fish startup, install layout and unreadable
+Fisher records still matter for the whole setup. A plugin in only one state
+file raises a warning. If neither file identifies the plugin, the command
+prints a diagnostic and exits unsuccessfully even without `--strict`.
+
+You can combine `--plugin` with `--report`. The shared report omits the
+repository ID. Repairs affect the entire setup, so `--plugin` conflicts
+with `--fix`.
 
 ### Share a diagnostic summary
 

@@ -69,6 +69,7 @@ pub(crate) fn ownership_issues(
     contents: &str,
     target: &Path,
     lock: Option<&LockFile>,
+    shared_only: bool,
 ) -> Result<Vec<String>> {
     let case = utils::PathCase::at(target);
     let mut owners = HashMap::new();
@@ -88,11 +89,11 @@ pub(crate) fn ownership_issues(
     }
     let (paths, outside) = inventory(contents, target)?;
     let mut issues = Vec::new();
-    if outside > 0 {
+    if outside > 0 && !shared_only {
         issues.push(format!(
             "{outside} recorded paths outside the install target were not checked"
         ));
-    } else if paths.is_empty() {
+    } else if outside == 0 && paths.is_empty() {
         issues.push("empty fisher_records. File ownership is unknown".to_owned());
     }
     for path in paths {
@@ -103,6 +104,8 @@ pub(crate) fn ownership_issues(
             for owner in repos {
                 issues.push(format!("listed by both managers: {label} (pez: {owner})"));
             }
+        } else if shared_only {
+            continue;
         }
         utils::check_managed_path(target, &path)?;
         match fs::symlink_metadata(&path) {

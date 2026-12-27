@@ -3,7 +3,12 @@ use crate::lock_file::LockFile;
 
 use std::{fs, io, path::Path};
 
-pub(super) fn check(runtime: &Path, target: &Path, lock: Option<&LockFile>) -> Option<DoctorCheck> {
+pub(super) fn check(
+    runtime: &Path,
+    target: &Path,
+    lock: Option<&LockFile>,
+    shared_only: bool,
+) -> Option<DoctorCheck> {
     let records = runtime.join("fisher_records");
     let metadata = match fs::symlink_metadata(&records) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -23,8 +28,12 @@ pub(super) fn check(runtime: &Path, target: &Path, lock: Option<&LockFile>) -> O
         .ok()
         .filter(|m| m.is_file())
         .and_then(|_| fs::read_to_string(&records).ok())
-        .map(|contents| crate::fisher::ownership_issues(&contents, target, lock));
+        .map(|contents| crate::fisher::ownership_issues(&contents, target, lock, shared_only));
     let (status, details) = match report {
+        Some(Ok(issues)) if issues.is_empty() && shared_only => (
+            "ok",
+            "no shared Fisher paths detected for this plugin".to_owned(),
+        ),
         Some(Ok(issues)) if issues.is_empty() => (
             "ok",
             "no missing or shared fisher files detected in the install target".to_owned(),

@@ -3,7 +3,7 @@ mod fisher;
 use crate::{
     cli, git,
     lock_file::{FileStatus, LockFile},
-    models::TargetDir,
+    models::{PluginRepo, TargetDir},
     utils,
 };
 use serde_derive::Serialize;
@@ -40,7 +40,7 @@ pub(crate) async fn repair(args: &cli::DoctorArgs) -> anyhow::Result<()> {
 }
 
 pub(crate) fn run(args: &cli::DoctorArgs) -> anyhow::Result<Vec<DoctorCheck>> {
-    let checks = collect_checks()?;
+    let checks = collect_checks(args.plugin.as_ref())?;
 
     match (args.report, &args.format) {
         (true, _) => {
@@ -71,6 +71,12 @@ pub(crate) fn run(args: &cli::DoctorArgs) -> anyhow::Result<Vec<DoctorCheck>> {
         }
     }
 
+    if checks
+        .iter()
+        .any(|check| check.name == "plugin" && check.status == "error")
+    {
+        anyhow::bail!("Could not find the requested plugin in the configuration or lockfile");
+    }
     if args.strict && checks.iter().any(|check| check.status != "ok") {
         anyhow::bail!("pez doctor reported warnings or errors");
     }
@@ -96,10 +102,76 @@ fn check_file<T>(
     )
 }
 
-fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
-    let (config_check, config) = check_file("config", utils::load_optional_config());
-    let (lock_check, lock) = check_file("lock_file", utils::load_optional_lock_file());
+fn plugin_check(repo: &PluginRepo, configured: bool, installed: bool) -> DoctorCheck {
+    let (status, details) = match (configured, installed) {
+        (true, true) => ("ok", repo.to_string()),
+        (true, false) => ("warn", format!("Missing lock entry for {repo}")),
+        (false, true) => (
+            "warn",
+            format!("No matching configuration entry for {repo}"),
+        ),
+        (false, false) => ("error", format!("No matching plugin for {repo}")),
+    };
+    DoctorCheck {
+        name: "plugin",
+        status,
+        details,
+    }
+}
+
+fn retain_plugin(
+    lock: &mut LockFile,
+    repo: &PluginRepo,
+    root: &path::Path,
+) -> HashSet<path::PathBuf> {
+    let case = utils::PathCase::at(root);
+    let mut other_paths = HashSet::new();
+    lock.plugins.retain(|plugin| {
+        if &plugin.repo == repo {
+            return true;
+        }
+        other_paths.extend(
+            plugin
+                .files
+                .iter()
+                .map(|file| case.key(&file.get_path(root))),
+        );
+        false
+    });
+    other_paths
+}
+
+fn collect_checks(only: Option<&PluginRepo>) -> anyhow::Result<Vec<DoctorCheck>> {
+    let (config_check, mut config) = check_file("config", utils::load_optional_config());
+    let (lock_check, mut lock) = check_file("lock_file", utils::load_optional_lock_file());
     let mut checks = vec![config_check, lock_check];
+    let fish_config_dir = utils::load_fish_config_dir()?;
+    let pez_data_dir = utils::load_pez_data_dir()?;
+    let mut other_paths = HashSet::new();
+    if let Some(repo) = only {
+        let configured = config
+            .as_mut()
+            .and_then(|cfg| cfg.plugins.as_mut())
+            .is_some_and(|specs| {
+                specs.retain(|spec| spec.get_plugin_repo().as_ref().ok() == Some(repo));
+                !specs.is_empty()
+            });
+        let installed = lock.as_ref().is_some_and(|l| l.contains_repo(repo));
+        checks.push(plugin_check(repo, configured, installed));
+        if !configured && !installed {
+            return Ok(checks);
+        }
+        if let Some(lock) = &mut lock {
+            if let Err(err) = lock.check_cache_path(repo, utils::PathCase::at(&pez_data_dir)) {
+                checks.push(DoctorCheck {
+                    name: "cache_paths",
+                    status: "error",
+                    details: err.to_string(),
+                });
+            }
+            other_paths = retain_plugin(lock, repo, &fish_config_dir);
+        }
+    }
     if let (Some(config), Some(lock)) = (config, &lock) {
         let result = lock.check_config(&config);
         checks.push(DoctorCheck {
@@ -119,7 +191,6 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
         });
     }
 
-    let fish_config_dir = utils::load_fish_config_dir()?;
     checks.push(DoctorCheck {
         name: "fish_config_dir",
         status: if fish_config_dir.exists() {
@@ -130,10 +201,10 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
         details: fish_config_dir.display().to_string(),
     });
 
-    let pez_data_dir = utils::load_pez_data_dir()?;
-    let no_remote_plugins = lock
-        .as_ref()
-        .is_some_and(|lock| lock.plugins.iter().all(|p| git::is_local_source(&p.source)));
+    let no_remote_plugins = lock.as_ref().is_some_and(|lock| {
+        (only.is_none() || !lock.plugins.is_empty())
+            && lock.plugins.iter().all(|p| git::is_local_source(&p.source))
+    });
     checks.push(DoctorCheck {
         name: "pez_data_dir",
         status: if no_remote_plugins || pez_data_dir.is_dir() {
@@ -155,11 +226,19 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
     checks.push(activate_check);
     checks.push(check_event_hook_readiness(activation_enabled));
     checks.push(check_install_layout(&fish_config_dir));
-    if let Some(check) = fisher::check(&fish_runtime_config_dir, &fish_config_dir, lock.as_ref()) {
+    let check_files = only.is_none() || lock.as_ref().is_some_and(|lock| !lock.plugins.is_empty());
+    if check_files
+        && let Some(check) = fisher::check(
+            &fish_runtime_config_dir,
+            &fish_config_dir,
+            lock.as_ref(),
+            only.is_some(),
+        )
+    {
         checks.push(check);
     }
 
-    if let Some(lock_file) = lock {
+    if check_files && let Some(lock_file) = lock {
         let mut issues = Vec::new();
         let mut invalid = false;
         for plugin in &lock_file.plugins {
@@ -187,14 +266,21 @@ fn collect_checks() -> anyhow::Result<Vec<DoctorCheck>> {
             },
         });
 
-        checks.extend(check_tracked_files(&lock_file, &fish_config_dir));
+        checks.extend(check_tracked_files(
+            &lock_file,
+            &fish_config_dir,
+            other_paths,
+        ));
     }
 
     Ok(checks)
 }
 
-fn check_tracked_files(lock: &LockFile, root: &path::Path) -> [DoctorCheck; 4] {
-    let mut paths = HashSet::new();
+fn check_tracked_files(
+    lock: &LockFile,
+    root: &path::Path,
+    mut paths: HashSet<path::PathBuf>,
+) -> [DoctorCheck; 4] {
     let case = utils::PathCase::at(root);
     let mut duplicates = Vec::new();
     let mut issues = Vec::new();
@@ -539,7 +625,7 @@ mod tests {
         });
 
         with_env(&env, || {
-            let checks = collect_checks().unwrap();
+            let checks = collect_checks(None).unwrap();
             let statuses = status_map(checks);
             assert_eq!(statuses.get("config"), Some(&"ok"));
             assert_eq!(statuses.get("lock_file"), Some(&"ok"));
@@ -557,7 +643,7 @@ mod tests {
         env.setup_config(config::init());
 
         with_env(&env, || {
-            let statuses = status_map(collect_checks().unwrap());
+            let statuses = status_map(collect_checks(None).unwrap());
             assert_eq!(statuses.get("activate_configured"), Some(&"warn"));
             assert_eq!(statuses.get("event_hook_readiness"), Some(&"warn"));
             assert_eq!(statuses.get("install_layout"), Some(&"ok"));
@@ -575,7 +661,7 @@ mod tests {
         .unwrap();
 
         with_env(&env, || {
-            let statuses = status_map(collect_checks().unwrap());
+            let statuses = status_map(collect_checks(None).unwrap());
             assert_eq!(statuses.get("activate_configured"), Some(&"ok"));
             assert_eq!(statuses.get("event_hook_readiness"), Some(&"ok"));
         });
@@ -594,7 +680,7 @@ mod tests {
         std::fs::create_dir_all(&target_dir).unwrap();
 
         with_env_and_target_dir(&env, &target_dir, || {
-            let statuses = status_map(collect_checks().unwrap());
+            let statuses = status_map(collect_checks(None).unwrap());
             assert_eq!(statuses.get("activate_configured"), Some(&"ok"));
             assert_eq!(statuses.get("event_hook_readiness"), Some(&"ok"));
         });
@@ -607,7 +693,7 @@ mod tests {
         std::fs::write(env.fish_config_dir.join("functions"), "not a directory").unwrap();
 
         with_env(&env, || {
-            let statuses = status_map(collect_checks().unwrap());
+            let statuses = status_map(collect_checks(None).unwrap());
             assert_eq!(statuses.get("install_layout"), Some(&"warn"));
         });
     }
@@ -638,7 +724,7 @@ mod tests {
         });
 
         with_env(&env, || {
-            let statuses = status_map(collect_checks().unwrap());
+            let statuses = status_map(collect_checks(None).unwrap());
             assert_eq!(statuses.get("theme_assets"), Some(&"warn"));
         });
     }
@@ -729,6 +815,7 @@ mod tests {
 
         with_env(&env, || {
             let args = cli::DoctorArgs {
+                plugin: None,
                 report: false,
                 format: None,
                 strict: false,
