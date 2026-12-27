@@ -323,6 +323,10 @@ pub(crate) fn copy_and_hash(
 }
 
 impl Plugin {
+    pub(crate) fn switches_tag_to(&self, tag: &str) -> bool {
+        matches!(&self.selector, Some(crate::resolver::RefKind::Tag(old)) if old != tag)
+    }
+
     pub(crate) fn event_argument(&self) -> String {
         use crate::resolver::RefKind;
         let id = self.repo.as_str();

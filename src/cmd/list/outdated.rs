@@ -73,7 +73,10 @@ impl<'a> Row<'a> {
         })?;
         let changed = latest != plugin.commit_sha;
         self.latest = Some(latest);
-        if changed && matches!(kind, resolver::RefKind::Tag(_)) {
+        if changed
+            && let resolver::RefKind::Tag(tag) = kind
+            && !plugin.switches_tag_to(tag)
+        {
             return Err(("blocked", "tag_changed"));
         }
         if changed {

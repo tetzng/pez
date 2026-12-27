@@ -660,10 +660,13 @@ Rules:
   the locked commit. Run `pez status` to inspect a mismatch.
 - `version`, `branch`, `tag`, and `commit` selectors in `pez.toml` are
   respected.
-- If an explicit `tag` points to a different commit than the lockfile,
-  `list --outdated --format json` shows both IDs and `upgrade` stops for that
-  plugin. The lockfile records the commit but cannot tell a moved tag from a
-  change to the configured tag. Verify the new commit with the maintainer.
+- To switch from one recorded tag to another, change `tag` in `pez.toml`
+  (for example, from `v1` to `v2`). Review `pez outdated` and `pez diff`,
+  then run `pez upgrade owner/plugin`. The same steps work for a downgrade.
+- If the same tag now points to a different commit, or the lockfile has
+  no previous tag to compare, `upgrade` stops on a commit change.
+  `list --outdated --format json` shows both IDs. Verify the new commit with
+  the maintainer.
   To accept it, replace `tag` with `commit` and the verified full ID in
   `pez.toml`, then run `pez upgrade` again. A forced reinstall resolves
   the configured source afresh, so review the tag before using `--force`.
@@ -891,7 +894,7 @@ checkout, installed files, configuration and lockfile unchanged.
 | `current` | The selected revision and selector match the lock. |
 | `available` | The revision differs, or only the selector changed (`selector_changed`). Review with `pez diff` before upgrading. |
 | `skipped` | A local plugin needs no remote check (`local_source`). For `missing_cache`, restore the cache before retrying. |
-| `blocked` | The source or cache failed validation, or an explicit tag points to a different commit (`tag_changed`). Review both IDs before changing a pin. |
+| `blocked` | The source or cache failed validation, or a tag changed commits without an explicit switch between tags (`tag_changed`). Review both IDs before changing a pin. |
 | `failed` | The requested revision was not found (`missing_ref`) or another fetch or lookup error occurred (`resolution_failed`). |
 
 An available update or a local plugin is a successful check. Missing caches,
