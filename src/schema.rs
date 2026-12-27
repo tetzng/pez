@@ -67,6 +67,11 @@ fn remove_plugin_spec_definition(root: &mut serde_json::Map<String, Value>, cont
 }
 
 fn plugin_spec_schema() -> Value {
+    let segment = "[A-Za-z0-9_.-]*[A-Za-z0-9_-]";
+    let directory = format!("{segment}(?:/{segment})*");
+    let repository = format!(
+        "^(?:[A-Za-z0-9.-]+/|git[.]sr[.]ht/~|gitlab[.]com/(?:{segment}/)+)?{segment}/{segment}(?://{directory})?$"
+    );
     let selector_required = json!({
         "anyOf": [
             { "required": ["version"] },
@@ -87,7 +92,7 @@ fn plugin_spec_schema() -> Value {
             "name": { "type": "string" },
             "repo": {
                 "type": "string",
-                "pattern": "^(?:[A-Za-z0-9.-]+/|gitlab[.]com/(?:[A-Za-z0-9_.-]*[A-Za-z0-9_-]/)+)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?://[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*)?$"
+                "pattern": repository
             },
             "url": { "type": "string" },
             "path": {
@@ -96,11 +101,11 @@ fn plugin_spec_schema() -> Value {
             },
             "subdir": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*$"
+                "pattern": format!("^{directory}$")
             },
             "local_id": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-]$"
+                "pattern": format!("^{segment}$")
             },
             "version": { "type": "string" },
             "include_prereleases": { "type": "boolean" },

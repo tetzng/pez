@@ -754,6 +754,32 @@ mod tests {
     }
 
     #[test]
+    fn sourcehut_owners_retain_the_tilde_on_supported_transports() {
+        let id = "git.sr.ht/~owner/plugin";
+        for raw in [
+            id,
+            "https://git.sr.ht/~owner/plugin",
+            "git@git.sr.ht:~owner/plugin",
+            "ssh://git@git.sr.ht/~owner/plugin",
+        ] {
+            let target = InstallTarget::from_raw(raw).resolve().unwrap();
+            assert_eq!(target.plugin_repo.as_str(), id);
+            assert_eq!(
+                target.plugin_repo.default_remote_source(),
+                format!("https://{id}")
+            );
+        }
+        for invalid in [
+            "git.sr.ht/~/plugin",
+            "git.sr.ht/~../repo",
+            "example.org/~owner/plugin",
+            "~owner/plugin",
+        ] {
+            assert!(invalid.parse::<PluginRepo>().is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn nested_gitlab_ids_are_opt_in_and_validate_every_segment() {
         let id = "gitlab.com/group/team/subgroup/repo";
         let target = InstallTarget::from_raw(format!("{id}@branch:main"))

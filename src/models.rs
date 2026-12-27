@@ -79,7 +79,12 @@ impl PluginRepo {
             return Err("Nested groups require a gitlab.com repository ID".to_owned());
         }
         for segment in owner.split('/') {
-            validate_repo_segment(segment)
+            let name = if host.as_deref() == Some("git.sr.ht") {
+                segment.strip_prefix('~').unwrap_or(segment)
+            } else {
+                segment
+            };
+            validate_repo_segment(name)
                 .map_err(|e| format!("Invalid owner segment '{segment}': {e}"))?;
         }
         validate_repo_segment(&repo).map_err(|e| format!("Invalid repo segment '{repo}': {e}"))?;

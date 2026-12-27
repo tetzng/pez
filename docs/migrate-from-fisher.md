@@ -154,7 +154,7 @@ before restoring anything.
 | `gitlab.com/group/team/repo` | Keep the shorthand to preserve all groups in the ID. Full URLs have different IDs as described below. |
 | `git@host:group/team/repo.git` | Check [SSH path handling](#ssh-paths) before changing the URL form. |
 | `owner/repo//fish` | Keep the [subdirectory](configuration.md#plugin-subdirectories) in the shorthand ID. Review the files under that directory before installing. |
-| `git.sr.ht/~owner/repo` | Use a reviewed local checkout. The owner segment contains a character outside the supported repository names. |
+| `git.sr.ht/~owner/repo` | Keep the tilde in the owner. The shorthand uses HTTPS. For SSH, preserve the original SCP-style address. |
 | `~/plugins/example` | Check the expanded path and directory name. Maintain the checkout yourself. `pez upgrade` skips local paths. |
 
 A full URL keeps the complete Git path. The repository ID uses the host
