@@ -236,6 +236,35 @@ Locked and offline installs use `restore`. Already verified entries are
 `unchanged`. With `--prune`, removals appear separately so a later error
 still leaves the successful install visible.
 
+### Execution reports
+
+```sh
+pez install --json
+pez upgrade --json owner/plugin
+pez uninstall --dry-run --json owner/plugin
+pez prune --dry-run --json
+```
+
+For `install`, `upgrade`, `uninstall` and `prune`, **`--json` alone runs
+the command**. Add `--dry-run` for a preview. The preview has the same
+format as `--dry-run --format json`. Using `--format json` alone still
+fails before making changes.
+
+An actual run writes one JSON object to stdout, including when some actions
+fail. Read the exit code and `success` before using the results. Diagnostics,
+confirmation prompts and hook output go to stderr.
+
+- `operation` identifies the command. `success` tracks its exit status.
+- `summary` counts `applied`, `unchanged`, `skipped`, `blocked` and `failed`
+  actions. Skipped work alone can still produce a successful exit.
+- `results` contains one entry per `repo` and `action`, sorted by those keys.
+  Each entry has a `status` and a short `reason` or `null`. A command can
+  fail before identifying any plugins. In that case the list is empty.
+
+Usage errors and startup failures can exit before a report is available.
+Reload an older [fish wrapper](#activate) with `pez activate fish | source`
+to receive JSON and installation events together.
+
 ### Preview an install
 
 ```sh
@@ -341,7 +370,8 @@ Install behavior:
 
 ## uninstall
 
-After an actual uninstall or [prune](#prune), stderr lists the outcome of
+Use `--json` for an [execution report](#execution-reports).
+By default, after an actual uninstall or [prune](#prune), stderr lists the outcome of
 each removal and totals for the batch. A removal counts as `applied` after
 the state is saved. A missing cache can leave an uninstall `blocked` or a
 prune `skipped`. Staging and persistence errors can leave work `failed`.
@@ -440,7 +470,8 @@ Rules:
 - If an upgrade fails, pez keeps successful upgrades and exits with an error
   after processing the other plugins.
 
-The stderr summary counts actions per repository. `configure` records a
+Use `--json` for an [execution report](#execution-reports).
+The default stderr summary counts actions per repository. `configure` records a
 restored entry separately, even if a later upgrade is blocked. An upgrade
 is `applied` when the installed revision or recorded selector changes,
 `unchanged` if both already match, or `skipped` for a local plugin or
@@ -592,7 +623,8 @@ never substitutes the default branch for an explicit branch, tag or commit.
 
 ## prune
 
-Actual runs include a [removal summary](#uninstall), even when some caches are missing.
+Actual runs include a [removal summary](#uninstall), even when some caches
+are missing. Use `--json` for an [execution report](#execution-reports).
 
 ```sh
 pez prune [OPTIONS]

@@ -73,7 +73,11 @@ fn cli_no_hooks_suppresses_fish_for_just_one_command() {
     let root = tmp.path();
     let plugin = make_local_plugin(root, "test-plugin");
     let stub = root.join("fish");
-    fs::write(&stub, "#!/bin/sh\nprintf '%s\\n' \"$@\" >> \"$HOOK_LOG\"\n").unwrap();
+    fs::write(
+        &stub,
+        "#!/bin/sh\necho HOOK_OUTPUT\nprintf '%s\\n' \"$@\" >> \"$HOOK_LOG\"\n",
+    )
+    .unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
     let log = root.join("events");
     let run = |args: &[&str]| {
@@ -97,10 +101,10 @@ fn cli_no_hooks_suppresses_fish_for_just_one_command() {
     );
     assert!(!log.exists());
     assert!(root.join("target/conf.d/test-plugin.fish").exists());
-    assert_success(
-        &run(&["uninstall", "--force", "local/test-plugin"]),
-        "normal uninstall",
-    );
+    let out = run(&["uninstall", "--force", "--json", "local/test-plugin"]);
+    assert_success(&out, "normal uninstall");
+    assert_eq!(parse_json_stdout(&out)["success"], true);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("HOOK_OUTPUT"));
     assert!(
         fs::read_to_string(log)
             .unwrap()
@@ -5140,6 +5144,75 @@ fn cli_install_summary_distinguishes_preparation_from_committed_work() {
     );
     assert_success(&run(&["install", "--force", "--prune"]), "force prune");
     assert!(!fish.join("conf.d/two.fish").exists());
+}
+
+#[test]
+fn cli_json_outcomes_preserve_failure_status_and_preview_safety() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let plugin = make_local_plugin(root, "demo");
+    let source = plugin.to_str().unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("target"));
+    let invalid = run(&["install", "--format", "json", source]);
+    assert!(!invalid.status.success());
+    let preview = run(&["install", "--dry-run", "--json", source]);
+    assert_success(&preview, "preview");
+    assert_eq!(
+        parse_json_stdout(&preview),
+        parse_json_stdout(&run(&["install", "--dry-run", "--format", "json", source]))
+    );
+    assert!(!root.join("pez.toml").exists());
+    let mut stale = pez_command();
+    apply_test_env(&mut stale, root, &root.join("data"), &root.join("target"));
+    let failure = stale
+        .env("PEZ_SUPPRESS_EMIT", "fish-v1")
+        .args(["install", "--json", source])
+        .output()
+        .unwrap();
+    assert!(!failure.status.success());
+    assert_eq!(parse_json_stdout(&failure)["success"], false);
+    assert!(output_text(&failure).contains("pez activate fish"));
+    assert!(!root.join("pez.toml").exists());
+    let out = run(&["install", "--json", source]);
+    assert_success(&out, "actual install");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains(source));
+    let report = parse_json_stdout(&out);
+    assert_eq!(report["operation"], "install");
+    assert_eq!(report["success"], true);
+    assert_eq!(report["summary"]["applied"], 2);
+    assert_eq!(report["results"][0]["action"], "configure");
+    assert_eq!(report["results"][1]["action"], "install");
+    assert_eq!(report["results"][1]["repo"], "local/demo");
+    let upgrade = run(&["upgrade", "--json", "--quiet"]);
+    assert_success(&upgrade, "local skip");
+    assert_eq!(
+        parse_json_stdout(&upgrade)["results"][0]["reason"],
+        "local_source"
+    );
+    let fail = run(&[
+        "uninstall",
+        "--force",
+        "--json",
+        "local/demo",
+        "local/missing",
+    ]);
+    assert!(!fail.status.success());
+    let report = parse_json_stdout(&fail);
+    assert_eq!(report["success"], false);
+    assert_eq!(report["summary"]["applied"], 1);
+    assert_eq!(report["summary"]["blocked"], 1);
+    assert_eq!(report["results"][0]["status"], "applied");
+    assert_eq!(report["results"][1]["reason"], "not_installed");
+    assert!(!root.join("target/conf.d/demo.fish").exists());
+    let prune = run(&["prune", "--yes", "--json"]);
+    assert_success(&prune, "empty prune");
+    assert_eq!(parse_json_stdout(&prune)["results"], serde_json::json!([]));
+    fs::write(root.join("pez.toml"), "secret = 'PRIVATE'").unwrap();
+    let bad = run(&["install", "--json"]);
+    assert!(!bad.status.success());
+    assert_eq!(parse_json_stdout(&bad)["success"], false);
+    assert_eq!(parse_json_stdout(&bad)["results"], serde_json::json!([]));
+    assert!(!output_text(&bad).contains("PRIVATE"));
 }
 
 #[test]

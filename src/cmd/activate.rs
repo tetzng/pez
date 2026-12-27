@@ -11,14 +11,17 @@ pub(crate) fn run_fish() -> String {
 pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     use std::io::Write;
     if !crate::hooks_disabled()
-        && std::env::var("PEZ_SUPPRESS_EMIT").as_deref() == Ok("fish-v1")
+        && matches!(
+            std::env::var("PEZ_SUPPRESS_EMIT").as_deref(),
+            Ok("fish-v1" | "fish-v2")
+        )
         && let Err(err) = write!(std::io::stdout().lock(), "pez:changed:{repo}\0")
     {
         tracing::warn!("Failed to report a change to fish: {err}");
     }
 }
 
-const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-2");
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-3");
 
 pub(super) enum FishWrapper {
     Active,
@@ -103,7 +106,7 @@ if not set -q __pez_activate_version
         if test "$subcmd" = uninstall
             set -a lookup $argv[2..-1]
             set -l input /dev/null
-            if not argparse v/verbose q/quiet jobs= f/force stdin no-hooks dry-run format= -- $argv[2..-1] 2>/dev/null
+            if not argparse v/verbose q/quiet jobs= f/force stdin no-hooks dry-run json format= -- $argv[2..-1] 2>/dev/null
                 or set -q _flag_no_hooks
                 or set -q _flag_dry_run
                 command pez $args
@@ -117,7 +120,12 @@ if not set -q __pez_activate_version
                     return 1
                 end
             end
-            __pez_fish_source_and_emit uninstall (command pez $lookup < "$input" 2>/dev/null | string split0)
+            set -l paths (command pez $lookup < "$input" 2>/dev/null | string split0)
+            if set -q _flag_json
+                __pez_fish_source_and_emit uninstall $paths >&2
+            else
+                __pez_fish_source_and_emit uninstall $paths
+            end
             PEZ_SUPPRESS_EMIT=1 command pez $args < "$input"
             set -l exit_status $status
             if test "$input" != /dev/null
@@ -126,7 +134,7 @@ if not set -q __pez_activate_version
             return $exit_status
         end
 
-        set -l output (PEZ_SUPPRESS_EMIT=fish-v1 command pez $args | string split0)
+        set -l output (PEZ_SUPPRESS_EMIT=fish-v2 command pez $args | string split0)
         set -l result $pipestatus[1]
         set -q output[1]
         or return $result
@@ -134,6 +142,10 @@ if not set -q __pez_activate_version
         if not set -q changed[1]
             printf '%s' $output
             return $result
+        end
+        set -l response (string match -rv '^pez:changed:' -- $output)
+        if set -q response[1]
+            printf '%s' $response
         end
         if test $result -ne 0
             return $result
@@ -143,7 +155,12 @@ if not set -q __pez_activate_version
         if test "$subcmd" = upgrade
             set phase update
         end
-        __pez_fish_source_and_emit $phase (command pez $lookup -- $changed | string split0)
+        set -l paths (command pez $lookup -- $changed | string split0)
+        if set -q response[1]
+            __pez_fish_source_and_emit $phase $paths >&2
+        else
+            __pez_fish_source_and_emit $phase $paths
+        end
         return 0
     end
 end

@@ -23,6 +23,7 @@ pub(crate) async fn repair(args: &cli::DoctorArgs) -> anyhow::Result<()> {
         offline: true,
         preview: cli::PreviewArgs {
             dry_run: !args.apply,
+            json: false,
             format: if args.apply {
                 None
             } else {

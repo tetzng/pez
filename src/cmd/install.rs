@@ -22,6 +22,7 @@ pub(crate) async fn plan(format: Option<crate::cli::ReportFormat>) -> anyhow::Re
     let args = InstallArgs {
         preview: crate::cli::PreviewArgs {
             dry_run: true,
+            json: false,
             format,
         },
         prune: true,

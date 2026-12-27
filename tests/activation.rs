@@ -70,6 +70,26 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         assert!(!home.join("extra-shell").exists(), "{command} spawned fish");
     };
 
+    let noisy = home.join("my plugins/noisy/conf.d");
+    fs::create_dir_all(&noisy).unwrap();
+    fs::write(
+        noisy.join("noisy.fish"),
+        "echo HOOK_OUTPUT\nset -ga hooks noisy\n",
+    )
+    .unwrap();
+    for command in [
+        "install --json './my plugins/noisy'",
+        "uninstall --json --force local/noisy",
+    ] {
+        check(
+            &format!("pez {command} >out.json; test $status -eq 0"),
+            0,
+            "noisy",
+        );
+        let report: serde_json::Value =
+            serde_json::from_slice(&fs::read(home.join("out.json")).unwrap()).unwrap();
+        assert_eq!(report["success"], true);
+    }
     check("pez activate fish --check", 0, "");
     check("command pez activate fish --check", 1, "");
     check(
@@ -242,7 +262,16 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     check("pez upgrade", 0, "second update-0");
     check("pez upgrade owner/remote", 0, "");
     commit("third");
-    check("pez upgrade owner/remote local/missing", 1, "");
+    check(
+        "pez upgrade --json owner/remote local/missing >partial.json; test $status -eq 1",
+        0,
+        "",
+    );
+    let partial: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join("partial.json")).unwrap()).unwrap();
+    assert_eq!(partial["success"], false);
+    assert_eq!(partial["summary"]["applied"], 1);
+    assert_eq!(partial["summary"]["blocked"], 1);
     check("pez upgrade owner/remote", 0, "");
     commit("fourth");
     check("pez upgrade --no-hooks owner/remote", 0, "");
