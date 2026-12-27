@@ -262,31 +262,6 @@ impl LockFile {
         }
         Ok(())
     }
-
-    pub(crate) fn paths_for_repos(
-        &self,
-        repos: &[PluginRepo],
-        config_dir: &path::Path,
-        dir_filter: Option<&TargetDir>,
-        verified_only: bool,
-    ) -> anyhow::Result<Vec<path::PathBuf>> {
-        let mut out = Vec::new();
-        for repo in repos {
-            let plugin = self
-                .get_plugin_by_repo(repo)
-                .ok_or_else(|| anyhow!("Plugin is not installed: {}", repo.as_str()))?;
-            for file in &plugin.files {
-                if dir_filter.is_some_and(|dir| dir != &file.dir) {
-                    continue;
-                }
-                if verified_only && !matches!(file.status(config_dir), Ok(FileStatus::Verified)) {
-                    continue;
-                }
-                out.push(file.get_path(config_dir));
-            }
-        }
-        Ok(out)
-    }
 }
 
 pub(crate) const AUTO_GENERATED_COMMENT: &str =
@@ -347,6 +322,42 @@ pub(crate) fn copy_and_hash(
 }
 
 impl Plugin {
+    pub(crate) fn event_argument(&self) -> String {
+        use crate::resolver::RefKind;
+        let id = self.repo.as_str();
+        if crate::git::is_local_source(&self.source) {
+            let source = path::Path::new(&self.source);
+            if !source.is_absolute() || self.source.contains('\0') {
+                return id;
+            }
+            if let Some(home) = std::env::var_os("HOME")
+                && !home.is_empty()
+                && let Ok(relative) = source.strip_prefix(home)
+            {
+                return path::Path::new("~")
+                    .join(relative)
+                    .to_string_lossy()
+                    .into_owned();
+            }
+            return self.source.clone();
+        }
+        let version = match &self.selector {
+            None | Some(RefKind::None) => return id,
+            Some(RefKind::Latest) => "latest",
+            Some(
+                RefKind::Tag(v)
+                | RefKind::Branch(v)
+                | RefKind::Version(v)
+                | RefKind::VersionWithPrereleases(v)
+                | RefKind::Commit(v),
+            ) => v,
+        };
+        if version.is_empty() || version.chars().any(char::is_control) {
+            return id;
+        }
+        format!("{id}@{version}")
+    }
+
     pub(crate) fn asset_digest(&self) -> anyhow::Result<String> {
         let mut entries = Vec::with_capacity(self.files.len());
         for file in &self.files {
@@ -519,6 +530,28 @@ mod tests {
             selector: None,
             metadata: Default::default(),
             files: vec![],
+        }
+    }
+
+    #[test]
+    fn event_argument_uses_the_recorded_selector_and_never_the_git_url() {
+        use crate::resolver::RefKind;
+        let mut plugin = plugin_with("https://private@example.org/owner/repo", "custom");
+        plugin.repo = "gitlab.com/owner/repo".parse().unwrap();
+        let id = "gitlab.com/owner/repo";
+        assert_eq!(plugin.event_argument(), id);
+        for (kind, suffix) in [
+            (RefKind::None, ""),
+            (RefKind::Latest, "@latest"),
+            (RefKind::Branch("feature/test".into()), "@feature/test"),
+            (RefKind::Tag("v1.2.3".into()), "@v1.2.3"),
+            (RefKind::Commit("deadbeef".into()), "@deadbeef"),
+            (RefKind::Version("v3".into()), "@v3"),
+            (RefKind::VersionWithPrereleases("v3".into()), "@v3"),
+            (RefKind::Tag("v3\0bad".into()), ""),
+        ] {
+            plugin.selector = Some(kind);
+            assert_eq!(plugin.event_argument(), format!("{id}{suffix}"));
         }
     }
 

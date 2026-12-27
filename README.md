@@ -115,6 +115,8 @@ pez activate fish | source
 Persist that activation from `~/.config/fish/config.fish` inside an
 interactive-shell guard. Run
 `pez activate fish --check` to check the wrapper in your current shell.
+[Event handlers](docs/configuration.md#hooks-and-activation) receive one
+argument, such as `owner/repo@v2` or `~/src/my-plugin`.
 
 ## Migrate from fisher
 

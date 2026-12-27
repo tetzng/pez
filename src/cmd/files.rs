@@ -10,18 +10,22 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 
 pub(crate) fn run(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
-    let paths = collect_paths(args)?;
+    let (paths, arguments): (Vec<_>, Vec<_>) = collect_files(args)?.into_iter().unzip();
     match args.format {
         FilesFormat::Paths => {
             for line in render_paths(&paths) {
                 println!("{line}");
             }
         }
-        FilesFormat::Null => {
+        FilesFormat::Null | FilesFormat::FishHooks => {
             let mut stdout = std::io::stdout().lock();
-            for path in &paths {
+            for (path, argument) in paths.iter().zip(arguments) {
                 stdout.write_all(path.as_os_str().as_encoded_bytes())?;
                 stdout.write_all(&[0])?;
+                if let Some(plugin) = argument {
+                    stdout.write_all(plugin.as_bytes())?;
+                    stdout.write_all(&[0])?;
+                }
             }
             stdout.flush()?;
         }
@@ -83,7 +87,12 @@ fn render_paths_json(paths: &[PathBuf]) -> anyhow::Result<String> {
     Ok(serde_json::to_string_pretty(&rendered)?)
 }
 
-fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
+fn collect_files(args: &FilesArgs) -> anyhow::Result<Vec<(PathBuf, Option<String>)>> {
+    let hooks = args.format == FilesFormat::FishHooks;
+    anyhow::ensure!(
+        !hooks || (args.verified_only && args.dir == FilesDir::ConfD && args.from.is_some()),
+        "Expected verified hook lookup"
+    );
     let command = if let Some(from) = &args.from {
         let Some(command) = parse_from(from, &args.passthrough)? else {
             return Ok(vec![]);
@@ -126,11 +135,31 @@ fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
         anyhow::bail!("No plugins are installed.");
     }
 
-    let mut paths =
-        lock_file.paths_for_repos(&repos, &config_dir, dir_filter.as_ref(), args.verified_only)?;
-    paths.sort();
-    paths.dedup();
-    Ok(paths)
+    if hooks {
+        lock_file.index()?;
+    }
+    let mut paths = std::collections::BTreeMap::new();
+    for repo in repos {
+        let plugin = lock_file
+            .get_plugin_by_repo(&repo)
+            .ok_or_else(|| anyhow!("Plugin is not installed: {repo}"))?;
+        let argument = hooks.then(|| plugin.event_argument());
+        for file in &plugin.files {
+            if dir_filter.as_ref().is_some_and(|dir| dir != &file.dir) {
+                continue;
+            }
+            if args.verified_only
+                && !matches!(
+                    file.status(&config_dir),
+                    Ok(crate::lock_file::FileStatus::Verified)
+                )
+            {
+                continue;
+            }
+            paths.insert(file.get_path(&config_dir), argument.clone());
+        }
+    }
+    Ok(paths.into_iter().collect())
 }
 
 fn repos_from_command(
@@ -242,6 +271,13 @@ fn parse_plugin_arg(raw: &str) -> anyhow::Result<PluginRepo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
+        Ok(collect_files(args)?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect())
+    }
     use crate::cli::{FilesArgs, FilesDir, FilesFormat, FilesFrom};
     use crate::lock_file::{LockFile, Plugin, PluginFile};
     use crate::models::{PluginRepo, TargetDir};

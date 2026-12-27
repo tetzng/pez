@@ -150,7 +150,7 @@ fn emit_event(plugin: &Plugin, event: &utils::Event) -> anyhow::Result<()> {
         .iter()
         .filter(|f| f.dir == TargetDir::ConfD)
         .for_each(|f| {
-            let _ = utils::emit_event(&f.name, event);
+            let _ = utils::emit_event(&f.name, event, &plugin.event_argument());
         });
 
     Ok(())

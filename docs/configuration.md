@@ -330,8 +330,23 @@ For `conf.d` files with safe stems, pez emits fish events:
 - `<stem>_uninstall`
 
 Safe stems may contain `A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`.
-Event handlers receive no arguments. The event name comes from the
-`conf.d` filename. It carries no repository, version or local path.
+In both modes the event name comes from the `conf.d` filename. The handler
+gets one argument identifying the plugin, following the
+[Fisher 5 event convention](https://github.com/jorgebucaran/fisher/tree/5.0.0#event-system).
+Read `$argv[1]` as data. Never pass it to `eval`.
+
+- Git plugins use their repository ID, including the host when present.
+  A recorded tag, branch, version or commit adds `@<value>`. For example,
+  `owner/repo@tag:v2` sends `owner/repo@v2`. An explicit `latest` adds
+  `@latest`. An implicit default branch or missing selector adds nothing.
+- Local plugins use their recorded path, with a leading home directory
+  shortened to `~`. Spaces remain part of the same argument.
+- The value comes from the installed lock entry, including on uninstall.
+  It can differ from the current configuration. A version prefix such as
+  `v2` identifies the request. Use `pez info` to see the installed commit.
+
+Existing handlers that ignore arguments continue to work. Handlers that
+also support older pez versions should check `set -q argv[1]` first.
 
 Without activation, pez queues these events until it finishes the state
 and history writes and releases its directory locks. A new fish process

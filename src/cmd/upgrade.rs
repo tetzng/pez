@@ -353,7 +353,9 @@ fn apply_upgrade(
     staged.commit();
     super::activate::report_changed(&updated.repo);
     for file in updated.files.iter().filter(|f| f.dir == TargetDir::ConfD) {
-        if let Err(e) = utils::emit_event(&file.name, &utils::Event::Update) {
+        if let Err(e) =
+            utils::emit_event(&file.name, &utils::Event::Update, &updated.event_argument())
+        {
             error!("Failed to emit event for {}: {:?}", file.name, e);
         }
     }

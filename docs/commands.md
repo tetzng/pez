@@ -1269,7 +1269,9 @@ The wrapper and out-of-process hooks emit events only for nonempty file
 stems containing `A-Z`, `a-z`, `0-9`, `_`, `-` or `.`. The wrapper still sources
 files with other names.
 
-Both modes emit the event without arguments. Direct commands start fish
+Both modes pass one [plugin argument](configuration.md#hooks-and-activation)
+to the event handler, such as `owner/plugin@v2` or `~/src/my-plugin`.
+Reload the wrapper after upgrading to receive it. Direct commands start fish
 after releasing the write locks. An uninstall event in that process runs
 after the files are gone. The wrapper handles uninstall before removal.
 See [hook timing](configuration.md#hooks-and-activation).
