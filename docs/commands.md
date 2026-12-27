@@ -387,11 +387,22 @@ Options:
 | Option | Meaning |
 | --- | --- |
 | `-f`, `--force` | Reinstall even when the plugin already exists. |
+| `--stdin` | Read one explicit plugin target per line. Cannot be combined with positional targets, pruning or locked and offline restores. |
 | `--dry-run` | Preview installs, replacements, obsolete paths and conflicts without modifying managed files. |
 | `--format json` | Print the dry run as JSON. Requires `--dry-run`. |
 | `--locked` | Restore missing files at locked revisions. Requires a matching config and lockfile. Incompatible with plugin arguments, `--force` and `--prune`. |
 | `-p`, `--prune` | After a config-driven install, remove lockfile entries no longer listed in `pez.toml`. Cannot be used with explicit plugin targets. |
 | `--offline`, `--frozen` | Restore using local sources and existing Git caches only. Implies `--locked`. |
+
+Use a reviewed list with one target per line. Spaces inside a path are
+literal. Blank lines and lines starting with `#` are ignored. Input is never
+evaluated as shell code. Empty input or an invalid target aborts the
+install without falling back to `pez.toml`.
+
+```sh
+pez install --stdin --dry-run < plugins.txt
+pez install --stdin < plugins.txt
+```
 
 The stderr summary counts each repository and action once. For explicit
 targets, adding an entry to `pez.toml` is a separate `configure` action.
@@ -1335,7 +1346,9 @@ after updating pez. This checks activation, not individual plugins or handlers.
   saving files can still occur after a pre-uninstall hook has run.
 - The wrapper passes the original arguments to `pez` and uses `pez files --from`
   to select hooks. Quote paths with spaces, as in
-  `pez --jobs 2 install './my plugins/theme'`.
+  `pez --jobs 2 install './my plugins/theme'`. For `install --stdin`, the
+  wrapper uses a temporary file to share the input with the definition
+  lookup, then removes it. Reload the wrapper after updating pez.
 - The wrapper sets `PEZ_SUPPRESS_EMIT` for the wrapped command to avoid
   duplicate out-of-process events. It returns the command's exit status.
 

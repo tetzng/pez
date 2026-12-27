@@ -334,6 +334,9 @@ pub(crate) struct InstallArgs {
     /// Plugin sources: `owner/repo[@ref]`, `host/owner/repo[@ref]`, full URL, or local path (absolute, ~/, ./, ../)
     pub(crate) plugins: Option<Vec<crate::models::InstallTarget>>,
 
+    #[arg(long, conflicts_with_all = ["plugins", "prune", "locked", "offline"], help = "Read one plugin source per line from standard input")]
+    pub(crate) stdin: bool,
+
     /// Force install even if the plugin is already installed
     #[arg(short, long)]
     pub(crate) force: bool,

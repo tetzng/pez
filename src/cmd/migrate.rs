@@ -650,10 +650,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
         let install_args = InstallArgs {
             preview: Default::default(),
             plugins: Some(targets),
-            force: false,
-            prune: false,
-            locked: false,
-            offline: false,
+            ..Default::default()
         };
         info!("{}Installing migrated plugins...", Emoji("🚀 ", ""));
         crate::cmd::install::run(&install_args).await?;

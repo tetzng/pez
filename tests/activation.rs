@@ -443,8 +443,20 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "one_source one_uninstall",
     );
     assert!(!hook.exists() && target.join("conf.d/two.fish").exists());
+    check("printf '' | pez install --stdin", 1, "");
     check(
-        "pez install './my plugins/one'",
+        r#"printf './my plugins/one\n' | pez install --stdin --dry-run --json"#,
+        0,
+        "",
+    );
+    check(
+        r#"printf './my plugins/one\ninvalid' | pez install --stdin"#,
+        1,
+        "",
+    );
+    assert!(!hook.exists());
+    check(
+        r#"printf '# selection\n./my plugins/one\n' | pez install --stdin"#,
         0,
         "one_source one_install",
     );
@@ -537,7 +549,11 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         0,
         "fourth uninstall-1 owner/remote",
     );
-    check("pez --no-hooks install './my plugins/one'", 0, "");
+    check(
+        r#"printf './my plugins/one\n' | pez --no-hooks install --stdin"#,
+        0,
+        "",
+    );
     check("pez install --no-hooks './my plugins/two'", 0, "");
     check("pez --no-hooks uninstall --force local/one", 0, "");
     check(
