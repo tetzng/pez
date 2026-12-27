@@ -145,7 +145,8 @@ With `PEZ_HISTORY=1`, a locked or offline install records a `repair`.
 This backup can represent missing files. A subsequent rollback removes
 only restored files when their recorded contents and permissions still
 match. Changes to a Git checkout are outside this scope. Named snapshots
-still require all tracked files to be present.
+still require all tracked files to be present. A [managed replacement](#review-and-replace-managed-state)
+always records a `restore` backup before changing files.
 
 The report lists the latest operation first. Each row contains an ID,
 creation time in Unix seconds (JSON only), command and outcome. Outcomes
@@ -235,6 +236,30 @@ cannot authenticate the snapshot. No plugins are executed or downloaded.
 fish can load a restored `conf.d` script at startup. Run `pez verify` and
 `pez status` afterward. Git checkouts and extra files are left alone, so
 you may need to resolve cache differences separately.
+
+### Review and replace managed state
+
+```sh
+pez snapshot restore before-update --replace-managed
+pez snapshot restore before-update --replace-managed --apply <ID>
+```
+
+Use this opt-in mode to return to an earlier set of pez plugins. The first
+command prints a plan without writing. Review every path. It can **replace
+the entire configuration and lockfile**, including comments, restore missing
+assets, replace verified assets and remove files tracked only by the current
+lockfile. Back up config edits separately. An edited plugin file or an
+untracked file in the way stops the operation. Unrelated files stay in place.
+
+Both setups must have a matching `pez.toml` and `pez-lock.toml`. This mode
+excludes Fisher snapshots. A change to the saved or current state invalidates
+the plan ID. Run the preview again to obtain a new ID. `--dry-run` cannot
+be combined with `--apply`.
+
+Applying the reviewed plan first saves a reverse backup even with history
+off. Use [rollback](#rollback) to undo the replacement. As with missing-file
+restoration, Git checkouts and plugin sources stay untouched. Review
+`pez status` and `pez verify` before reloading fish.
 
 ## plan
 

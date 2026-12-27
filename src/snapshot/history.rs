@@ -22,12 +22,13 @@ pub(super) enum Action {
     Prune,
     Migrate,
     Rollback,
+    Restore,
     Repair,
 }
 
 impl Action {
     pub(super) fn accepts_missing(self) -> bool {
-        matches!(self, Self::Repair | Self::Rollback)
+        matches!(self, Self::Repair | Self::Rollback | Self::Restore)
     }
 }
 

@@ -7,13 +7,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-struct Change {
+pub(super) struct Change {
     path: PathBuf,
     original: Option<usize>,
     current: Option<usize>,
 }
 
-fn changes(before: &Manifest, current: &Manifest) -> Result<Vec<Change>> {
+pub(super) fn changes(before: &Manifest, current: &Manifest) -> Result<Vec<Change>> {
     let mut paths = BTreeMap::new();
     for (i, file) in before.files.iter().enumerate() {
         paths.insert(&file.key, (Some(i), None));
@@ -56,7 +56,22 @@ pub(crate) fn run(apply: Option<&str>) -> Result<()> {
         );
     }
     println!("Rollback {id}");
-    for change in &changes {
+    print(&changes);
+    if apply.is_none() {
+        println!("Apply with pez rollback --apply {id}");
+        return Ok(());
+    }
+    apply_reviewed(
+        &store(false)?.join(&id),
+        &changes,
+        &before,
+        &current,
+        history::Action::Rollback,
+    )
+}
+
+pub(super) fn print(changes: &[Change]) {
+    for change in changes {
         let action = match (change.original, change.current) {
             (None, _) => "remove",
             (_, None) => "restore",
@@ -64,20 +79,25 @@ pub(crate) fn run(apply: Option<&str>) -> Result<()> {
         };
         println!("{action} {}", change.path.to_string_lossy().escape_debug());
     }
-    if apply.is_none() {
-        println!("Apply with pez rollback --apply {id}");
-        return Ok(());
-    }
-    let backup = history::start(history::Action::Rollback)?;
+}
+
+pub(super) fn apply_reviewed(
+    dir: &Path,
+    changes: &[Change],
+    before: &Manifest,
+    current: &Manifest,
+    action: history::Action,
+) -> Result<()> {
+    let backup = history::start(action)?;
     let result = if current.setup == backup.data.setup && current.files == backup.data.files {
-        apply_changes(&store(false)?.join(&id), &changes, &before, &current)
+        apply_changes(dir, changes, before, current)
     } else {
         Err(anyhow::anyhow!(
             "Files changed while backing up the current setup"
         ))
     };
     if let Err(err) = backup.finish(result.is_ok()) {
-        tracing::warn!("Could not finalize rollback history: {err:#}");
+        tracing::warn!("Could not finalize recovery history: {err:#}");
     }
     result
 }
@@ -98,7 +118,12 @@ fn apply_changes(
         }
     }
     pending.sort_by_key(|(_, _, file)| !matches!(file.key, Key::Asset(_)));
-    let mut journal = recovery::Recovery::begin(&Key::Lock.path(&current.setup)?, "rollback")?;
+    let operation = if before.command.is_some() {
+        "rollback"
+    } else {
+        "snapshot-restore"
+    };
+    let mut journal = recovery::Recovery::begin(&Key::Lock.path(&current.setup)?, operation)?;
     let mut staged = Vec::new();
     let result = (|| -> Result<()> {
         for change in changes {
@@ -118,7 +143,7 @@ fn apply_changes(
             ensure!(
                 super::mode(&input)? == file.mode
                     && lock_file::copy_and_hash(input, io::sink())? == file.sha256,
-                "File changed during rollback"
+                "File changed during rollback or restore"
             );
         }
         restore::publish(pending, &current.setup, &mut journal)

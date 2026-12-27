@@ -90,7 +90,12 @@ struct Summary {
 pub(crate) fn run(command: &SnapshotCommand) -> Result<()> {
     match command {
         SnapshotCommand::Create { name, fisher } => create(name, *fisher),
-        SnapshotCommand::Restore { name, dry_run } => restore::run(name, *dry_run),
+        SnapshotCommand::Restore {
+            name,
+            dry_run,
+            replace_managed,
+            apply,
+        } => restore::run(name, *dry_run, *replace_managed, apply.as_deref()),
         SnapshotCommand::List { format } => {
             let snapshots = list()?;
             if format.is_some() {

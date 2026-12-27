@@ -2948,6 +2948,9 @@ fn cli_snapshot_opts_in_to_fisher_files_and_restores_without_shell_code() {
     let backup = run(&["snapshot", "create", "fisher", "--fisher"]);
     assert_success(&backup, "save fisher");
     assert!(!output_text(&backup).contains("PRIVATE_CONFIG"));
+    let refused = run(&["snapshot", "restore", "fisher", "--replace-managed"]);
+    assert!(!refused.status.success());
+    assert!(output_text(&refused).contains("Fisher snapshots"));
     let restore = ["snapshot", "restore", "fisher"];
     fs::remove_file(&list).unwrap();
     fs::remove_file(&records).unwrap();
@@ -4450,6 +4453,129 @@ fn cli_git_deadline_keeps_origin_refs_and_offline_pins() {
     write(&format!("commit='{second}'"));
     fs::rename(&source, root.join("disconnected")).unwrap();
     assert_success(&run(&["upgrade"], "20"), "cached pin");
+}
+
+#[test]
+fn cli_snapshot_replaces_reviewed_managed_state_and_can_undo_it() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let config = root.join("config");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let source = make_local_plugin(root, "demo");
+    let old = source.join("conf.d/demo.fish");
+    let extra = make_local_plugin(root, "later");
+    let hook = fish.join("conf.d/demo.fish");
+    let later = fish.join("conf.d/later.fish");
+    let untracked = fish.join("conf.d/my.fish");
+    let settings = config.join("pez.toml");
+    let lock = config.join("pez-lock.toml");
+    let state = || {
+        [
+            fs::read(&settings).unwrap(),
+            fs::read(&lock).unwrap(),
+            fs::read(&hook).unwrap(),
+        ]
+    };
+    assert_success(&run(&["install", source.to_str().unwrap()]), "install");
+    let original = state();
+    assert_success(&run(&["snapshot", "create", "before"]), "snapshot");
+    fs::write(&old, "echo updated\n").unwrap();
+    assert_success(&run(&["install", "--force"]), "update");
+    assert_success(&run(&["install", extra.to_str().unwrap()]), "extra plugin");
+    fs::write(&untracked, "echo untouched").unwrap();
+    let updated = state();
+    let preview = ["snapshot", "restore", "before", "--replace-managed"];
+    let show = || run(&preview);
+    let apply = |id: &str| run(&[&preview[..], &["--apply", id]].concat());
+    let history = || parse_json_stdout(&run(&["history", "--format", "json"]));
+    assert!(!run(&preview[..3]).status.success());
+    let out = show();
+    assert_success(&out, "review managed changes");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("replace ") && text.contains("remove ") && text.contains("later.fish"));
+    let id = text.trim_end().split_once("--apply ").unwrap().1;
+    assert_eq!(state(), updated);
+    assert_eq!(history(), serde_json::json!([]));
+    assert!(
+        !run(&["snapshot", "restore", "before", "--apply", id])
+            .status
+            .success()
+    );
+    assert!(!apply("incorrect").status.success());
+    assert!(
+        !run(&[&preview[..], &["--dry-run", "--apply", id]].concat())
+            .status
+            .success()
+    );
+    fs::write(&settings, [updated[0].as_slice(), b"\n# edit\n"].concat()).unwrap();
+    assert!(!apply(id).status.success());
+    assert!(fs::read_to_string(&settings).unwrap().contains("# edit"));
+    fs::write(&settings, &updated[0]).unwrap();
+    fs::write(&later, "my change").unwrap();
+    assert!(!show().status.success());
+    assert!(!apply(id).status.success());
+    assert_eq!(fs::read_to_string(&later).unwrap(), "my change");
+    fs::write(&later, fs::read(extra.join("conf.d/later.fish")).unwrap()).unwrap();
+    assert_eq!(history(), serde_json::json!([]));
+    fs::remove_dir_all(source).unwrap();
+    fs::remove_dir_all(extra).unwrap();
+    assert_success(&apply(id), "restore");
+    assert_eq!(state(), original);
+    assert!(!later.exists());
+    assert_eq!(fs::read_to_string(&untracked).unwrap(), "echo untouched");
+    assert_success(&run(&["verify"]), "verify restored files");
+    assert!(!apply(id).status.success());
+    let row = &history()[0];
+    assert_eq!(row["command"], "restore");
+    assert_success(
+        &run(&["rollback", "--apply", row["id"].as_str().unwrap()]),
+        "undo restore",
+    );
+    assert_eq!(state(), updated);
+    assert!(later.is_file() && untracked.is_file());
+}
+
+#[test]
+fn cli_snapshot_replacement_refuses_untracked_files_and_changed_saved_state() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let source = install_local_plugin(root);
+    let startup = fish.join("conf.d/plugin.fish");
+    assert_success(&run(&["snapshot", "create", "v1"]), "save");
+    fs::rename(
+        source.join("conf.d/plugin.fish"),
+        source.join("conf.d/later.fish"),
+    )
+    .unwrap();
+    assert_success(&run(&["install", "--force"]), "change paths");
+    let preview = ["snapshot", "restore", "v1", "--replace-managed"];
+    let out = run(&preview);
+    assert_success(&out, "preview");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let id = text.trim_end().split_once("--apply ").unwrap().1;
+    let apply = || run(&[&preview[..], &["--apply", id]].concat());
+    fs::write(&startup, "untracked").unwrap();
+    assert!(!apply().status.success());
+    assert_eq!(fs::read_to_string(&startup).unwrap(), "untracked");
+    fs::remove_file(&startup).unwrap();
+    let snapshot = data.join(".pez+snapshots/v1");
+    let manifest = snapshot.join("manifest.json");
+    let mut meta: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
+    meta["created_at"] = 1.into();
+    fs::write(&manifest, serde_json::to_vec(&meta).unwrap()).unwrap();
+    assert!(!apply().status.success());
+    fs::write(snapshot.join("0"), "damaged").unwrap();
+    assert!(!run(&preview).status.success());
+    assert!(!startup.exists() && fish.join("conf.d/later.fish").is_file());
+    assert_eq!(
+        parse_json_stdout(&run(&["history", "--format", "json"])),
+        serde_json::json!([])
+    );
 }
 
 #[test]
