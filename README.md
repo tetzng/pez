@@ -22,6 +22,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez status`](docs/commands.md#status) to compare configuration, checkouts and installed files
 - [`pez history`](docs/commands.md#history) to inspect operations recorded with `PEZ_HISTORY=1`
 - [`pez snapshot create`](docs/commands.md#snapshot) to back up verified files and pez state
+- [`pez snapshot diff`](docs/commands.md#compare-named-snapshots) to compare saved files and revisions offline
 - [`pez rollback`](docs/commands.md#rollback) to review an undo before applying it
 - [`pez plan`](docs/commands.md#plan) to preview installs, upgrades and removals together
 - [`pez diff --conf-d`](docs/commands.md#diff) to review startup code before upgrading, or add `--install` before the first install

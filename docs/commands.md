@@ -210,7 +210,10 @@ Create a private, named copy of the current `pez.toml`, `pez-lock.toml`
 and installed files tracked by the lockfile. Without `--fisher`, at least one
 pez state file must exist. The command checks each installed file against its recorded SHA-256
 and stops on missing, edited or unverified files, duplicate ownership or
-symlinks. It never runs hooks or fetches a repository.
+symlinks. When a local source digest is present, pez checks it against
+the lockfile entries when saving, comparing or restoring a snapshot.
+Older entries can still use per-file checksums alone. Snapshot commands
+never run hooks or fetch a repository.
 
 Start the name with an ASCII letter or digit. Other characters can also
 include hyphens or underscores. The prefix `auto-` is reserved. Existing
@@ -231,6 +234,27 @@ and the normal runtime fish directory as the install target. A missing
 asset or a record outside that target stops the backup. Fisher-only
 assets are saved as they are, including local edits. The backup can contain
 secrets and executable shell code. See the [migration guide](migrate-from-fisher.md).
+
+### Compare named snapshots
+
+```sh
+pez snapshot diff before-update after-update
+pez snapshot diff before-update after-update --format json
+```
+
+Compare two named snapshots of this setup, in order, after verifying the
+saved files. The report lists plugin revisions and changed relative paths,
+including added and removed files. It distinguishes content changes from
+permission changes. It reads neither the live configuration nor the
+installed file contents and does not contact remotes or run shell code.
+A difference is a successful result. An invalid snapshot stops comparison.
+
+JSON includes `from` and `to` snapshot names, a `plugins` array with the
+same revision and asset changes as [lock diff](#compare-two-lockfiles),
+and a `files` array for saved paths, including configuration and any
+Fisher files. Each path has an `action`, `content_changed` and `mode_changed`.
+An addition or removal counts as a content change. The report omits file
+contents and source URLs. File names can still be sensitive.
 
 ### Restore missing files
 

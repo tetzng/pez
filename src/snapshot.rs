@@ -1,3 +1,4 @@
+mod diff;
 pub(crate) mod history;
 mod restore;
 pub(crate) mod rollback;
@@ -47,15 +48,23 @@ enum Key {
 }
 
 impl Key {
+    fn relative_path(&self) -> &Path {
+        match self {
+            Self::Config => Path::new("pez.toml"),
+            Self::Lock => Path::new("pez-lock.toml"),
+            Self::Startup => Path::new("config.fish"),
+            Self::FishPlugins => Path::new("fish_plugins"),
+            Self::FisherRecords => Path::new("fisher_records"),
+            Self::Asset(relative) => relative,
+        }
+    }
+
     fn path(&self, setup: &Setup) -> Result<PathBuf> {
-        let (root, path) = match self {
-            Self::Config => (&setup.config, setup.config.join("pez.toml")),
-            Self::Lock => (&setup.config, setup.config.join("pez-lock.toml")),
-            Self::Startup => (&setup.target, setup.target.join("config.fish")),
-            Self::FishPlugins => (&setup.target, setup.target.join("fish_plugins")),
-            Self::FisherRecords => (&setup.target, setup.target.join("fisher_records")),
-            Self::Asset(relative) => (&setup.target, setup.target.join(relative)),
+        let root = match self {
+            Self::Config | Self::Lock => &setup.config,
+            _ => &setup.target,
         };
+        let path = root.join(self.relative_path());
         utils::check_managed_path(root, &path)?;
         Ok(path)
     }
@@ -89,6 +98,7 @@ struct Summary {
 
 pub(crate) fn run(command: &SnapshotCommand) -> Result<()> {
     match command {
+        SnapshotCommand::Diff { old, new, format } => diff::run(old, new, format.is_some()),
         SnapshotCommand::Create { name, fisher } => create(name, *fisher),
         SnapshotCommand::Restore {
             name,
@@ -320,6 +330,7 @@ fn capture(dir: Option<&Path>, command: Option<history::Action>) -> Result<Manif
         let lock = lock_file::load(&saved)?;
         lock.index()?;
         for plugin in &lock.plugins {
+            plugin.check_source_digest()?;
             for file in &plugin.files {
                 let expected = file
                     .sha256

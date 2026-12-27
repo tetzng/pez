@@ -12,7 +12,22 @@ fn hash(path: &Path) -> Result<String> {
     lock_file::copy_and_hash(regular(path)?, io::sink())
 }
 
-pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
+pub(super) struct Named {
+    dir: PathBuf,
+    pub(super) data: Manifest,
+    pub(super) lock: Option<lock_file::LockFile>,
+}
+
+pub(super) fn named(name: &str) -> Result<Named> {
+    ensure!(valid_name(name), "Invalid snapshot name");
+    let dir = store(false)?.join(name);
+    let data = manifest(&dir).with_context(|| format!("Cannot read snapshot {name}"))?;
+    ensure!(data.command.is_none(), "Expected a named snapshot");
+    let lock = validate(&dir, &data).with_context(|| format!("Cannot validate snapshot {name}"))?;
+    Ok(Named { dir, data, lock })
+}
+
+pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<Option<lock_file::LockFile>> {
     ensure!(
         data.setup == Setup::current()?,
         "Snapshot belongs to another setup"
@@ -21,6 +36,7 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
     let mut actual = BTreeMap::new();
     let mut keys = BTreeSet::new();
     let mut records = None;
+    let mut saved_lock = None;
     for (i, file) in data.files.iter().enumerate() {
         let blob = dir.join(i.to_string());
         ensure!(hash(&blob)? == file.sha256, "Damaged snapshot file {i}");
@@ -32,14 +48,16 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
             Key::Lock => {
                 let lock = lock_file::load(&blob)?;
                 lock.index()?;
-                for plugin in lock.plugins {
-                    for file in plugin.files {
+                for plugin in &lock.plugins {
+                    plugin.check_source_digest()?;
+                    for file in &plugin.files {
                         expected.insert(
                             file.get_path(Path::new("")),
-                            file.sha256.context("Missing file hash")?,
+                            file.sha256.clone().context("Missing file hash")?,
                         );
                     }
                 }
+                saved_lock = Some(lock);
             }
             Key::Asset(path) => {
                 actual.insert(path.clone(), file.sha256.clone());
@@ -76,7 +94,7 @@ pub(super) fn validate(dir: &Path, data: &Manifest) -> Result<()> {
         expected.retain(|key, _| actual.contains_key(key));
     }
     ensure!(expected == actual, "Snapshot does not match its lockfile");
-    Ok(())
+    Ok(saved_lock)
 }
 
 pub(super) fn prepare(blob: &Path, file: &Saved, path: &Path) -> Result<NamedTempFile> {
@@ -134,20 +152,21 @@ pub(super) fn publish(
     Ok(())
 }
 
-fn replace(dir: &Path, data: &Manifest, name: &str, apply: Option<&str>) -> Result<()> {
+fn replace(saved: &Named, name: &str, apply: Option<&str>) -> Result<()> {
+    let Named { dir, data, lock } = saved;
     ensure!(
         !data.files.iter().any(|f| f.key == Key::FisherRecords),
         "Fisher snapshots support missing-file restoration only"
     );
-    let blob = |key: Key| {
-        data.files
-            .iter()
-            .position(|f| f.key == key)
-            .map(|i| dir.join(i.to_string()))
-            .context("Managed replacement requires a saved configuration and lockfile")
-    };
-    let config = config::load(&blob(Key::Config)?)?;
-    lock_file::load(&blob(Key::Lock)?)?.check_config(&config)?;
+    let index = data
+        .files
+        .iter()
+        .position(|f| f.key == Key::Config)
+        .context("Managed replacement requires a saved configuration")?;
+    let config = config::load(&dir.join(index.to_string()))?;
+    lock.as_ref()
+        .context("Managed replacement requires a saved lockfile")?
+        .check_config(&config)?;
     let current = super::capture(None, None)?;
     ensure!(current.setup == data.setup, "Setup changed during review");
     let live_config = config::load(&Key::Config.path(&current.setup)?)
@@ -188,15 +207,12 @@ pub(super) fn run(
     replace_managed: bool,
     apply: Option<&str>,
 ) -> Result<()> {
-    ensure!(valid_name(name), "Invalid snapshot name");
     recovery::check()?;
-    let dir = store(false)?.join(name);
-    let data = manifest(&dir)?;
-    ensure!(data.command.is_none(), "Expected a named snapshot");
-    validate(&dir, &data)?;
+    let saved = named(name)?;
     if replace_managed {
-        return replace(&dir, &data, name, apply);
+        return replace(&saved, name, apply);
     }
+    let Named { dir, data, .. } = saved;
 
     let mut missing = Vec::new();
     for (i, file) in data.files.iter().enumerate() {

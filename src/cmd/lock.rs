@@ -1,5 +1,7 @@
 mod diff;
 
+pub(crate) use diff::plugin_changes;
+
 use crate::{cli::LockCommand, git, lock_file, utils};
 use anyhow::{Context, Result, ensure};
 use serde_derive::Deserialize;

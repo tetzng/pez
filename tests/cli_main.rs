@@ -4651,6 +4651,174 @@ fn cli_history_respects_count_and_age_without_expiring_other_setups() {
 }
 
 #[test]
+fn cli_snapshot_diff_compares_saved_files_and_commits_offline() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let config = root.join("config");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let origin = root.join("owner/repo");
+    let first = commit_plugin(&origin, "original");
+    let local = make_local_plugin(root, "local");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    fs::create_dir_all(&config).unwrap();
+    let settings = config.join("pez.toml");
+    fs::write(
+        &settings,
+        format!(
+            "# PRIVATE_DATA\n[[plugins]]\nurl='{url}'\n[[plugins]]\npath='{}'\n",
+            local.display()
+        ),
+    )
+    .unwrap();
+    assert_success(&run(&["snapshot", "create", "config"]), "save config only");
+    assert_success(&run(&["install"]), "install");
+    assert_success(&run(&["snapshot", "create", "before"]), "save original");
+    let second = commit_plugin(&origin, "updated");
+    assert_success(&run(&["upgrade"]), "upgrade");
+    fs::rename(
+        local.join("conf.d/local.fish"),
+        local.join("conf.d/renamed.fish"),
+    )
+    .unwrap();
+    assert_success(&run(&["install", "--force"]), "reinstall");
+    assert_success(&run(&["snapshot", "create", "after"]), "save updated");
+    fs::write(&settings, "invalid live configuration").unwrap();
+    fs::remove_dir_all(origin).unwrap();
+    fs::remove_dir_all(local).unwrap();
+    fs::remove_file(fish.join("conf.d/renamed.fish")).unwrap();
+    let diff = |old: &str, new: &str| run(&["snapshot", "diff", old, new, "--format", "json"]);
+    let out = diff("before", "after");
+    assert_success(&out, "snapshot diff");
+    let json = parse_json_stdout(&out);
+    let changes = json["files"].as_array().unwrap();
+    let change = |path: &str| changes.iter().find(|c| c["path"] == path).unwrap();
+    assert_eq!(change("conf.d/local.fish")["action"], "removed");
+    assert_eq!(change("conf.d/renamed.fish")["action"], "added");
+    assert_eq!(change("functions/repo.fish")["action"], "changed");
+    assert_eq!(change("pez-lock.toml")["action"], "changed");
+    let plugin = &json["plugins"][1];
+    assert_eq!(plugin["repo"], "owner/repo");
+    assert_eq!(plugin["from"], first);
+    assert_eq!(plugin["to"], second);
+    let text = run(&["snapshot", "diff", "before", "after"]);
+    assert_success(&text, "plain diff");
+    assert!(output_text(&text).contains(&format!("{first} -> {second}")));
+    for result in [&out, &text] {
+        let content = output_text(result);
+        assert!(!content.contains("PRIVATE_DATA") && !content.contains(root.to_str().unwrap()));
+    }
+    let same = parse_json_stdout(&diff("after", "after"));
+    assert_eq!(same["files"], serde_json::json!([]));
+    assert_eq!(same["plugins"], serde_json::json!([]));
+    let removed = parse_json_stdout(&diff("before", "config"));
+    assert_eq!(removed["plugins"][1]["action"], "removed");
+    assert_eq!(removed["files"].as_array().unwrap().len(), 3);
+    for bad in ["missing", "../before", "auto-record"] {
+        let result = diff(bad, "after");
+        assert!(!result.status.success() && result.stdout.is_empty());
+    }
+    assert!(
+        !run_pez(
+            &["snapshot", "diff", "before", "after"],
+            &config,
+            &data,
+            &root.join("elsewhere")
+        )
+        .status
+        .success()
+    );
+    fs::write(data.join(".pez+snapshots/after/0"), "damaged").unwrap();
+    let failed = diff("before", "after");
+    assert!(!failed.status.success() && failed.stdout.is_empty());
+    assert!(!fish.join("conf.d/renamed.fish").exists());
+    assert_eq!(
+        fs::read_to_string(&settings).unwrap(),
+        "invalid live configuration"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_snapshot_diff_reports_fisher_modes_without_running_code() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &root.join("config"), &data, &fish);
+        cmd.env("HOME", root)
+            .env("PEZ_HISTORY", "1")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    fs::create_dir_all(fish.join("conf.d")).unwrap();
+    let script = fish.join("conf.d/demo.fish");
+    fs::write(&script, "echo SECRET_CODE > $HOME/unexpected").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(fish.join("fish_plugins"), "owner/demo\n").unwrap();
+    fs::write(
+        fish.join("fisher_records"),
+        "plugin=owner/demo commit=abc file=~/fish/conf.d/demo.fish\n",
+    )
+    .unwrap();
+    assert_success(&run(&["snapshot", "create", "one", "--fisher"]), "first");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(
+        fish.join("config.fish"),
+        "echo SECRET_CONFIG > $HOME/unexpected",
+    )
+    .unwrap();
+    assert_success(&run(&["snapshot", "create", "two", "--fisher"]), "second");
+    let out = run(&["snapshot", "diff", "one", "two", "--format", "json"]);
+    assert_success(&out, "compare Fisher files");
+    let rows = parse_json_stdout(&out);
+    let file = &rows["files"][0];
+    assert_eq!(file["path"], "conf.d/demo.fish");
+    assert_eq!(file["mode_changed"], true);
+    assert_eq!(file["content_changed"], false);
+    assert_eq!(rows["files"][1]["path"], "config.fish");
+    assert_eq!(rows["plugins"], serde_json::json!([]));
+    assert!(!output_text(&out).contains("SECRET"));
+    assert!(!root.join("unexpected").exists());
+    assert_eq!(
+        parse_json_stdout(&run(&["history", "--format", "json"])),
+        serde_json::json!([])
+    );
+}
+
+#[test]
+fn cli_snapshot_rejects_inconsistent_local_source_digests() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let run = |args: &[&str]| run_pez(args, root, &data, &root.join("fish"));
+    install_local_plugin(root);
+    let lock = root.join("pez-lock.toml");
+    let mut state: toml::Table = fs::read_to_string(&lock).unwrap().parse().unwrap();
+    state["plugins"][0]["source_sha256"] = "0".repeat(64).into();
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    let out = run(&["snapshot", "create", "bad"]);
+    assert!(!out.status.success());
+    assert!(output_text(&out).contains("Source digest mismatch"));
+    assert!(!data.join(".pez+snapshots/bad").exists());
+    state["plugins"][0]
+        .as_table_mut()
+        .unwrap()
+        .remove("source_sha256");
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    assert_success(&run(&["snapshot", "create", "legacy"]), "per-file lock");
+    assert_success(
+        &run(&["snapshot", "diff", "legacy", "legacy"]),
+        "legacy comparison",
+    );
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
