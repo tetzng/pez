@@ -68,6 +68,13 @@ pub(crate) enum ConfigCommand {
 
 #[derive(Subcommand, Debug)]
 pub(crate) enum SnapshotCommand {
+    #[command(about = "Compare files and revisions in two named snapshots offline")]
+    Diff {
+        old: String,
+        new: String,
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
     #[command(about = "Save private copies of pez state and verified installed files")]
     Create {
         name: String,

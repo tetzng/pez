@@ -14,7 +14,7 @@ struct Report<'a> {
 }
 
 #[derive(Serialize)]
-struct Change<'a> {
+pub(crate) struct Change<'a> {
     repo: String,
     action: &'static str,
     from: Option<&'a str>,
@@ -38,7 +38,11 @@ pub(super) fn run(old: &Path, new: &Path, json: bool) -> Result<()> {
     };
     let before = read(old)?;
     let after = read(new)?;
-    let report = compare(&before, &after)?;
+    let report = Report {
+        from_version: before.version,
+        to_version: after.version,
+        plugins: plugin_changes(&before, &after)?,
+    };
     if json {
         println!("{}", serde_json::to_string(&report)?);
     } else {
@@ -47,7 +51,7 @@ pub(super) fn run(old: &Path, new: &Path, json: bool) -> Result<()> {
     Ok(())
 }
 
-fn compare<'a>(old: &'a LockFile, new: &'a LockFile) -> Result<Report<'a>> {
+pub(crate) fn plugin_changes<'a>(old: &'a LockFile, new: &'a LockFile) -> Result<Vec<Change<'a>>> {
     let before = old.index()?;
     let after = new.index()?;
     let repos = before.keys().chain(after.keys()).collect::<BTreeSet<_>>();
@@ -99,11 +103,7 @@ fn compare<'a>(old: &'a LockFile, new: &'a LockFile) -> Result<Report<'a>> {
             files,
         });
     }
-    Ok(Report {
-        from_version: old.version,
-        to_version: new.version,
-        plugins,
-    })
+    Ok(plugins)
 }
 
 fn revision(plugin: &Plugin) -> &str {
@@ -192,6 +192,21 @@ fn file_changes<'a>(old: Option<&'a Plugin>, new: Option<&'a Plugin>) -> Vec<Fil
     changes
 }
 
+impl Change<'_> {
+    pub(crate) fn print_summary(&self) {
+        println!(
+            "{}  {}  {} -> {}",
+            self.action,
+            self.repo,
+            self.from.unwrap_or("-"),
+            self.to.unwrap_or("-")
+        );
+        if !self.fields.is_empty() {
+            println!("  {}", self.fields.join(", "));
+        }
+    }
+}
+
 impl Report<'_> {
     fn print(&self) {
         if self.from_version != self.to_version {
@@ -203,16 +218,7 @@ impl Report<'_> {
             println!("No lockfile changes.");
         }
         for plugin in &self.plugins {
-            println!(
-                "{}  {}  {} -> {}",
-                plugin.action,
-                plugin.repo,
-                plugin.from.unwrap_or("-"),
-                plugin.to.unwrap_or("-")
-            );
-            if !plugin.fields.is_empty() {
-                println!("  {}", plugin.fields.join(", "));
-            }
+            plugin.print_summary();
             for file in &plugin.files {
                 let path = file.path.escape_debug();
                 if let Some(previous) = &file.previous_path {

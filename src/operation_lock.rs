@@ -10,6 +10,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
     let mut roots = match command {
         Commands::Snapshot(
             crate::cli::SnapshotCommand::List { .. }
+            | crate::cli::SnapshotCommand::Diff { .. }
             | crate::cli::SnapshotCommand::Restore { dry_run: true, .. }
             | crate::cli::SnapshotCommand::Restore {
                 replace_managed: true,
