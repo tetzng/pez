@@ -102,7 +102,7 @@ fn documented_shell_examples_parse_without_running_them() {
                 .replace(['[', ']'], "");
             let argv = example
                 .split_ascii_whitespace()
-                .take_while(|s| !matches!(*s, "|" | ">" | "#"));
+                .take_while(|s| !matches!(*s, "|" | ">" | "<" | "#"));
             let result = Cli::try_parse_from(argv);
             if line == "pez --version" {
                 let version = result.unwrap_err();

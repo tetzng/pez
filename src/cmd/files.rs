@@ -218,17 +218,23 @@ fn repos_from_command(
     stdin_reader: Option<&mut dyn Read>,
 ) -> anyhow::Result<Option<Vec<PluginRepo>>> {
     match command {
-        Commands::Install(install_args) => install_args
-            .plugins
-            .as_ref()
-            .map(|plugins| {
+        Commands::Install(args) => {
+            let targets = if args.stdin {
+                let mut input = std::io::stdin().lock();
+                super::install::read_targets(stdin_reader.unwrap_or(&mut input))?
+            } else if let Some(plugins) = args.plugins {
                 plugins
-                    .iter()
-                    .map(|t| t.resolve().map(|r| r.plugin_repo))
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .unwrap_or_else(|| Ok(lock_file.plugins.iter().map(|p| p.repo.clone()).collect()))
-            .map(Some),
+            } else {
+                return Ok(Some(
+                    lock_file.plugins.iter().map(|p| p.repo.clone()).collect(),
+                ));
+            };
+            targets
+                .iter()
+                .map(|t| t.resolve().map(|r| r.plugin_repo))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Some)
+        }
         Commands::Upgrade(upgrade_args) => {
             if let Some(list) = &upgrade_args.plugins {
                 Ok(Some(list.clone()))

@@ -63,7 +63,12 @@ pub async fn run() -> anyhow::Result<()> {
             models::check_remote_url(&arg)?;
         }
     }
-    let cli = cli::Cli::parse_from(args);
+    let mut cli = cli::Cli::parse_from(args);
+    if let cli::Commands::Install(install) = &mut cli.command
+        && install.stdin
+    {
+        install.plugins = Some(cmd::install::read_targets(std::io::stdin().lock())?);
+    }
     NO_HOOKS.store(
         cli.no_hooks
             || matches!(

@@ -98,6 +98,27 @@ pub(crate) async fn dev(raw: &str, preview: &crate::cli::PreviewArgs) -> anyhow:
     .await
 }
 
+pub(crate) fn read_targets(input: impl std::io::Read) -> anyhow::Result<Vec<InstallTarget>> {
+    use std::io::BufRead;
+    let mut targets = Vec::new();
+    for (index, line) in std::io::BufReader::new(input).lines().enumerate() {
+        let line = line.context("Cannot read plugin list from stdin")?;
+        let raw = line.trim();
+        if raw.is_empty() || raw.starts_with('#') {
+            continue;
+        }
+        let target = InstallTarget::from_raw(raw);
+        anyhow::ensure!(
+            !raw.starts_with('-') && !raw.chars().any(char::is_control) && target.resolve().is_ok(),
+            "Invalid plugin source on stdin line {}",
+            index + 1
+        );
+        targets.push(target);
+    }
+    anyhow::ensure!(!targets.is_empty(), "No plugin sources on stdin");
+    Ok(targets)
+}
+
 pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
     if args.preview.dry_run {
         return preview::run(args, false).await;
@@ -1115,10 +1136,7 @@ mod tests {
             plugins: Some(vec![InstallTarget::from_raw(
                 source_dir.to_string_lossy().to_string(),
             )]),
-            force: false,
-            prune: false,
-            locked: false,
-            offline: false,
+            ..Default::default()
         };
 
         tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(run(&args)))
@@ -1176,10 +1194,7 @@ mod tests {
             plugins: Some(vec![InstallTarget::from_raw(
                 source_dir.to_string_lossy().to_string(),
             )]),
-            force: false,
-            prune: false,
-            locked: false,
-            offline: false,
+            ..Default::default()
         };
 
         let result =

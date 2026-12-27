@@ -122,6 +122,66 @@ fn cli_no_hooks_suppresses_fish_for_just_one_command() {
 }
 
 #[test]
+fn cli_install_stdin_validates_the_full_input_before_installing() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let input = root.join("targets");
+    let run = |args: &[&str], contents: &str| {
+        fs::write(&input, contents).unwrap();
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.current_dir(root)
+            .stdin(fs::File::open(&input).unwrap())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let one = make_local_plugin(&root.join("my plugins"), "one");
+    make_local_plugin(root, "two");
+    let install = ["install", "--stdin"];
+    for bad in [
+        "# only comments\n",
+        "./two\ninvalid",
+        "./two\n--force",
+        "./two\nhttps://SECRET@example.org/u/r",
+    ] {
+        let out = run(&install, bad);
+        assert!(!out.status.success());
+        assert!(!output_text(&out).contains("SECRET"));
+        assert!(!fish.exists() && !config.exists() && !data.exists());
+    }
+    for arg in ["--locked", "--offline", "--prune", "./two"] {
+        assert!(!run(&["install", "--stdin", arg], "./two").status.success());
+    }
+    let targets = "# install\r\n./my plugins/one\r\n\n./two\n./two";
+    let preview = run(&["install", "--stdin", "--dry-run", "--json"], targets);
+    assert_success(&preview, "preview stdin");
+    assert_eq!(
+        parse_json_stdout(&preview)["changes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert!(!fish.exists());
+    assert_success(&run(&install, targets), "install stdin");
+    assert_eq!(read_plugins(&config.join("pez-lock.toml")).len(), 2);
+    let selected = run(&["files", "--from", "install", "--", "--stdin"], "./two");
+    assert_success(&selected, "select stdin files");
+    let output = String::from_utf8(selected.stdout).unwrap();
+    assert!(output.contains("two.fish") && !output.contains("one.fish"));
+    fs::write(one.join("conf.d/one.fish"), "changed").unwrap();
+    assert!(!run(&install, "").status.success());
+    assert_eq!(
+        fs::read_to_string(fish.join("conf.d/one.fish")).unwrap(),
+        "echo installed\n"
+    );
+}
+
+#[test]
 fn cli_dev_previews_registers_and_refreshes_local_copies() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
