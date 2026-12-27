@@ -174,6 +174,8 @@ end
 
 ## Release Notes for Maintainers
 
+### Run the security checks
+
 The [Security workflow](../.github/workflows/security.yaml) runs on pull requests,
 on pushes to `main`, and once a day. With mise and Python 3.11 or newer installed,
 run these checks from the repository root. The [CI lockfile](../.github/mise.lock) covers
@@ -208,6 +210,8 @@ version changes and new or resolved duplicates. A package is direct if
 either lockfile lists it under a workspace package. Review the lockfile
 diff itself for source and checksum changes. To trace a duplicate locally,
 run `cargo tree --locked --workspace --all-features --target all -i NAME@VERSION`.
+
+### Review updates
 
 The daily [Maintenance workflow](../.github/workflows/maintenance.yaml)
 checks the Cargo and GitHub Actions queues independently. It fails when a
@@ -245,6 +249,8 @@ The archive includes only files committed in `HEAD`.
 ```sh
 bash .github/check-nix.sh --update
 ```
+
+### Prepare a release
 
 In the Actions allowlist, pin `actions/attest` and
 `rust-lang/crates-io-auth-action` to the commits in the
