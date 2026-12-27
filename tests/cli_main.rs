@@ -4579,6 +4579,78 @@ fn cli_snapshot_replacement_refuses_untracked_files_and_changed_saved_state() {
 }
 
 #[test]
+fn cli_history_respects_count_and_age_without_expiring_other_setups() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let store = data.join(".pez+snapshots");
+    let plugin = make_local_plugin(root, "shared");
+    let run = |setup: &str, args: &[&str], count: &str, days: &str| {
+        let mut cmd = pez_command();
+        let home = root.join(setup);
+        apply_test_env(&mut cmd, &home, &data, &home.join("fish"));
+        cmd.env("PEZ_HISTORY", "1")
+            .env("PEZ_HISTORY_GENERATIONS", count)
+            .env("PEZ_HISTORY_DAYS", days)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let history = |setup: &str| {
+        let out = run(
+            setup,
+            &["history", "--format", "json"],
+            "invalid",
+            "invalid",
+        );
+        assert_success(&out, "inspect history");
+        parse_json_stdout(&out).as_array().unwrap().clone()
+    };
+    let install = ["install", plugin.to_str().unwrap()];
+    for (count, days) in [
+        ("0", "1"),
+        ("", "1"),
+        ("1", "0"),
+        ("2", "-1"),
+        ("1", "4294967296"),
+    ] {
+        let out = run("first", &install, count, days);
+        assert!(!out.status.success(), "{count} {days}");
+        assert!(output_text(&out).contains("PEZ_HISTORY_"));
+    }
+    assert!(!store.exists() && !root.join("first/pez.toml").exists());
+    for name in ["other", "first"] {
+        assert_success(&run(name, &install, "2", "3"), "install");
+    }
+    let other = history("other");
+    let first = history("first");
+    let incomplete = store.join(first[0]["id"].as_str().unwrap());
+    fs::remove_file(incomplete.join("outcome.json")).unwrap();
+    assert_success(
+        &run("first", &["snapshot", "create", "keep"], "2", "3"),
+        "named",
+    );
+    let upgrade = |n, d| assert_success(&run("first", &["upgrade"], n, d), "upgrade");
+    upgrade("2", "3");
+    let latest = history("first");
+    let entry = store.join(latest[0]["id"].as_str().unwrap());
+    let path = entry.join("manifest.json");
+    let mut meta: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    meta["created_at"] = (meta["created_at"].as_u64().unwrap() - 2 * 86400).into();
+    fs::write(&path, serde_json::to_vec(&meta).unwrap()).unwrap();
+    upgrade("4", "3");
+    assert!(entry.is_dir());
+    upgrade("4", "1");
+    assert!(!entry.exists());
+    upgrade("2", "1");
+    assert_eq!(history("first").len(), 3);
+    upgrade("1", "1");
+    assert_eq!(history("first").len(), 2);
+    assert!(store.join("keep").exists() && incomplete.is_dir());
+    assert_eq!(history("other"), other);
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

@@ -155,10 +155,19 @@ or `incomplete` (no final record). A recorded operation covers pez state
 and tracked files. It excludes Git checkout changes and hook side effects.
 Use `snapshot create NAME --fisher` separately before a migration.
 
-To bound disk usage, a recorded command keeps up to ten completed backups
-for the current setup and expires those older than 30 days. Each backup
-is a full copy. Named and incomplete backups are exempt. Inspect any
-incomplete operation before continuing. See [interrupted operations](configuration.md#interrupted-operations).
+Each automatic backup is a full copy. By default, pez keeps at most ten
+completed backups per setup and expires entries older than 30 days. Set
+`PEZ_HISTORY_GENERATIONS` and `PEZ_HISTORY_DAYS` to positive whole numbers
+to change either limit. For example, set both to `7` to keep at most seven
+completed backups from the last seven days. The settings alone do not
+enable history.
+
+Cleanup runs after an automatic backup is finalized, including a mandatory
+reverse backup. Lowering a limit can permanently discard older entries on
+the next recorded command. Failed and unchanged attempts count too. Invalid
+limits stop the operation before it creates a backup. Listing history still
+works. Named snapshots, incomplete records and other setups are exempt.
+Inspect incomplete operations before continuing. See [interrupted operations](configuration.md#interrupted-operations).
 
 ## rollback
 

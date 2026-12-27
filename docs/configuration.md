@@ -358,6 +358,8 @@ Restart fish after updating pez to load the current wrapper.
 | `PEZ_DATA_DIR` | Base directory for cached plugin repositories. |
 | `PEZ_TARGET_DIR` | Destination fish config directory for copied plugin files. |
 | `PEZ_HISTORY` | Set to `1` to [record supported operations](commands.md#history). |
+| `PEZ_HISTORY_GENERATIONS` | Maximum completed automatic backups per setup. Defaults to 10. |
+| `PEZ_HISTORY_DAYS` | Maximum age of completed automatic backups in days. Defaults to 30. |
 | `PEZ_SUPPRESS_EMIT` | Used internally by the fish wrapper to suppress duplicate events. |
 | `PEZ_JOBS` | Default parallel job count when `--jobs` is not set. |
 | `PEZ_GIT_TIMEOUT_SECONDS` | Socket connection and I/O timeout in whole seconds. Defaults to 30. |
