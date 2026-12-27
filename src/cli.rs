@@ -168,6 +168,16 @@ pub(crate) enum Commands {
     /// Install fish plugin(s)
     Install(InstallArgs),
 
+    #[command(
+        about = "Register or refresh a local plugin by copying its files without running hooks"
+    )]
+    Dev {
+        #[arg(value_hint = clap::ValueHint::DirPath)]
+        path: String,
+        #[command(flatten)]
+        preview: PreviewArgs,
+    },
+
     /// Uninstall fish plugin(s)
     Uninstall(UninstallArgs),
 
@@ -301,7 +311,7 @@ pub(crate) struct InstallArgs {
     pub(crate) offline: bool,
 }
 
-#[derive(Args, Debug, Default)]
+#[derive(Args, Clone, Debug, Default)]
 pub(crate) struct PreviewArgs {
     #[arg(
         long,
@@ -588,35 +598,14 @@ impl InstallTarget {
         let raw = self.raw.trim();
 
         // Local path detection
-        let looks_like_path = raw.starts_with('/')
-            || raw.starts_with("./")
-            || raw.starts_with("../")
-            || raw.starts_with('~');
+        let looks_like_path = crate::git::is_local_source(raw);
 
         // URL/scheme detection
         let has_scheme =
             raw.contains("://") || raw.starts_with("git@") || raw.starts_with("ssh://");
 
-        // Helper to expand ~
-        let expand_tilde = |p: &str| -> anyhow::Result<String> {
-            if let Some(stripped) = p.strip_prefix("~/") {
-                let home =
-                    std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME not set"))?;
-                Ok(std::path::Path::new(&home)
-                    .join(stripped)
-                    .to_string_lossy()
-                    .to_string())
-            } else if p == "~" {
-                let home =
-                    std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME not set"))?;
-                Ok(std::path::PathBuf::from(home).to_string_lossy().to_string())
-            } else {
-                Ok(p.to_string())
-            }
-        };
-
         if looks_like_path {
-            let mut path_str = expand_tilde(raw)?;
+            let mut path_str = crate::config::expand_tilde(raw)?;
             // Normalize relative paths (./, ../, .) to absolute using current_dir
             if path_str == "." || path_str.starts_with("./") || path_str.starts_with("../") {
                 let abs = std::env::current_dir()

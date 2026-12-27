@@ -64,7 +64,10 @@ pub async fn run() -> anyhow::Result<()> {
         }
     }
     let cli = cli::Cli::parse_from(args);
-    NO_HOOKS.store(cli.no_hooks, std::sync::atomic::Ordering::Relaxed);
+    NO_HOOKS.store(
+        cli.no_hooks || matches!(cli.command, cli::Commands::Dev { .. }),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     let jobs_override = cli.jobs;
     utils::set_cli_jobs_override(jobs_override);
     // Configure console color policy up front (affects console::style rendering)
@@ -138,6 +141,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
             })
             .await?;
         }
+        cli::Commands::Dev { path, preview } => cmd::install::dev(path, preview).await?,
         cli::Commands::Install(args) => {
             cmd::install::run(args).await?;
         }

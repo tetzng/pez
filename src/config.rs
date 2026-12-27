@@ -132,7 +132,7 @@ impl Config {
         for (index, plugin) in self.plugins.iter().flatten().enumerate() {
             if let PluginSource::Path { path } = &plugin.source {
                 let path = expand_tilde(path)?;
-                if !path.starts_with('/') {
+                if !path.starts_with('/') && !path::Path::new(&path).is_absolute() {
                     anyhow::bail!(
                         "invalid plugins[{index}]. A local path must be absolute or start with ~/"
                     );
@@ -283,7 +283,7 @@ impl PluginSpec {
             }
             PluginSource::Path { path } => {
                 let expanded = expand_tilde(path)?;
-                if !expanded.starts_with('/') {
+                if !expanded.starts_with('/') && !path::Path::new(&expanded).is_absolute() {
                     anyhow::bail!(
                         "path must be absolute or start with ~/ (after expansion must be absolute)"
                     );
@@ -532,7 +532,7 @@ mod internal_tests {
         assert_eq!(config.plugins.as_ref().unwrap().len(), 1);
     }
 }
-fn expand_tilde(p: &str) -> anyhow::Result<String> {
+pub(crate) fn expand_tilde(p: &str) -> anyhow::Result<String> {
     if let Some(stripped) = p.strip_prefix("~/") {
         let home = std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME not set"))?;
         Ok(std::path::Path::new(&home)

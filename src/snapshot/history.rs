@@ -84,6 +84,7 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
             Action::Repair
         }
         Commands::Install(args) if !args.preview.dry_run => Action::Install,
+        Commands::Dev { preview, .. } if !preview.dry_run => Action::Install,
         Commands::Pin(args) if !args.dry_run => Action::Pin,
         Commands::Unpin { args, .. } if !args.dry_run => Action::Unpin,
         Commands::Upgrade(args) if !args.preview.dry_run => Action::Upgrade,

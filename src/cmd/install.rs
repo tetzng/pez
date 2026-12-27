@@ -31,6 +31,72 @@ pub(crate) async fn plan(format: Option<crate::cli::ReportFormat>) -> anyhow::Re
     preview::run(&args, true).await
 }
 
+fn dev_target(raw: &str) -> anyhow::Result<InstallTarget> {
+    anyhow::ensure!(
+        !raw.is_empty() && !raw.contains("://") && !raw.starts_with("git@"),
+        "Expected a local plugin directory"
+    );
+    let dir: path::PathBuf = path::absolute(config::expand_tilde(raw)?)?
+        .components()
+        .collect();
+    let source = dir.to_str().context("Plugin path is not UTF-8")?;
+    anyhow::ensure!(
+        source.trim() == source
+            && fs::symlink_metadata(&dir)
+                .with_context(|| format!("Cannot inspect plugin directory {}", dir.display()))?
+                .is_dir(),
+        "Expected a local plugin directory"
+    );
+    let requested = InstallTarget::from_raw(source).resolve()?;
+    let repo = &requested.plugin_repo;
+    let mut recorded = None;
+    if let (Some(config), _) = utils::load_optional_config()? {
+        for spec in config.plugins.iter().flatten() {
+            if spec.get_plugin_repo()? == *repo {
+                let configured = spec.to_resolved()?;
+                anyhow::ensure!(
+                    configured.is_local && spec.get_name()? == repo.repo,
+                    "Plugin {repo} has a different configured source or name"
+                );
+                recorded = Some(configured.source);
+            }
+        }
+    }
+    if let (Some(lock), _) = utils::load_optional_lock_file()?
+        && let Some(plugin) = lock.index()?.get(&repo.as_str())
+    {
+        anyhow::ensure!(
+            plugin.name == repo.repo && recorded.as_ref().is_none_or(|s| s == &plugin.source),
+            "Conflicting registration for {repo}. Run `pez lock --check`"
+        );
+        recorded = Some(plugin.source.clone());
+    }
+    let source = recorded.as_deref().unwrap_or(source);
+    let saved = path::Path::new(source);
+    anyhow::ensure!(
+        saved.is_absolute()
+            && source.trim() == source
+            && saved.file_name() == dir.file_name()
+            && (saved == dir
+                || (!saved.is_symlink() && saved.canonicalize()? == dir.canonicalize()?)),
+        "Plugin {repo} is registered from a different directory"
+    );
+    anyhow::ensure!(
+        !crate::copy::scan_source(&dir)?.files.is_empty(),
+        "No supported plugin files found for {repo}"
+    );
+    Ok(InstallTarget::from_raw(source))
+}
+
+pub(crate) async fn dev(raw: &str, preview: &crate::cli::PreviewArgs) -> anyhow::Result<()> {
+    run(&InstallArgs {
+        plugins: Some(vec![dev_target(raw)?]),
+        preview: preview.clone(),
+        ..Default::default()
+    })
+    .await
+}
+
 pub(crate) async fn run(args: &InstallArgs) -> anyhow::Result<()> {
     if args.preview.dry_run {
         return preview::run(args, false).await;

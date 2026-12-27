@@ -101,6 +101,8 @@ fn cli_no_hooks_suppresses_fish_for_just_one_command() {
     );
     assert!(!log.exists());
     assert!(root.join("target/conf.d/test-plugin.fish").exists());
+    assert_success(&run(&["dev", plugin.to_str().unwrap()]), "silent refresh");
+    assert!(!log.exists());
     let out = run(&["uninstall", "--force", "--json", "local/test-plugin"]);
     assert_success(&out, "normal uninstall");
     assert_eq!(parse_json_stdout(&out)["success"], true);
@@ -110,6 +112,89 @@ fn cli_no_hooks_suppresses_fish_for_just_one_command() {
             .unwrap()
             .contains("test-plugin_uninstall")
     );
+}
+
+#[test]
+fn cli_dev_previews_registers_and_refreshes_local_copies() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let work = root.join("my plugins");
+    let source = make_local_plugin(&work, "example");
+    let run = |cwd: &Path, args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, &config, &data, &fish);
+        cmd.current_dir(cwd).args(args).output().unwrap()
+    };
+    let preview = run(&source, &["dev", ".", "--dry-run", "--json"]);
+    assert_success(&preview, "dev preview");
+    assert_eq!(
+        parse_json_stdout(&preview)["changes"][0]["repo"],
+        "local/example"
+    );
+    assert!(!config.exists() && !data.exists() && !fish.exists());
+
+    let first = run(&work, &["dev", "example", "--json"]);
+    assert_success(&first, "dev registration");
+    assert_eq!(parse_json_stdout(&first)["success"], true);
+    assert_eq!(parse_json_stdout(&first)["operation"], "install");
+    let installed = fish.join("conf.d/example.fish");
+    fs::write(source.join("conf.d/example.fish"), "echo changed").unwrap();
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "echo installed\n");
+    assert_success(&run(&source, &["dev", "."]), "refresh");
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "echo changed");
+    assert_success(&run(&work, &["lock", "--check"]), "one matching entry");
+
+    fs::write(config.join("pez.toml"), "plugins = []\n").unwrap();
+    assert_success(
+        &run(&work, &["dev", "../my plugins/example"]),
+        "register again",
+    );
+    assert_success(&run(&work, &["lock", "--check"]), "recorded spelling");
+
+    let other = make_local_plugin(root, "example");
+    assert!(!run(&other, &["dev", "."]).status.success());
+    fs::remove_file(source.join("conf.d/example.fish")).unwrap();
+    assert!(!run(&source, &["dev", "."]).status.success());
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "echo changed");
+
+    fs::write(source.join("conf.d/example.fish"), "new change").unwrap();
+    fs::write(&installed, "local edit").unwrap();
+    for args in [vec!["dev", ".", "--dry-run"], vec!["dev", "."]] {
+        assert!(!run(&source, &args).status.success());
+    }
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "local edit");
+}
+
+#[test]
+fn cli_dev_rejects_invalid_directories_and_configured_name_collisions() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let dev = |path: &str| run_pez(&["dev", path], &config, &data, &fish);
+    for path in [
+        "",
+        "https://example.invalid/owner/pkg",
+        "no-such-owner/no-such-repo",
+        root.to_str().unwrap(),
+    ] {
+        assert!(!dev(path).status.success(), "{path}");
+    }
+    let plugin = make_local_plugin(root, "pkg");
+    fs::create_dir_all(&config).unwrap();
+    let file = config.join("pez.toml");
+    let original = "[[plugins]]\nrepo = \"local/pkg\"\n";
+    fs::write(&file, original).unwrap();
+    let result = dev(plugin.to_str().unwrap());
+    assert!(!result.status.success());
+    assert!(output_text(&result).contains("local/pkg"));
+    assert_eq!(fs::read_to_string(file).unwrap(), original);
+    assert!(!config.join("pez-lock.toml").exists());
+    assert!(!fish.join("conf.d/pkg.fish").exists());
 }
 
 #[test]

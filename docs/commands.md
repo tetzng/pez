@@ -491,6 +491,39 @@ Install behavior:
   overwrite modified or unverified files, unmanaged files, paths owned by
   another plugin, or symlinks within the destination tree. See [verify](#verify).
 
+## dev
+
+```fish
+cd ~/src/my-plugin
+pez dev . --dry-run
+pez dev .
+pez verify
+```
+
+Use `pez dev PATH` to register one local plugin and refresh its installed
+copies after editing the source. The path can be absolute, relative or start
+with `~/`. Even `owner/repo` names a directory relative to the current one.
+The directory must contain [supported files](configuration.md#copy-rules). A Git
+repository is optional.
+
+The first run adds an absolute path to `pez.toml` and records the copies
+under `local/<directory-name>` in `pez-lock.toml`. Edit the source and rerun
+`pez dev .` to copy changes and remove obsolete files. There are no live links
+or background updates. The usual [install protections](#plugin-selectors) apply.
+A different source with the same ID or a custom configured name blocks the
+command. Use `pez install --no-hooks` to install the full configuration with
+custom names.
+
+The command skips hooks and events, including in an activated shell.
+Review startup code before opening a new fish session. Use `--dry-run --json`
+or `--dry-run --format json` to preview changes. Use `--json` to apply them
+and read the [execution report](#execution-reports). Reports and optional
+[history](#history) record an install.
+
+To remove the copies and configuration entry, run
+`pez uninstall --no-hooks --force local/my-plugin`. Local plugins have no
+Git cache, so removal needs `--force`. The source directory stays in place.
+
 ## uninstall
 
 Use `--json` for an [execution report](#execution-reports).
