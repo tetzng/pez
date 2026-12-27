@@ -78,9 +78,13 @@ pub async fn run() -> anyhow::Result<()> {
     if let cli::Commands::Migrate(args) = &cli.command {
         cmd::migrate::preflight(args)?;
     }
-    let _locks = operation_lock::acquire(&cli.command)?;
-    let backup = snapshot::history::begin(&cli.command)?;
-    let result = execute(&cli.command).await;
+    utils::defer_events(run_locked(&cli.command)).await
+}
+
+async fn run_locked(command: &cli::Commands) -> anyhow::Result<()> {
+    let _locks = operation_lock::acquire(command)?;
+    let backup = snapshot::history::begin(command)?;
+    let result = execute(command).await;
     if let Some(backup) = backup
         && let Err(err) = backup.finish(result.is_ok())
     {

@@ -794,6 +794,11 @@ The wrapper and out-of-process hooks emit events only for nonempty file
 stems containing `A-Z`, `a-z`, `0-9`, `_`, `-` or `.`. The wrapper still sources
 files with other names.
 
+Both modes emit the event without arguments. Direct commands start fish
+after releasing the write locks. An uninstall event in that process runs
+after the files are gone. The wrapper handles uninstall before removal.
+See [hook timing](configuration.md#hooks-and-activation).
+
 ## migrate
 
 ```sh

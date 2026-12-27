@@ -110,8 +110,12 @@ Environment overrides are documented in [configuration](configuration.md).
 ## Hook Model
 
 Without activation, pez emits eligible events in a separate fish process.
-Install and update events follow a successful save for that plugin.
-Uninstall events run before file removal.
+The CLI collects events on the command's Tokio task. Return completed
+work from blocking workers to that task before requesting an event.
+After state and history writes, the command releases its directory locks
+and dispatches queued events in order. This lets fish acquire its own
+lock while loading universal variables. Direct uninstall events run after
+file removal.
 
 `pez activate fish | source` installs a wrapper that suppresses those
 separate events. During install and upgrade, the binary sends the wrapper

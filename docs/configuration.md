@@ -290,9 +290,17 @@ For `conf.d` files with safe stems, pez emits fish events:
 - `<stem>_uninstall`
 
 Safe stems may contain `A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`.
+Event handlers receive no arguments. The event name comes from the
+`conf.d` filename. It carries no repository, version or local path.
 
-Without activation, these events are emitted out of process. Source
-`pez activate fish` when plugins need hooks to affect the current shell:
+Without activation, pez queues these events until it finishes the state
+and history writes and releases its directory locks. A new fish process
+can then read its universal variables without waiting for a lock held by
+the parent. That process loads the current fish configuration. A removed
+plugin cannot register its own uninstall handler from the deleted file.
+
+Use the wrapper when handlers must run in the current shell or need the
+plugin files during uninstall.
 
 ```fish
 pez activate fish | source
