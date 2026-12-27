@@ -5322,6 +5322,60 @@ fn cli_outdated_accepts_an_empty_setup_and_skips_local_sources() {
 }
 
 #[test]
+fn cli_toml_errors_locate_the_problem_without_quoting_private_input() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    for (file, input, args, location, hint) in [
+        (
+            "pez.toml",
+            "# heading\r\nplugins = [\"魚\", PRIVATE]\r\n",
+            &["config", "validate"][..],
+            "line 2, column 17",
+            "repo = \"owner/plugin\"",
+        ),
+        (
+            "pez-lock.toml",
+            "# heading\nversion = 'PRIVATE'\nplugins = []\n",
+            &["lock", "--check"][..],
+            "line 2, column 11",
+            "backup",
+        ),
+    ] {
+        fs::write(root.join("pez.toml"), "plugins = []\n").unwrap();
+        let path = root.join(file);
+        fs::write(&path, input).unwrap();
+        let failure = run(args);
+        assert!(!failure.status.success());
+        assert!(failure.stdout.is_empty());
+        let message = output_text(&failure);
+        for needle in [file, location, hint] {
+            assert!(message.contains(needle), "{message}");
+        }
+        let doctor = run(&["doctor", "--format", "json"]);
+        assert_success(&doctor, "doctor");
+        let checks = parse_json_stdout(&doctor);
+        let check = checks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["status"] == "error" && row["details"].as_str().unwrap().contains(file))
+            .unwrap();
+        assert!(
+            message.contains(check["details"].as_str().unwrap()),
+            "{message}"
+        );
+        let report = run(&["doctor", "--report"]);
+        assert_success(&report, "report");
+        assert!(!output_text(&report).contains(location));
+        for output in [&failure, &doctor, &report] {
+            assert!(!output_text(output).contains("PRIVATE"));
+        }
+        assert_eq!(fs::read_to_string(path).unwrap(), input);
+    }
+}
+
+#[test]
 fn cli_batch_uninstall_removes_every_entry() {
     for jobs in ["1", "8"] {
         let tmp = tempdir().unwrap();

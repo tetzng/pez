@@ -105,11 +105,49 @@ pub(crate) fn clear_cli_jobs_override_for_tests() {
     *cli_jobs_override().lock().unwrap() = None;
 }
 
+#[derive(Debug)]
+struct InvalidToml(String);
+
+impl fmt::Display for InvalidToml {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+pub(crate) fn invalid_toml(
+    path: &path::Path,
+    text: &str,
+    offset: Option<usize>,
+    hint: &str,
+) -> anyhow::Error {
+    let location = offset
+        .and_then(|start| text.get(..start))
+        .map(|before| {
+            let line = before.bytes().filter(|b| *b == b'\n').count() + 1;
+            let column = before
+                .rsplit('\n')
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .count()
+                + 1;
+            format!(" at line {line}, column {column}")
+        })
+        .unwrap_or_default();
+    anyhow::Error::msg(InvalidToml(format!(
+        "Invalid {}{location}. Check the TOML syntax and field values. {hint}",
+        path.display()
+    )))
+}
+
 fn read_optional<T>(path: &path::Path, result: anyhow::Result<T>) -> anyhow::Result<Option<T>> {
     let error = match result {
         Ok(value) => return Ok(Some(value)),
         Err(error) => error,
     };
+    if error.is::<InvalidToml>() {
+        return Err(error);
+    }
     if let Some(duplicate) = error.downcast_ref::<config::Duplicate>() {
         anyhow::bail!("Invalid {}. {duplicate}", path.display());
     }
