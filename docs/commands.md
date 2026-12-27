@@ -1098,6 +1098,24 @@ It can miss generated names, complex quoting and commands inside
 substitutions. Conditions and runtime load order can change which definitions
 are active. Check the file status before attributing local edits to a plugin.
 
+## themes
+
+```sh
+pez themes
+pez themes --format json
+```
+
+List the theme files recorded in `pez-lock.toml`, sorted by path relative
+to the fish target. Each row shows the path, owning plugin and
+[verification status](#verify). The JSON array uses `path`, `repo` and
+`status`. An empty setup returns an empty list. Missing and edited themes
+stay visible until their lock entries are removed.
+
+This command runs offline. It does not load themes, select a color scheme
+or scan unmanaged files. For paths alone, use
+`pez files --all --dir themes`. Add `--verified-only` to skip files that
+do not match their recorded checksums.
+
 ## files
 
 ```sh
@@ -1112,7 +1130,7 @@ Options:
 | --- | --- | --- |
 | `--all` | | List files for all installed plugins. |
 | `--verified-only` | | Include only regular files matching a recorded checksum. Run `pez verify` to inspect skipped files. |
-| `--dir` | `all`, `conf.d` | Filter by destination directory. Default: `all`. |
+| `--dir` | `all`, `conf.d`, `themes` | Filter by destination directory. Default: `all`. |
 | `--format` | `paths`, `null`, `json` | The default is one path per line. Use `null` for NUL-terminated paths, including names with newlines. |
 | `--from` | `install`, `update`, `upgrade`, `uninstall`, `remove` | Parse plugin targets from another command's argv. |
 

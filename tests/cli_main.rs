@@ -1025,6 +1025,71 @@ fn assert_install_rejected(root: &Path, args: &[&str]) {
 }
 
 #[test]
+fn cli_themes_reports_only_managed_themes_in_path_order() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let config = root.join("config");
+    let data = root.join("data");
+    let fish = root.join("target");
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let themes = || run(&["themes", "--format", "json"]);
+    let empty = themes();
+    assert_success(&empty, "no lockfile");
+    assert_eq!(parse_json_stdout(&empty), serde_json::json!([]));
+    assert!(!config.exists() && !data.exists() && !fish.exists());
+
+    let first = make_local_plugin(root, "first");
+    let second = make_local_plugin(root, "second");
+    for (plugin, name) in [(&first, "z.theme"), (&second, "dark/night sky.theme")] {
+        let path = plugin.join("themes").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "SECRET").unwrap();
+        assert_success(&run(&["install", plugin.to_str().unwrap()]), "install");
+    }
+    let night = Path::new("themes").join("dark/night sky.theme");
+    let last = Path::new("themes").join("z.theme");
+    fs::write(fish.join("themes/other.theme"), "unmanaged").unwrap();
+    fs::write(config.join("pez.toml"), "invalid live config").unwrap();
+    fs::remove_dir_all(first).unwrap();
+    fs::write(fish.join(&last), "local edit").unwrap();
+
+    let listed = themes();
+    assert_success(&listed, "list themes");
+    assert_eq!(
+        parse_json_stdout(&listed),
+        serde_json::json!([
+            {"path":night,"repo":"local/second","status":"verified"},
+            {"path":last,"repo":"local/first","status":"modified"}
+        ])
+    );
+    let paths = run(&[
+        "files",
+        "--all",
+        "--dir",
+        "themes",
+        "--format",
+        "json",
+        "--verified-only",
+    ]);
+    assert_success(&paths, "verified themes");
+    assert_eq!(
+        parse_json_stdout(&paths),
+        serde_json::json!([fish.join(&night)])
+    );
+    fs::remove_file(fish.join(&night)).unwrap();
+    let text = run(&["themes"]);
+    assert_success(&text, "missing theme");
+    assert!(output_text(&text).contains("missing"));
+    assert!(!output_text(&text).contains("SECRET"));
+    assert_eq!(fs::read_to_string(fish.join(last)).unwrap(), "local edit");
+    assert!(!fish.join(&night).exists());
+
+    fs::write(config.join("pez-lock.toml"), "invalid").unwrap();
+    let bad = themes();
+    assert!(!bad.status.success() && bad.stdout.is_empty());
+}
+
+#[test]
 fn cli_install_local_plugin_copies_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

@@ -32,6 +32,45 @@ pub(crate) fn run(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
+pub(crate) fn themes(json: bool) -> anyhow::Result<()> {
+    #[derive(serde_derive::Serialize)]
+    struct Theme {
+        path: PathBuf,
+        repo: String,
+        status: &'static str,
+    }
+
+    let root = utils::load_fish_config_dir()?;
+    let (lock, _) = utils::load_optional_lock_file()?;
+    let mut themes = Vec::new();
+    if let Some(lock) = lock {
+        lock.index()?;
+        for plugin in &lock.plugins {
+            for file in plugin.files.iter().filter(|f| f.dir == TargetDir::Themes) {
+                themes.push(Theme {
+                    path: file.get_path(std::path::Path::new("")),
+                    repo: plugin.repo.as_str(),
+                    status: crate::lock_file::file_status_label(&file.status(&root)),
+                });
+            }
+        }
+    }
+    themes.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+    if json {
+        println!("{}", serde_json::to_string_pretty(&themes)?);
+    } else {
+        for theme in themes {
+            println!(
+                "{}  {}  {}",
+                theme.path.to_string_lossy().escape_debug(),
+                theme.repo,
+                theme.status
+            );
+        }
+    }
+    Ok(())
+}
+
 fn render_paths(paths: &[PathBuf]) -> Vec<String> {
     paths.iter().map(|p| p.display().to_string()).collect()
 }
@@ -60,6 +99,7 @@ fn collect_paths(args: &FilesArgs) -> anyhow::Result<Vec<PathBuf>> {
     let dir_filter = match args.dir {
         FilesDir::All => None,
         FilesDir::ConfD => Some(TargetDir::ConfD),
+        FilesDir::Themes => Some(TargetDir::Themes),
     };
 
     let repos_opt: Option<Vec<PluginRepo>> = if let Some(command) = command {

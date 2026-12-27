@@ -221,6 +221,12 @@ pub(crate) enum Commands {
     /// Migrate from fisher (reads fish_plugins)
     Migrate(MigrateArgs),
 
+    #[command(about = "List theme files recorded by pez, their owners and verification status")]
+    Themes {
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
+
     /// List installed files for plugins
     Files(FilesArgs),
 
@@ -422,6 +428,7 @@ pub(crate) enum ShellType {
 
 #[derive(clap::ValueEnum, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FilesDir {
+    Themes,
     #[value(name = "conf.d")]
     ConfD,
     #[value(name = "all")]
@@ -459,8 +466,12 @@ pub(crate) struct FilesArgs {
     #[arg(long)]
     pub(crate) verified_only: bool,
 
-    /// Filter by destination directory (conf.d or all)
-    #[arg(long, value_enum, default_value = "all")]
+    #[arg(
+        long,
+        value_enum,
+        default_value = "all",
+        help = "Filter by destination directory"
+    )]
     pub(crate) dir: FilesDir,
 
     /// Output format. Use null for NUL-terminated paths
