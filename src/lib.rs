@@ -109,12 +109,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
             }
             println!("Valid configuration at {}", path.display());
         }
-        cli::Commands::Lock { .. } => {
-            let (config, _) = utils::load_config()?;
-            let (lock, path) = utils::load_lock_file()?;
-            lock.check_config(&config)?;
-            println!("Lockfile matches configuration at {}", path.display());
-        }
+        cli::Commands::Lock { command, .. } => cmd::lock::run(command.as_ref())?,
         cli::Commands::Plan { format, json } => {
             cmd::install::plan(if *json {
                 Some(cli::ReportFormat::Json)

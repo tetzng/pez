@@ -77,6 +77,27 @@ This check works before installing plugins. It cannot tell whether a
 branch or tag has moved. Use `pez verify` to check installed bytes and
 `pez list --outdated` to compare with upstream.
 
+### Migrate a legacy lockfile
+
+```sh
+pez lock migrate
+pez lock migrate --apply
+pez verify
+pez lock --check
+```
+
+The first command previews the version change and counts files without a
+checksum and Git entries without a recorded selector. Back up the original
+lockfile before using `--apply`. Migration changes only the version number
+from 1 to 2. Existing comments, checksums and unknown fields are preserved.
+A version 2 file stays untouched. Missing, invalid and unsupported lockfiles
+stop the command.
+
+Migration does not read installed file contents, contact remotes or guess
+selectors. A successful migration can leave checks failing. Follow the
+[upgrade guide](upgrading.md) to review old files against trusted sources
+and resolve missing selectors. Keep the original backup for rollback.
+
 ## history
 
 ```fish

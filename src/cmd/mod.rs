@@ -7,6 +7,7 @@ pub mod files;
 pub mod init;
 pub mod install;
 pub mod list;
+pub mod lock;
 pub mod migrate;
 pub mod pin;
 pub mod prune;

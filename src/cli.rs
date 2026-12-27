@@ -45,6 +45,15 @@ pub(crate) struct Cli {
 }
 
 #[derive(Subcommand, Debug)]
+pub(crate) enum LockCommand {
+    #[command(about = "Preview a version 1 to 2 migration without recording new hashes")]
+    Migrate {
+        #[arg(long, help = "Write the migrated lockfile")]
+        apply: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub(crate) enum ConfigCommand {
     #[command(about = "Check pez.toml without installing or fetching plugins")]
     Validate,
@@ -104,7 +113,11 @@ pub(crate) enum Commands {
     #[command(subcommand, about = "Check plugin configuration")]
     Config(ConfigCommand),
 
-    #[command(about = "Check the lockfile against the configured plugins")]
+    #[command(
+        about = "Check or migrate the lockfile",
+        args_conflicts_with_subcommands = true,
+        subcommand_negates_reqs = true
+    )]
     Lock {
         #[arg(
             long,
@@ -112,6 +125,9 @@ pub(crate) enum Commands {
             help = "Check for drift without writing or fetching"
         )]
         check: bool,
+
+        #[command(subcommand)]
+        command: Option<LockCommand>,
     },
 
     #[command(about = "Preview configured installs, upgrades and removals")]

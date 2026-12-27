@@ -12,7 +12,11 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
             crate::cli::SnapshotCommand::List { .. }
             | crate::cli::SnapshotCommand::Restore { dry_run: true, .. },
         ) => return Ok(Vec::new()),
-        Commands::Init => vec![utils::load_pez_config_dir()?],
+        Commands::Init
+        | Commands::Lock {
+            command: Some(crate::cli::LockCommand::Migrate { apply: true }),
+            ..
+        } => vec![utils::load_pez_config_dir()?],
         Commands::Migrate(args) if args.read_only() => return Ok(Vec::new()),
         Commands::Migrate(args) if !args.install && !crate::snapshot::history::enabled() => {
             vec![utils::load_pez_config_dir()?]
