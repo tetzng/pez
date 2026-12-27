@@ -34,7 +34,7 @@ def latest(project):
 def tool_pins():
     ci = ROOT / ".github"
     security = (ci / "workflows/security.yaml").read_text()
-    mise, = re.findall(r"""^\s*version: ['"]?([0-9.]+)['"]?\s*$""", security, re.M)
+    mise, = re.findall(r"""^\s*version: ['"]?([0-9.]+)['"]?\s*$""", security, re.MULTILINE)
     yield "mise", mise, "jdx/mise"
     yield "Release Rust", (ci / "release/rust-version").read_text().strip(), "rust-lang/rust"
     tools = tomllib.loads((ci / "mise.toml").read_text())["tools"]

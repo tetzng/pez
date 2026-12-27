@@ -42,6 +42,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Lint Python tooling
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: bash .github/check.sh ruff check --isolated --no-cache --target-version py311 .github
       - name: Test release tooling
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: bash .github/check.sh python3 -B -m unittest discover -s .github/release

@@ -24,6 +24,7 @@ if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
       actionlint) echo 'Check the workflow file and line reported by actionlint.' ;;
       shellcheck) echo 'Check the script line and ShellCheck rule in the step log.' ;;
       zizmor) echo 'Review the workflow location and audit rule. Set GH_TOKEN for online checks.' ;;
+      ruff) echo 'Check the Python file, line and rule code in the Ruff output.' ;;
       python3) echo 'Check the failing test and traceback in the step log.' ;;
       "nix flake") echo 'Check the failing system and flake output in the evaluation log.' ;;
       "nix eval") echo 'Inspect the package metadata for each supported system.' ;;
