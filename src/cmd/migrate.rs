@@ -5,12 +5,13 @@ use crate::{
     resolver::RefKind,
     utils,
 };
+use anyhow::Context;
 use console::Emoji;
 use std::{
     fs,
     io::{BufRead, BufReader},
 };
-use tracing::{error, info, warn};
+use tracing::{info, warn};
 
 #[derive(Clone)]
 struct MigratedEntry {
@@ -76,7 +77,11 @@ fn conflicting_paths(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> bo
         && a.source != b.source
 }
 
-fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, &'static str> {
+fn parse_entry(
+    line: usize,
+    raw: &str,
+    ssh_urls: bool,
+) -> Result<Option<MigratedEntry>, &'static str> {
     if raw.ends_with('@') {
         return Err("empty ref. Supply a ref or remove the trailing @");
     }
@@ -150,19 +155,20 @@ fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, 
             .eq_ignore_ascii_case("jorgebucaran")
         && resolved.plugin_repo.repo.eq_ignore_ascii_case("fisher")
     {
-        return Err("fisher manages plugins and is not imported");
+        return Ok(None);
     }
     let entry = MigratedEntry::new(line, raw.to_owned(), resolved);
     entry
         .spec
         .to_resolved()
         .map_err(|_| "invalid selector or source. Check the ref and path")?;
-    Ok(entry)
+    Ok(Some(entry))
 }
 
 #[derive(Default)]
 struct MigrationInput {
     entries: Vec<MigratedEntry>,
+    unsupported: bool,
     skipped: std::collections::BTreeMap<usize, String>,
 }
 
@@ -177,7 +183,13 @@ impl MigrationInput {
                 continue;
             }
             match parse_entry(number, raw, ssh_urls) {
-                Ok(entry) => {
+                Ok(None) => {
+                    input.skipped.insert(
+                        number,
+                        "fisher manages plugins and is not imported".to_owned(),
+                    );
+                }
+                Ok(Some(entry)) => {
                     if let Some(old) = input
                         .entries
                         .iter_mut()
@@ -199,6 +211,7 @@ impl MigrationInput {
                     }
                 }
                 Err(reason) => {
+                    input.unsupported = true;
                     input.skipped.insert(number, reason.to_owned());
                 }
             }
@@ -358,7 +371,7 @@ fn suggested_migrate_command(args: &MigrateArgs) -> String {
 fn print_next_steps(args: &MigrateArgs, planned_count: usize, install_executed: bool) {
     info!("{}Next steps:", Emoji("➡️  ", ""));
 
-    if args.dry_run {
+    if args.dry_run && planned_count > 0 {
         let command = suggested_migrate_command(args);
         info!("  1) Apply migration: {command}");
         if !args.install {
@@ -396,47 +409,40 @@ fn print_next_steps(args: &MigrateArgs, planned_count: usize, install_executed: 
     info!("  4) Enable shell hooks if needed: pez activate fish | source");
 }
 
-pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
-    let fish_config_dir = utils::load_fish_config_dir()?;
-    let fisher_plugins_path = fish_config_dir.join("fish_plugins");
-    if !fisher_plugins_path.exists() {
-        error!(
-            "{}fish_plugins not found at {}",
-            Emoji("❌ ", ""),
-            fisher_plugins_path.display()
-        );
-        anyhow::bail!("fish_plugins not found");
+struct MigrationPlan {
+    input: MigrationInput,
+    before: Vec<PluginSpec>,
+    cfg: config::Config,
+    cfg_path: std::path::PathBuf,
+    planned: Vec<MigratedEntry>,
+    review: bool,
+}
+
+pub(crate) fn preflight(args: &MigrateArgs) -> anyhow::Result<()> {
+    if !args.dry_run {
+        assess(args)?;
     }
+    Ok(())
+}
 
-    info!(
-        "{}Reading {}",
-        Emoji("📄 ", ""),
-        fisher_plugins_path.display()
-    );
-
-    let file = fs::File::open(&fisher_plugins_path)?;
+fn assess(args: &MigrateArgs) -> anyhow::Result<MigrationPlan> {
+    let path = utils::load_fish_config_dir()?.join("fish_plugins");
+    let file = fs::File::open(&path)
+        .with_context(|| format!("Cannot read fish_plugins at {}", path.display()))?;
     let mut input = MigrationInput::read(BufReader::new(file), args.ssh_urls)?;
-    if input.entries.is_empty() {
-        input.report_skipped();
-        warn!("{}No valid entries to migrate.", Emoji("⚠ ", ""));
-        print_next_steps(args, 0, false);
-        return Ok(());
-    }
-    let (mut cfg, cfg_path) = if args.dry_run {
-        let (cfg, path) = utils::load_optional_config()?;
-        (cfg.unwrap_or_else(config::init), path)
-    } else {
-        utils::load_or_create_config()?
-    };
+    let (cfg, cfg_path) = utils::load_optional_config()?;
+    let mut cfg = cfg.unwrap_or_else(config::init);
     let before = cfg.plugins.take().unwrap_or_default();
-    let mut after = if args.force {
+    let mut after = if args.force && !input.entries.is_empty() {
         Vec::new()
     } else {
         before.clone()
     };
     let mut planned = Vec::new();
+    let mut review = input.unsupported;
 
     for entry in &input.entries {
+        review |= entry.revision_warning().is_some();
         if let Some(existing) = after.iter_mut().find(|spec| {
             spec.to_resolved()
                 .is_ok_and(|target| same_plugin(&target, &entry.resolved))
@@ -454,6 +460,7 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
                 let reason = if existing.source == entry.spec.source {
                     "already configured"
                 } else {
+                    review = true;
                     "keeping the existing source or selector in pez.toml"
                 };
                 input.skipped.insert(entry.line, reason.to_owned());
@@ -463,24 +470,75 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
         } else {
             after.push(entry.spec.clone());
         }
-        if let Some(reason) = entry.revision_warning() {
-            warn!("Review fish_plugins line {}: {reason}", entry.line);
-        }
-        planned.push(entry);
+        planned.push(entry.clone());
     }
-
-    input.report_skipped();
     cfg.plugins = Some(after);
+    cfg.validate()?;
+    let plan = MigrationPlan {
+        input,
+        before,
+        cfg,
+        cfg_path,
+        planned,
+        review,
+    };
+    if review && (args.force || args.install || plan.input.entries.is_empty()) {
+        plan.report();
+        anyhow::bail!(
+            "Migration is incomplete. Review the listed lines with pez migrate --dry-run before replacing or installing plugins"
+        );
+    }
+    Ok(plan)
+}
+
+impl MigrationPlan {
+    fn report(&self) {
+        self.input.report_skipped();
+        for entry in &self.input.entries {
+            if let Some(reason) = entry.revision_warning() {
+                warn!("Review fish_plugins line {}: {reason}", entry.line);
+            }
+        }
+    }
+}
+
+pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
+    info!(
+        "{}Reading {}",
+        Emoji("📄 ", ""),
+        utils::load_fish_config_dir()?
+            .join("fish_plugins")
+            .display()
+    );
+    let plan = assess(args)?;
+    plan.report();
+    if plan.input.entries.is_empty() {
+        warn!("{}No valid entries to migrate.", Emoji("⚠ ", ""));
+        print_next_steps(args, 0, false);
+        return Ok(());
+    }
+    let MigrationPlan {
+        cfg,
+        cfg_path,
+        planned,
+        before,
+        review,
+        ..
+    } = plan;
     if args.dry_run {
-        cfg.validate()?;
         info!("{}Dry run: planned updates to pez.toml", Emoji("🧪 ", ""));
         show_changes(&before, cfg.plugins.as_deref().unwrap_or_default())?;
     } else if !planned.is_empty() {
+        fs::create_dir_all(utils::load_pez_config_dir()?)?;
         cfg.save(&cfg_path)?;
         info!("{}Updated {}", Emoji("✅ ", ""), cfg_path.display());
         for p in &planned {
             println!("  - {}", describe_spec(&p.spec));
         }
+    }
+    if review {
+        warn!("Review the listed lines and pez.toml before installing any plugins.");
+        return Ok(());
     }
     if planned.is_empty() {
         info!("{}Nothing to update.", Emoji("ℹ ", ""));
@@ -912,7 +970,7 @@ mod tests {
             force: false,
             install: false,
         };
-        run_migrate(&args).unwrap();
+        assert!(run_migrate(&args).is_err());
 
         let cfg = config::load(&env.config_path).unwrap();
         assert!(cfg.plugins.is_none());
@@ -946,7 +1004,7 @@ mod tests {
             install: false,
         };
         let (logs, result) = crate::tests_support::log::capture_logs(|| run_migrate(&args));
-        assert!(result.is_ok());
+        assert!(result.is_err());
         assert!(logs.iter().any(|line| line.contains("URL with a ref")));
         assert!(
             !logs
@@ -1329,7 +1387,7 @@ mod tests {
         });
 
         let fish_plugins_path = env.fish_config_dir.join("fish_plugins");
-        fs::write(&fish_plugins_path, "owner/new@1.0.0\n").unwrap();
+        fs::write(&fish_plugins_path, "owner/new@tag:1.0.0\n").unwrap();
 
         let args = MigrateArgs {
             ssh_urls: false,

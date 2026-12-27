@@ -835,5 +835,15 @@ guess the intended revision.
 
 Both preview and migration summarize skipped entries by line number and
 reason, including duplicates, invalid sources and retained settings. The report omits the original lines
-so invalid URLs cannot disclose credentials. If all entries are skipped,
-even `--force` leaves the plugin list intact.
+so invalid URLs cannot disclose credentials.
+
+The default merge can import the supported part of a list. If any line
+needs review, reconcile it with the original before installing. Both
+`--force` and `--install` fail before changing the config if a source is
+unsupported, a revision is ambiguous or the merge would retain a different
+source or selector. These checks also apply to their dry runs. Use plain
+`pez migrate --dry-run` to inspect a partial result.
+
+If every plugin is unsupported, migration exits with an error. A blank,
+comment-only or Fisher-only list leaves the config intact and succeeds,
+even with `--force`.
