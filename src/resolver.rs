@@ -127,56 +127,29 @@ pub(crate) fn ref_kind_to_repo_source(repo: &PluginRepo, kind: &RefKind) -> Plug
     }
 }
 
-pub(crate) fn ref_kind_to_url_source(url: &str, kind: &RefKind) -> PluginSource {
-    match kind {
-        RefKind::None => PluginSource::Url {
-            url: url.to_string(),
-            version: None,
-            branch: None,
-            tag: None,
-            commit: None,
-            include_prereleases: None,
-        },
-        RefKind::Latest => PluginSource::Url {
-            url: url.to_string(),
-            version: Some("latest".to_string()),
-            branch: None,
-            tag: None,
-            commit: None,
-            include_prereleases: None,
-        },
-        RefKind::Version(v) | RefKind::VersionWithPrereleases(v) => PluginSource::Url {
-            url: url.to_string(),
-            version: Some(v.clone()),
-            branch: None,
-            tag: None,
-            commit: None,
-            include_prereleases: matches!(kind, RefKind::VersionWithPrereleases(_)).then_some(true),
-        },
-        RefKind::Tag(t) => PluginSource::Url {
-            url: url.to_string(),
-            version: None,
-            branch: None,
-            tag: Some(t.clone()),
-            commit: None,
-            include_prereleases: None,
-        },
-        RefKind::Branch(b) => PluginSource::Url {
-            url: url.to_string(),
-            version: None,
-            branch: Some(b.clone()),
-            tag: None,
-            commit: None,
-            include_prereleases: None,
-        },
-        RefKind::Commit(c) => PluginSource::Url {
-            url: url.to_string(),
-            version: None,
-            branch: None,
-            tag: None,
-            commit: Some(c.clone()),
-            include_prereleases: None,
-        },
+pub(crate) fn ref_kind_to_url_source(
+    url: &str,
+    subdir: Option<&str>,
+    kind: &RefKind,
+) -> PluginSource {
+    let (version, branch, tag, commit) = match kind {
+        RefKind::None => (None, None, None, None),
+        RefKind::Latest => (Some("latest".to_owned()), None, None, None),
+        RefKind::Version(v) | RefKind::VersionWithPrereleases(v) => {
+            (Some(v.clone()), None, None, None)
+        }
+        RefKind::Branch(b) => (None, Some(b.clone()), None, None),
+        RefKind::Tag(t) => (None, None, Some(t.clone()), None),
+        RefKind::Commit(c) => (None, None, None, Some(c.clone())),
+    };
+    PluginSource::Url {
+        url: url.to_owned(),
+        subdir: subdir.map(str::to_owned),
+        version,
+        branch,
+        tag,
+        commit,
+        include_prereleases: matches!(kind, RefKind::VersionWithPrereleases(_)).then_some(true),
     }
 }
 

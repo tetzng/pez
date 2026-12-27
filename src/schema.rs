@@ -94,6 +94,10 @@ fn plugin_spec_schema() -> Value {
                 "type": "string",
                 "pattern": "^(?:/|~(?:/|$))"
             },
+            "subdir": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*$"
+            },
             "local_id": {
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-]$"
@@ -124,6 +128,10 @@ fn plugin_spec_schema() -> Value {
             {
                 "if": { "required": ["path"] },
                 "then": no_selector
+            },
+            {
+                "if": { "required": ["subdir"] },
+                "then": { "required": ["url"] }
             },
             {
                 "if": { "required": ["local_id"] },

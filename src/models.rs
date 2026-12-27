@@ -105,6 +105,18 @@ impl PluginRepo {
         }
     }
 
+    pub(crate) fn with_subdirectory(mut self, path: &str) -> Result<Self, String> {
+        for part in path.split('/') {
+            validate_repo_segment(part).map_err(|_| "Invalid plugin subdirectory")?;
+            if part.eq_ignore_ascii_case(".git") {
+                return Err("Invalid plugin subdirectory".to_owned());
+            }
+        }
+        self.repo.push_str("//");
+        self.repo.push_str(path);
+        Ok(self)
+    }
+
     pub(crate) fn subdirectory(&self) -> Option<&str> {
         self.repo.split_once("//").map(|(_, path)| path)
     }
@@ -171,7 +183,7 @@ impl std::str::FromStr for PluginRepo {
             .split_once("//")
             .map_or((s, None), |(base, path)| (base, Some(path)));
         let parts: Vec<_> = base.split('/').collect();
-        let mut repo = match parts.as_slice() {
+        let repo = match parts.as_slice() {
             [owner, repo] => PluginRepo::new(None, (*owner).to_string(), (*repo).to_string()),
             [host, groups @ .., repo] => PluginRepo::new(
                 Some((*host).to_string()),
@@ -180,17 +192,10 @@ impl std::str::FromStr for PluginRepo {
             ),
             _ => Err("Expected <owner>/<repo> or <host>/<owner>/<repo>".to_owned()),
         }?;
-        if let Some(path) = subdirectory {
-            for part in path.split('/') {
-                validate_repo_segment(part).map_err(|_| "Invalid plugin subdirectory")?;
-                if part.eq_ignore_ascii_case(".git") {
-                    return Err("Invalid plugin subdirectory".to_owned());
-                }
-            }
-            repo.repo.push_str("//");
-            repo.repo.push_str(path);
+        match subdirectory {
+            Some(path) => repo.with_subdirectory(path),
+            None => Ok(repo),
         }
-        Ok(repo)
     }
 }
 

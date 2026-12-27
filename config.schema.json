@@ -111,6 +111,18 @@
           {
             "if": {
               "required": [
+                "subdir"
+              ]
+            },
+            "then": {
+              "required": [
+                "url"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
                 "local_id"
               ]
             },
@@ -161,6 +173,10 @@
           },
           "repo": {
             "pattern": "^(?:[A-Za-z0-9.-]+/|gitlab[.]com/(?:[A-Za-z0-9_.-]*[A-Za-z0-9_-]/)+)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?://[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*)?$",
+            "type": "string"
+          },
+          "subdir": {
+            "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-](?:/[A-Za-z0-9_.-]*[A-Za-z0-9_-])*$",
             "type": "string"
           },
           "tag": {

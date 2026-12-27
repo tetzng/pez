@@ -86,7 +86,9 @@ pub(crate) fn run(args: &PinArgs, change: Change) -> Result<()> {
     };
     let policy = super::list::describe_selection(&resolver::selection_from_ref_kind(&selector));
     spec.source = match &spec.source {
-        PluginSource::Url { url, .. } => resolver::ref_kind_to_url_source(url, &selector),
+        PluginSource::Url { url, subdir, .. } => {
+            resolver::ref_kind_to_url_source(url, subdir.as_deref(), &selector)
+        }
         PluginSource::Repo { repo, .. } => resolver::ref_kind_to_repo_source(repo, &selector),
         PluginSource::Path { .. } => anyhow::bail!("Expected a Git source"),
     };

@@ -199,7 +199,18 @@ repo = "owner/mono//plugins/fish"
 tag = "v2"
 ```
 
+For a Git URL, keep the URL unchanged and set `subdir` separately.
+A double slash in a URL is never a plugin selector.
+
+```toml
+[[plugins]]
+url = "git@example.org:owner/mono.git"
+subdir = "plugins/fish"
+branch = "main"
+```
+
 Use the full ID, including `//plugins/fish`, for later commands.
+For the SSH example this is `example.org/owner/mono//plugins/fish`.
 Each directory has its own checkout and lock entry, so two plugins
 from one repository can track different revisions. Cache names encode
 the directory with `+` separators. Existing root checkouts are unchanged.

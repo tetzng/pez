@@ -334,7 +334,13 @@ fn should_update_existing(existing: &PluginSpec, incoming: &PluginSpec) -> bool 
 fn describe_spec(spec: &PluginSpec) -> String {
     let mut base = match &spec.source {
         PluginSource::Repo { repo, .. } => repo.as_str(),
-        PluginSource::Url { url, .. } => crate::models::displayed_source(url).to_owned(),
+        PluginSource::Url { url, subdir, .. } => {
+            let source = crate::models::displayed_source(url);
+            match subdir {
+                Some(dir) => format!("{source} (subdir {dir})"),
+                None => source.to_owned(),
+            }
+        }
         PluginSource::Path { path, .. } => path.clone(),
     };
     if base.is_empty() {
@@ -1136,6 +1142,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: "git@bitbucket.org:team/pkg.git".to_string(),
+                subdir: None,
                 version: Some("2.0.0".to_string()),
                 branch: None,
                 tag: None,
@@ -1187,6 +1194,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: "git@bitbucket.org:team/pkg.git".to_string(),
+                subdir: None,
                 version: None,
                 branch: None,
                 tag: None,
@@ -1278,6 +1286,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: String::new(),
+                subdir: None,
                 version: Some("1.0.0".to_string()),
                 branch: None,
                 tag: None,
@@ -1329,6 +1338,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: "https://example.com/owner/repo".to_string(),
+                subdir: None,
                 version: None,
                 branch: None,
                 tag: None,

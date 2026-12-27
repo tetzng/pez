@@ -5418,6 +5418,67 @@ fn cli_reports_cached_origin_and_head_without_fetching() {
 }
 
 #[test]
+fn cli_git_subdirectories_keep_pins_caches_and_assets_independent() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let source = root.join("owner/mono");
+    let url = url::Url::from_file_path(&source).unwrap();
+    let commit = |body: &str| {
+        let repo = git2::Repository::init(&source).unwrap();
+        let mut index = repo.index().unwrap();
+        for (dir, name) in [("fish/a", "first"), ("b", "second")] {
+            let file = Path::new(dir).join(format!("functions/{name}.fish"));
+            fs::create_dir_all(source.join(file.parent().unwrap())).unwrap();
+            fs::write(source.join(&file), body).unwrap();
+            index.add_path(&file).unwrap();
+        }
+        index.write().unwrap();
+        commit_plugin(&source, "root")
+    };
+    let old = commit("old");
+    let config = root.join("pez.toml");
+    for path in ["../a", "unknown", ".git", "/fish"] {
+        fs::write(
+            &config,
+            format!("[[plugins]]\nurl = '{url}'\nsubdir = '{path}'\n"),
+        )
+        .unwrap();
+        assert_install_rejected(root, &["install"]);
+        assert!(!fish.join("functions/mono.fish").exists());
+    }
+    fs::write(&config, format!(
+        "[[plugins]]\nurl = '{url}'\nsubdir = 'fish/a'\nbranch = 'main'\n[[plugins]]\nurl = '{url}'\nsubdir = 'b'\ncommit = '{old}'\n"
+    )).unwrap();
+    let a = "owner/mono//fish/a";
+    let b = "owner/mono//b";
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let first = fish.join("functions/first.fish");
+    let second = fish.join("functions/second.fish");
+    assert_success(&run(&["diff", "--install"]), "install diff");
+    assert!(!first.exists());
+    assert_success(&run(&["install"]), "install");
+    assert!(!fish.join("functions/mono.fish").exists());
+    assert_success(&run(&["pin", a]), "pin");
+    commit("new");
+    assert_success(&run(&["unpin", a]), "unpin");
+    assert_success(&run(&["diff", a]), "upgrade diff");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "old");
+    assert_success(&run(&["upgrade", a]), "upgrade one");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "new");
+    assert_eq!(fs::read_to_string(&second).unwrap(), "old");
+    fs::remove_file(&first).unwrap();
+    assert_success(&run(&["install", "--offline"]), "offline restore");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "new");
+    assert_success(&run(&["uninstall", "--force", a]), "remove one");
+    assert!(!first.exists() && second.is_file());
+    assert_success(&run(&["lock", "--check"]), "check remaining");
+    assert_success(&run(&["uninstall", "--force", b]), "remove second");
+    assert!(!second.exists());
+}
+
+#[test]
 fn cli_nested_gitlab_ids_use_the_full_cache_path_offline() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
