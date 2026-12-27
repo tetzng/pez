@@ -1735,6 +1735,7 @@ mod tests {
             name: None,
             source: PluginSource::Path {
                 path: source_dir.to_string_lossy().to_string(),
+                local_id: None,
             },
         };
         let repo_for_id = plugin_spec.get_plugin_repo().unwrap();
@@ -1850,6 +1851,7 @@ mod tests {
             name: None,
             source: PluginSource::Path {
                 path: source_dir.to_string_lossy().to_string(),
+                local_id: None,
             },
         };
         let repo_for_id = plugin_spec.get_plugin_repo().unwrap();

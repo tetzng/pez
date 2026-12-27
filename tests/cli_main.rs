@@ -1273,6 +1273,59 @@ fn cli_themes_reports_only_managed_themes_in_path_order() {
 }
 
 #[test]
+fn cli_distinguishes_local_plugins_with_the_same_directory_name() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let first = make_local_plugin(&root.join("one"), "demo");
+    let other = make_local_plugin(&root.join("two"), "demo");
+    let config = root.join("pez.toml");
+    let sources = format!(
+        "[[plugins]]\npath = '{}'\n[[plugins]]\npath = '{}'\n",
+        first.display(),
+        other.display()
+    );
+    fs::write(&config, &sources).unwrap();
+    assert_install_rejected(root, &["install"]);
+    for id in ["", "..", "../outside", "local/other", "demo"] {
+        fs::write(&config, format!("{sources}local_id = '{id}'\n")).unwrap();
+        assert_install_rejected(root, &["install"]);
+    }
+
+    fs::write(&config, format!("{sources}local_id = 'second'\n")).unwrap();
+    assert_success(&run(&["config", "validate"]), "distinct local IDs");
+    assert_install_rejected(root, &["install"]);
+    assert!(!fish.join("conf.d/demo.fish").exists());
+    fs::rename(
+        other.join("conf.d/demo.fish"),
+        other.join("conf.d/two.fish"),
+    )
+    .unwrap();
+    assert_success(&run(&["install"]), "install");
+    assert_success(&run(&["lock", "--check"]), "check");
+    fs::remove_file(fish.join("conf.d/two.fish")).unwrap();
+    assert_success(&run(&["install", "--locked"]), "locked install");
+    assert!(fish.join("conf.d/two.fish").is_file());
+    assert_success(
+        &run(&["uninstall", "--force", "local/demo"]),
+        "remove first",
+    );
+    assert!(!fish.join("conf.d/demo.fish").exists());
+    assert!(fish.join("conf.d/two.fish").is_file());
+    assert!(fs::read_to_string(&config).unwrap().contains("local_id"));
+    assert_success(&run(&["lock", "--check"]), "check remaining");
+    assert_success(
+        &run(&["uninstall", "--force", "local/second"]),
+        "remove other",
+    );
+    assert!(!fish.join("conf.d/two.fish").exists());
+    assert!(first.join("conf.d/demo.fish").is_file());
+    assert!(other.join("conf.d/two.fish").is_file());
+}
+
+#[test]
 fn cli_install_local_plugin_copies_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();
@@ -3514,6 +3567,7 @@ fn cli_migrate_refuses_ambiguous_local_names_before_writing() {
         let out = run(args);
         assert!(!out.status.success());
         assert!(output_text(&out).contains("lines 1 and 2"));
+        assert!(output_text(&out).contains("local_id"));
         assert!(!config.exists());
     }
     fs::write(&list, "./first/shared\n").unwrap();
