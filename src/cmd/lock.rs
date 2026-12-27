@@ -1,3 +1,5 @@
+mod diff;
+
 use crate::{cli::LockCommand, git, lock_file, utils};
 use anyhow::{Context, Result, ensure};
 use serde_derive::Deserialize;
@@ -5,6 +7,7 @@ use std::fs;
 
 pub(crate) fn run(command: Option<&LockCommand>) -> Result<()> {
     match command {
+        Some(LockCommand::Diff { old, new, format }) => diff::run(old, new, format.is_some()),
         Some(LockCommand::Migrate { apply }) => migrate(*apply),
         None => {
             let (config, _) = utils::load_config()?;

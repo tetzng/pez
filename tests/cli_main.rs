@@ -4196,6 +4196,163 @@ fn cli_lock_order_survives_parallel_installs_and_partial_upgrades() {
 }
 
 #[test]
+fn cli_lock_diff_compares_revisions_sources_and_files_without_writes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let old = root.join("before.toml");
+    let new = root.join("after.toml");
+    let a = "a".repeat(40);
+    let b = "b".repeat(40);
+    let hash = "c".repeat(64);
+    let other = "d".repeat(64);
+    let plugin = |name: &str| {
+        format!(
+            "[[plugins]]\nrepo='owner/{name}'\nname='{name}'\nsource='https://example.org/owner/{name}'\ncommit_sha='{a}'\nfiles=[]\n"
+        )
+    };
+    let before = format!(
+        r#"version = 1
+[[plugins]]
+repo = "owner/keep"
+name = "keep"
+source = "https://secret@example.org/owner/keep"
+commit_sha = "{a}"
+selector = {{ branch = "main" }}
+files = [
+    {{ dir = "conf.d", name = "old.fish", sha256 = "{hash}" }},
+    {{ dir = "functions", name = "same.fish" }},
+    {{ dir = "themes", name = "gone.theme" }},
+]
+{}"#,
+        plugin("removed")
+    );
+    let after = format!(
+        r#"version = 2
+{}[[plugins]]
+repo = "owner/keep"
+name = "keep"
+source = "https://example.org/owner/keep"
+commit_sha = "{b}"
+selector = {{ commit = "{b}" }}
+pinned_from = {{ branch = "main" }}
+files = [
+    {{ dir = "functions", name = "same.fish", sha256 = "{other}" }},
+    {{ dir = "functions", name = "new.fish", sha256 = "{hash}" }},
+    {{ dir = "conf.d", name = "extra.fish" }},
+]
+"#,
+        plugin("added")
+    );
+    fs::write(&old, &before).unwrap();
+    fs::write(&new, &after).unwrap();
+    let run = |output: &[&str]| {
+        let mut args = vec!["lock", "diff", old.to_str().unwrap(), new.to_str().unwrap()];
+        args.extend_from_slice(output);
+        run_pez(
+            &args,
+            &root.join("config"),
+            &root.join("data"),
+            &root.join("fish"),
+        )
+    };
+    let plain = run(&[]);
+    assert_success(&plain, "compare");
+    let text = output_text(&plain);
+    assert!(text.contains("conf.d/old.fish -> functions/new.fish"));
+    assert!(text.contains(&format!("unverified -> {other}")));
+    assert!(text.contains(&format!("{a} -> {b}")));
+    assert!(!text.contains("secret"));
+    let json = || run(&["--format", "json"]);
+    let out = json();
+    assert_success(&out, "compare JSON");
+    assert!(!output_text(&out).contains("secret"));
+    let diff = parse_json_stdout(&out);
+    assert_eq!(diff["from_version"], 1);
+    assert_eq!(diff["to_version"], 2);
+    let rows = diff["plugins"].as_array().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["action"], "added");
+    assert_eq!(rows[1]["repo"], "owner/keep");
+    assert_eq!(rows[1]["action"], "moved");
+    assert_eq!(rows[1]["from"], a);
+    assert_eq!(rows[1]["to"], b);
+    assert_eq!(
+        rows[1]["fields"],
+        serde_json::json!(["source", "commit_sha", "selector", "pinned_from"])
+    );
+    let files = rows[1]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 4);
+    assert_eq!(files[0]["action"], "added");
+    assert_eq!(files[1]["action"], "moved");
+    assert_eq!(files[1]["previous_path"], "conf.d/old.fish");
+    assert_eq!(files[1]["path"], "functions/new.fish");
+    assert_eq!(files[2]["action"], "changed");
+    assert!(files[2]["from"].is_null());
+    assert_eq!(files[2]["to"], other);
+    assert_eq!(files[3]["action"], "removed");
+    assert_eq!(rows[2]["action"], "removed");
+    assert_eq!(fs::read_to_string(&old).unwrap(), before);
+    assert_eq!(fs::read_to_string(&new).unwrap(), after);
+    assert_eq!(fs::read_dir(root).unwrap().count(), 2);
+    let mut reordered: toml::Table = before.parse().unwrap();
+    reordered["plugins"][0]["files"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    reordered["plugins"].as_array_mut().unwrap().reverse();
+    fs::write(&new, toml::to_string(&reordered).unwrap()).unwrap();
+    assert_eq!(parse_json_stdout(&json())["plugins"], serde_json::json!([]));
+    for bad in [
+        format!("{}{}", before, plugin("removed")),
+        "version=3\nplugins=[]".into(),
+        "secret = ".into(),
+    ] {
+        fs::write(&new, bad).unwrap();
+        let err = json();
+        assert!(!err.status.success() && err.stdout.is_empty());
+        assert!(!output_text(&err).contains("secret"));
+    }
+}
+
+#[test]
+fn cli_lock_diff_does_not_guess_moves_for_repeated_hashes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let old = root.join("old.toml");
+    let new = root.join("new.toml");
+    let hash = "a".repeat(64);
+    let state = |name: &str, digest: &str| {
+        format!(
+            r#"version=2
+[[plugins]]
+name="sample"
+repo="local/sample"
+source="/local/sample"
+commit_sha="local"
+source_sha256="{digest}"
+files=[
+    {{dir="functions", name="unchanged.fish", sha256="{hash}"}},
+    {{dir="functions", name="{name}", sha256="{hash}"}},
+]
+"#
+        )
+    };
+    fs::write(&old, state("old.fish", &"b".repeat(64))).unwrap();
+    fs::write(&new, state("new\\nname.fish", &"c".repeat(64))).unwrap();
+    let args = ["lock", "diff", old.to_str().unwrap(), new.to_str().unwrap()];
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
+    let text = run(&args);
+    assert_success(&text, "compare repeated hashes");
+    assert!(output_text(&text).contains("functions/new\\nname.fish"));
+    let diff = parse_json_stdout(&run(&[args.as_slice(), &["--format", "json"]].concat()));
+    let entry = &diff["plugins"][0];
+    assert_eq!(entry["action"], "changed");
+    assert_eq!(entry["fields"], serde_json::json!(["source_sha256"]));
+    assert_eq!(entry["files"][0]["action"], "added");
+    assert_eq!(entry["files"][1]["action"], "removed");
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
