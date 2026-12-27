@@ -714,6 +714,25 @@ It prints the normal doctor report afterward. Check any remaining warnings
 with `pez doctor --strict` separately. Use [rollback](#rollback) to undo the
 recorded changes.
 
+## why
+
+```fish
+pez why --file functions/fish_prompt.fish
+pez why --file conf.d/example.fish --format json
+```
+
+Find every owner recorded in `pez-lock.toml`, including duplicate claims.
+Give a path relative to the fish target or an absolute path inside it.
+Parent components are rejected. The lookup follows the target's case
+rules and checks the installed file without following links below the
+target. It requires a lockfile and works without a config or Git cache.
+
+Each row shows the repository, target-relative path, verification status
+and recorded commit or `local`. Ownership survives a missing or edited file.
+An unsafe path is reported as `unsafe`. With `--format json`, `matches`
+contains one object per claim. An unknown commit is `null`. A valid query
+without a match returns an empty list and exits unsuccessfully.
+
 ## files
 
 ```sh

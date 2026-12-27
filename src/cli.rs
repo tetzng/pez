@@ -163,6 +163,22 @@ pub(crate) enum Commands {
 
     /// List installed files for plugins
     Files(FilesArgs),
+
+    #[command(about = "Find recorded owners of a fish plugin file")]
+    Why(WhyArgs),
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct WhyArgs {
+    #[arg(
+        long,
+        value_name = "PATH",
+        help = "File relative to the fish target or an absolute path inside it"
+    )]
+    pub(crate) file: std::path::PathBuf,
+
+    #[arg(long, value_enum, help = "Print a machine-readable report")]
+    pub(crate) format: Option<ReportFormat>,
 }
 
 #[derive(Args, Debug, Default)]

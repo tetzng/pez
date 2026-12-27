@@ -9,8 +9,9 @@ installed state in `pez-lock.toml`.
 Status: experimental. Back up your fish config before migrating, and verify the
 result with `pez doctor` before removing another plugin manager.
 
-> This guide covers **pez 0.7.0**. Check `pez --version` before using the
-> examples. For 0.6.0, use the [previous guide](https://github.com/tetzng/pez/tree/v0.6.0).
+> This guide follows the current checkout. Some commands are unreleased.
+> Check `pez --version` and use the [0.7.0 guide](https://github.com/tetzng/pez/tree/v0.7.0)
+> or the [0.6.0 guide](https://github.com/tetzng/pez/tree/v0.6.0) for those releases.
 > Check [GitHub Releases](https://github.com/tetzng/pez/releases) for published
 > versions or [build this checkout](docs/install.md#build-from-source).
 
@@ -28,6 +29,7 @@ result with `pez doctor` before removing another plugin manager.
 - [`pez install --locked`](docs/commands.md#restore-from-the-lockfile) to restore missing files at pinned revisions
 - [`pez install --offline`](docs/commands.md#restore-from-the-lockfile) to restore from existing checkouts without fetching
 - [`pez verify`](docs/commands.md#verify) to find local edits and missing files
+- [`pez why --file`](docs/commands.md#why) to find the plugins that own a path
 - GitHub shorthand, host-prefixed repos, full Git URLs, and local plugin paths
 - [`pez doctor --fix`](docs/commands.md#repair-missing-files-offline) to preview recovery of missing files
 - `doctor`, `files`, `list --outdated`, `upgrade`, and `prune` commands for routine maintenance
