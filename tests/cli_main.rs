@@ -1372,7 +1372,13 @@ fn cli_local_upgrade_refreshes_only_requested_changes() {
     let original = fs::read(&lock).unwrap();
     let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &root.join("fish"));
     let refresh = ["upgrade", "--include-local", "local/plugin"];
+    let plan = || run(&["plan", "--json"]);
+    assert_eq!(parse_json_stdout(&plan())["changes"][0]["action"], "skip");
     fs::write(&source, "updated\n").unwrap();
+    assert_eq!(
+        parse_json_stdout(&plan())["changes"][0]["action"],
+        "upgrade"
+    );
     assert_success(&run(&["upgrade"]), "default skip");
     let diff = run(&["diff", "--include-local", "local/plugin"]);
     assert_success(&diff, "local diff");
@@ -1392,6 +1398,7 @@ fn cli_local_upgrade_refreshes_only_requested_changes() {
     assert!(parse_json_stdout(&same).to_string().contains("up_to_date"));
     assert_eq!(fs::read(&lock).unwrap(), updated);
     fs::remove_file(&source).unwrap();
+    assert!(!plan().status.success());
     assert!(!run(&refresh).status.success());
     assert!(file.is_file());
     fs::write(plugin.join("conf.d/new.fish"), "renamed\n").unwrap();
