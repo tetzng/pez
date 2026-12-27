@@ -8,8 +8,28 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const GENERATIONS: usize = 10;
-const MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
+struct Retention {
+    generations: u32,
+    max_age_secs: u64,
+}
+
+impl Retention {
+    fn load() -> Result<Self> {
+        fn positive(name: &str, default: u32) -> Result<u32> {
+            match std::env::var(name) {
+                Err(std::env::VarError::NotPresent) => Some(default),
+                Ok(raw) => raw.parse::<u32>().ok().filter(|n| *n > 0),
+                Err(_) => None,
+            }
+            .with_context(|| format!("{name} must be a positive whole number up to 4294967295"))
+        }
+
+        Ok(Self {
+            generations: positive("PEZ_HISTORY_GENERATIONS", 10)?,
+            max_age_secs: u64::from(positive("PEZ_HISTORY_DAYS", 30)?) * 86400,
+        })
+    }
+}
 
 #[derive(Serialize, Deserialize, Copy, Clone, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -43,6 +63,7 @@ struct Completed {
 }
 
 pub(crate) struct Backup {
+    retention: Retention,
     dir: PathBuf,
     pub(super) data: Manifest,
 }
@@ -75,10 +96,15 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
 }
 
 pub(super) fn start(action: Action) -> Result<Backup> {
+    let retention = Retention::load()?;
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     let (dir, data) = backup(&format!("auto-{time:020}"), false, Some(action))
         .context("Cannot back up the current setup before this operation")?;
-    Ok(Backup { dir, data })
+    Ok(Backup {
+        dir,
+        data,
+        retention,
+    })
 }
 
 fn fingerprint(data: &Manifest) -> Result<String> {
@@ -105,7 +131,7 @@ impl Backup {
             &self.dir.join("outcome.json"),
             &serde_json::to_string(&completed)?,
         )?;
-        if let Err(err) = expire(self.data.created_at) {
+        if let Err(err) = self.expire() {
             tracing::warn!("Could not expire old history: {err:#}");
         }
         Ok(())
@@ -211,36 +237,40 @@ pub(super) fn latest_change() -> Result<(String, Manifest, Manifest)> {
     Ok((entry.id, before, current))
 }
 
-fn expire(now: u64) -> Result<()> {
-    let root = store(false)?;
-    for (index, entry) in entries()?
-        .into_iter()
-        .filter(|e| e.outcome != "incomplete")
-        .enumerate()
-    {
-        if index < GENERATIONS && now.saturating_sub(entry.created_at) <= MAX_AGE_SECS {
-            continue;
+impl Backup {
+    fn expire(&self) -> Result<()> {
+        let root = store(false)?;
+        let mut retained = 1;
+        for entry in entries()? {
+            let dir = root.join(entry.id);
+            if entry.outcome == "incomplete" || dir == self.dir {
+                continue;
+            }
+            let age = self.data.created_at.saturating_sub(entry.created_at);
+            if retained < self.retention.generations && age <= self.retention.max_age_secs {
+                retained += 1;
+                continue;
+            }
+            let known = |name: &str| {
+                matches!(name, "manifest.json" | "outcome.json")
+                    || name
+                        .parse::<usize>()
+                        .is_ok_and(|n| n < entry.files && n.to_string() == name)
+            };
+            let mut paths = Vec::new();
+            for item in fs::read_dir(&dir)? {
+                let item = item?;
+                ensure!(
+                    item.file_type()?.is_file() && item.file_name().to_str().is_some_and(known),
+                    "Unexpected files in an expired backup"
+                );
+                paths.push(item.path());
+            }
+            for path in paths {
+                fs::remove_file(path)?;
+            }
+            fs::remove_dir(dir)?;
         }
-        let dir = root.join(entry.id);
-        let known = |name: &str| {
-            matches!(name, "manifest.json" | "outcome.json")
-                || name
-                    .parse::<usize>()
-                    .is_ok_and(|n| n < entry.files && n.to_string() == name)
-        };
-        let mut paths = Vec::new();
-        for item in fs::read_dir(&dir)? {
-            let item = item?;
-            ensure!(
-                item.file_type()?.is_file() && item.file_name().to_str().is_some_and(known),
-                "Unexpected files in an expired backup"
-            );
-            paths.push(item.path());
-        }
-        for path in paths {
-            fs::remove_file(path)?;
-        }
-        fs::remove_dir(dir)?;
+        Ok(())
     }
-    Ok(())
 }
