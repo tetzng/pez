@@ -73,11 +73,19 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
         recovery.state_saved(&lock_path);
         let results = stream::iter(removals)
             .map(|removal| tokio::task::spawn_blocking(move || removal.commit()))
-            .buffer_unordered(jobs)
+            .buffered(jobs)
             .collect::<Vec<_>>()
             .await;
         for result in results {
-            result?;
+            let plugin = result?;
+            for file in plugin.files.iter().filter(|f| f.dir == TargetDir::ConfD) {
+                let _ = utils::emit_event(&file.name, &utils::Event::Uninstall);
+            }
+            info!(
+                "{}Successfully uninstalled: {}",
+                Emoji("✅ ", ""),
+                plugin.repo
+            );
         }
     }
     if let Some(err) = first_error {
@@ -134,22 +142,10 @@ struct StagedUninstall {
 }
 
 impl StagedUninstall {
-    fn commit(self) {
+    fn commit(self) -> Plugin {
         self.files.commit();
         self.repo.commit();
-        for file in self
-            .plugin
-            .files
-            .iter()
-            .filter(|f| f.dir == TargetDir::ConfD)
-        {
-            let _ = utils::emit_event(&file.name, &utils::Event::Uninstall);
-        }
-        info!(
-            "{}Successfully uninstalled: {}",
-            Emoji("✅ ", ""),
-            self.plugin.repo
-        );
+        self.plugin
     }
 }
 

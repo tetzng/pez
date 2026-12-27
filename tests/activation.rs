@@ -200,9 +200,13 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     fs::create_dir_all(remote.join("conf.d")).unwrap();
     let commit = |value: &str| {
         let file = Path::new("conf.d/remote.fish");
-        fs::write(remote.join(file), format!(
-            "set -ga hooks {value}\nfunction remote_update --on-event remote_update\n    set -ga hooks updated\nend\n"
-        )).unwrap();
+        let mut script = format!("set -g remote_revision {value}\nset -ga hooks {value}\n");
+        for phase in ["install", "update", "uninstall"] {
+            script.push_str(&format!(
+                "function remote_{phase} --on-event remote_{phase}\n    set -ga hooks {phase}-(count $argv)\nend\n"
+            ));
+        }
+        fs::write(remote.join(file), script).unwrap();
         let mut index = repo.index().unwrap();
         index.add_path(file).unwrap();
         let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
@@ -221,7 +225,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     commit("initial");
     let url = url::Url::from_file_path(&remote).unwrap();
     let install = format!("pez install '{url}'");
-    check(&install, 0, "initial");
+    check(&install, 0, "initial install-0");
     check(&install, 0, "");
     check(&format!("{install} ./odd"), 0, "sourced");
     check("pez upgrade", 0, "");
@@ -235,7 +239,7 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
             .unwrap()
             .contains("initial")
     );
-    check("pez upgrade", 0, "second updated");
+    check("pez upgrade", 0, "second update-0");
     check("pez upgrade owner/remote", 0, "");
     commit("third");
     check("pez upgrade owner/remote local/missing", 1, "");
@@ -246,6 +250,11 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         fs::read_to_string(target.join("conf.d/remote.fish"))
             .unwrap()
             .contains("fourth")
+    );
+    check(
+        "pez uninstall --force owner/remote",
+        0,
+        "fourth uninstall-0",
     );
     check("pez --no-hooks install './my plugins/one'", 0, "");
     check("pez install --no-hooks './my plugins/two'", 0, "");
@@ -258,4 +267,53 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
     for name in ["one", "two"] {
         assert!(!target.join(format!("conf.d/{name}.fish")).exists());
     }
+
+    let direct = home.join("direct");
+    let runtime = direct.join(".config/fish");
+    fs::create_dir_all(&runtime).unwrap();
+    let mut observers = String::from("set -q remote_revision; or set -g remote_revision absent\n");
+    for phase in ["install", "update", "uninstall"] {
+        observers.push_str(&format!(
+            "function observe_{phase} --on-event remote_{phase}\n    echo {phase} (count $argv) $remote_revision >>$HOME/events\nend\n"
+        ));
+    }
+    fs::write(runtime.join("config.fish"), observers).unwrap();
+    let run = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_pez"))
+            .env_clear()
+            .env("PATH", &path)
+            .env("HOME", &direct)
+            .env("TMPDIR", &direct)
+            .current_dir(&direct)
+            .arg("--quiet")
+            .args(args)
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let start = std::time::Instant::now();
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success(), "{args:?} exited with {status}");
+                break;
+            }
+            if start.elapsed() > std::time::Duration::from_secs(30) {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("{args:?} did not finish while emitting fish events");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    run(&["install", url.as_str()]);
+    run(&["install", url.as_str()]);
+    run(&["upgrade"]);
+    commit("fifth");
+    run(&["upgrade"]);
+    run(&["uninstall", "--force", "owner/remote"]);
+    run(&["--no-hooks", "install", url.as_str()]);
+    run(&["uninstall", "--no-hooks", "--force", "owner/remote"]);
+    assert_eq!(
+        fs::read_to_string(direct.join("events")).unwrap(),
+        "install 0 fourth\nupdate 0 fifth\nuninstall 0 absent\n"
+    );
 }

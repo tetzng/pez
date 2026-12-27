@@ -158,9 +158,12 @@ before restoring anything.
 - Without `pez activate fish | source`, install and upgrade still run, but
   hooks may not affect the current interactive shell.
 - Fisher 5 passes the plugin name, including any version, to install,
-  update and uninstall events. The pez 0.7.0 wrapper and direct commands
-  emit the event without arguments. Review handlers that use `$argv[1]`
-  or call Fisher. `--no-hooks` cannot prevent fish from loading `conf.d`
+  update and uninstall events. Both pez modes emit the event without
+  arguments. In a shared handler, check `set -q argv[1]` before reading
+  it. Keep required behavior independent of a plugin ID or `fisher list`.
+  Use the wrapper for uninstall handlers defined in the plugin itself.
+  [Direct commands](configuration.md#hooks-and-activation) start fish
+  after removal. `--no-hooks` cannot prevent fish from loading `conf.d`
   on the next startup.
 - URL-style fisher entries with ambiguous `@ref` suffixes may be ignored. Convert
   them to shorthand form or write explicit `url` entries in `pez.toml`.

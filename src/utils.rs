@@ -584,6 +584,25 @@ impl fmt::Display for Event {
     }
 }
 
+tokio::task_local! {
+    static PENDING_EVENTS: std::cell::RefCell<Vec<String>>;
+}
+
+pub(crate) async fn defer_events<T>(operation: impl Future<Output = T>) -> T {
+    let (result, names) = PENDING_EVENTS
+        .scope(Default::default(), async {
+            let result = operation.await;
+            (result, PENDING_EVENTS.with(|events| events.take()))
+        })
+        .await;
+    for name in names {
+        if let Err(err) = emit_fish_event(&name) {
+            error!("Failed to emit {name}: {err:#}");
+        }
+    }
+    result
+}
+
 pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Result<()> {
     // Allow callers (e.g., fish wrapper) to suppress out-of-process emits to
     // avoid duplicate hooks when the shell itself handles events in-process.
@@ -601,18 +620,11 @@ pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Resu
                 return Ok(());
             }
             let event_name = format!("{stem}_{event}");
-            let output = std::process::Command::new("fish")
-                .arg("-c")
-                .arg(r#"emit -- "$argv[1]""#)
-                .arg("--")
-                .arg(&event_name)
-                .spawn()
-                .context("Failed to spawn fish to emit event")?
-                .wait_with_output()?;
-            debug!("Emitted event: {}", event_name);
-
-            if !output.status.success() {
-                error!("Command executed with failing error code");
+            if PENDING_EVENTS
+                .try_with(|events| events.borrow_mut().push(event_name.clone()))
+                .is_err()
+            {
+                emit_fish_event(&event_name)?;
             }
         }
         None => {
@@ -623,6 +635,23 @@ pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Resu
         }
     }
 
+    Ok(())
+}
+
+fn emit_fish_event(event_name: &str) -> anyhow::Result<()> {
+    let output = std::process::Command::new("fish")
+        .arg("-c")
+        .arg(r#"emit -- "$argv[1]""#)
+        .arg("--")
+        .arg(event_name)
+        .spawn()
+        .context("Failed to spawn fish to emit event")?
+        .wait_with_output()?;
+    debug!("Emitted event: {}", event_name);
+
+    if !output.status.success() {
+        error!("Command executed with failing error code");
+    }
     Ok(())
 }
 
