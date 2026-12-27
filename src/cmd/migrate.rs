@@ -72,9 +72,33 @@ fn same_plugin(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> bool {
             && left.repo.eq_ignore_ascii_case(&right.repo))
 }
 
-fn conflicting_paths(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> bool {
-    (a.is_local || b.is_local || a.source.starts_with("file:") || b.source.starts_with("file:"))
-        && a.source != b.source
+fn remote_path(raw: &str) -> Option<&str> {
+    raw.strip_prefix("git@")
+        .and_then(|scp| scp.split_once(':'))
+        .or_else(|| raw.split_once("://")?.1.split_once('/'))
+        .map(|(_, path)| path)
+}
+
+fn namespace(source: &str) -> Option<&str> {
+    remote_path(source)?
+        .trim_matches('/')
+        .rsplitn(3, '/')
+        .nth(2)
+}
+
+fn source_conflict(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> Option<&'static str> {
+    if a.source == b.source {
+        return None;
+    }
+    if a.is_local || b.is_local || a.source.starts_with("file:") || b.source.starts_with("file:") {
+        return Some("Distinct local paths share a plugin name. Use distinct directory names");
+    }
+    if namespace(&a.source) != namespace(&b.source) {
+        return Some(
+            "Different namespaces share a repository ID. Check the full paths and use distinct local checkouts",
+        );
+    }
+    None
 }
 
 fn parse_entry(
@@ -85,13 +109,7 @@ fn parse_entry(
     if raw.ends_with('@') {
         return Err("empty ref. Supply a ref or remove the trailing @");
     }
-    let url_path = raw
-        .strip_prefix("git@")
-        .and_then(|scp| scp.split_once(':'))
-        .or_else(|| {
-            raw.split_once("://")
-                .and_then(|(_, rest)| rest.split_once('/'))
-        });
+    let url_path = remote_path(raw);
     if crate::git::is_local_source(raw) {
         if std::path::Path::new(raw)
             .file_name()
@@ -103,21 +121,23 @@ fn parse_entry(
             );
         }
     } else {
-        let path = url_path.map_or(raw, |(_, path)| path);
+        let path = url_path.unwrap_or(raw);
         let base = path.split('@').next().unwrap_or_default();
         if base.contains("//") {
             return Err("subdirectory source. Review the plugin directory separately");
         }
         if url_path.is_none() {
-            if base.starts_with("git.sr.ht/~") {
-                return Err("SourceHut shorthand. Check the Git URL and configure it manually");
+            if base.split_once('/').is_some_and(|(host, path)| {
+                host.eq_ignore_ascii_case("git.sr.ht") && path.starts_with('~')
+            }) {
+                return Err("SourceHut shorthand. Review a local checkout and use its path");
             }
             if base.split('/').count() > 3 {
                 return Err("nested namespace. Review the full Git URL before importing");
             }
         }
     }
-    if url_path.is_some_and(|(_, path)| path.contains('@')) {
+    if url_path.is_some_and(|path| path.contains('@')) {
         return Err("URL with a ref. Set the selector separately in pez.toml");
     }
     let converted;
@@ -149,6 +169,7 @@ fn parse_entry(
         .resolve()
         .map_err(|_| "invalid source or ref. Check the path, repository or credential-free URL")?;
     if is_github(&resolved)
+        && namespace(&resolved.source).is_none()
         && resolved
             .plugin_repo
             .owner
@@ -195,11 +216,8 @@ impl MigrationInput {
                         .iter_mut()
                         .find(|old| same_plugin(&old.resolved, &entry.resolved))
                     {
-                        if conflicting_paths(&old.resolved, &entry.resolved) {
-                            anyhow::bail!(
-                                "Conflicting local sources on lines {} and {number}. Give each plugin a distinct directory name",
-                                old.line
-                            );
+                        if let Some(reason) = source_conflict(&old.resolved, &entry.resolved) {
+                            anyhow::bail!("Conflict on lines {} and {number}. {reason}", old.line);
                         }
                         input.skipped.insert(
                             old.line,
@@ -449,9 +467,9 @@ fn assess(args: &MigrateArgs) -> anyhow::Result<MigrationPlan> {
                 .is_ok_and(|target| same_plugin(&target, &entry.resolved))
         }) {
             let previous = existing.to_resolved()?;
-            if conflicting_paths(&previous, &entry.resolved) {
+            if let Some(reason) = source_conflict(&previous, &entry.resolved) {
                 anyhow::bail!(
-                    "Conflicting local source on line {}. Check the path in pez.toml and use distinct directory names",
+                    "Conflict between line {} and pez.toml. {reason}",
                     entry.line
                 );
             }

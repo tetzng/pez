@@ -2923,6 +2923,68 @@ fn cli_migrate_checks_ownership_without_writes_and_blocks_stale_installs() {
 }
 
 #[test]
+fn cli_migrate_preserves_supported_hosts_and_refuses_colliding_namespaces() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("target");
+    let runtime = root.join("runtime");
+    for dir in [&fish, &runtime] {
+        fs::create_dir(dir).unwrap();
+    }
+    let list = fish.join("fish_plugins");
+    fs::write(runtime.join("fish_plugins"), "owner/unrelated\n").unwrap();
+    let run = |args: &[&str]| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, root, &root.join("data"), &fish);
+        cmd.env("__fish_config_dir", &runtime)
+            .env("HOME", root)
+            .arg("migrate")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let file = root.join("pez.toml");
+    let first = "https://gitlab.com/first/team/plugin.git";
+    let second = "git@gitlab.com:second/team/plugin.git";
+    fs::write(&list, format!("{first}\n{second}\n")).unwrap();
+    for args in [&["--dry-run"][..], &["--force"], &["--ssh-urls"]] {
+        let out = run(args);
+        let text = output_text(&out);
+        assert!(!out.status.success(), "{text}");
+        assert!(
+            text.contains("lines 1 and 2") && text.contains("namespace"),
+            "{text}"
+        );
+        assert!(!text.contains("first/team") && !text.contains("second/team"));
+        assert!(!file.exists());
+    }
+
+    let sources = [
+        first,
+        "codeberg.org/owner/plugin",
+        "forge.example/owner/plugin",
+        "github.com/owner/plugin",
+        "~/local",
+    ];
+    fs::write(&list, sources.join("\n")).unwrap();
+    assert_success(&run(&[]), "unambiguous names");
+    let saved = fs::read_to_string(&file).unwrap();
+    for source in &sources[..4] {
+        assert!(saved.contains(source), "{saved}");
+    }
+    assert!(saved.contains(root.join("local").to_str().unwrap()));
+    assert!(!saved.contains("unrelated"));
+    for source in [second, "gitlab.com/team/plugin"] {
+        fs::write(&list, source).unwrap();
+        let out = run(&[]);
+        assert!(!out.status.success());
+        assert!(output_text(&out).contains("line 1"));
+        assert_eq!(fs::read_to_string(&file).unwrap(), saved);
+    }
+    assert!(!root.join("data").exists());
+}
+
+#[test]
 fn cli_migrate_lists_skipped_lines_without_leaking_inputs() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

@@ -845,7 +845,9 @@ match regardless of case, including the explicit `github.com` form. The last
 valid spelling in `fish_plugins` wins. A merge retains an existing entry
 with a different spelling, including its selector. Review those lines in
 `pez.toml`. Other hosts keep their own identities. Distinct local paths
-with the same plugin name stop the import.
+with the same plugin name stop the import. Migration also rejects
+different [namespaces](migrate-from-fisher.md#source-formats) that would
+share a repository ID in a list or merge.
 
 For repository shorthand, a bare `@` followed by 40 hexadecimal digits
 becomes a commit pin. The preview labels selectors as `@commit:`, `@tag:`,

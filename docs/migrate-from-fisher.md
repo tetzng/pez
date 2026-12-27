@@ -54,7 +54,7 @@ review.
 
 ## Save a Fisher 5 backup
 
-Before migration, pez 0.7.0 can copy the files in
+Before migration, pez can copy the files in
 `fisher_records` together with `fish_plugins` and any `config.fish`:
 
 ```fish
@@ -88,7 +88,7 @@ uncertain, leave both managers paused and use a clean target.
 
 ## Verify file ownership
 
-In pez 0.7.0, `pez doctor` reads the
+`pez doctor` reads the
 [Fisher 5 inventory](https://github.com/jorgebucaran/fisher/blob/5.0.0/functions/fisher.fish)
 in the runtime fish config directory when available. Look for `fisher_files`.
 The check compares recorded paths under the install target with the
@@ -115,8 +115,10 @@ before restoring anything.
 
 ## Review the import
 
-- Check the location of `fish_plugins`. In pez 0.7.0 `PEZ_TARGET_DIR` also
-  changes where migration looks for this file.
+- Check the path printed by `pez migrate --dry-run`. With
+  `PEZ_TARGET_DIR`, migration reads `fish_plugins` from the install target.
+  Fisher keeps its list in the fish configuration directory. If these
+  differ, compare both files and preview a reviewed copy in a clean setup.
 - Migration skips blank lines, comments and the GitHub repository
   `jorgebucaran/fisher` in any letter case. For duplicate GitHub entries,
   review the final spelling and selector. A merge keeps an existing
@@ -124,9 +126,8 @@ before restoring anything.
 - Use distinct local directory names without spaces. Two paths ending
   in the same plugin name can refer to different plugins, so migration
   stops on that conflict. Check relative paths from the working directory.
-- Check every skipped line, including subdirectory sources such as
-  `owner/repo//fish`, SourceHut names and nested groups. Never substitute
-  the repository root for a requested subdirectory.
+- Check every skipped line against the [source formats](#source-formats)
+  below. Keep a private copy of the original list.
 - Check the selector in the preview. Migration converts a bare 40-digit
   hexadecimal ID on a repository name to `commit`. If you imported it
   with 0.7.0, check for an incorrect `version` field in `pez.toml`.
@@ -142,6 +143,30 @@ before restoring anything.
   of the list. Both `--force` and `--install` stop on unresolved input,
   including in previews. Version 0.7.0 can replace the list or install
   a subset in these cases. Avoid both options on that version.
+
+## Source formats
+
+| Entry in `fish_plugins` | How to migrate |
+| --- | --- |
+| `owner/repo` or `github.com/owner/repo` | Review the GitHub name and selector. |
+| `codeberg.org/owner/repo` or `forge.example/owner/repo` | Confirm that the host serves Git over HTTPS at that path. |
+| `gitlab.com/group/team/repo` | Use the full Git URL, such as `https://gitlab.com/group/team/repo.git`. Check for namespace conflicts below. |
+| `git@host:group/team/repo.git` | Check [SSH path handling](#ssh-paths) before changing the URL form. |
+| `owner/repo//fish` | Check out and review the selected revision yourself. Use the absolute path to the plugin subdirectory. Installing the repository root could load different code. |
+| `git.sr.ht/~owner/repo` | Use a reviewed local checkout. The owner segment contains a character outside the supported repository names. |
+| `~/plugins/example` | Check the expanded path and directory name. Maintain the checkout yourself. `pez upgrade` skips local paths. |
+
+A full URL keeps the complete Git path. The repository ID uses the host
+and the last two path components. For example, `a/team/plugin` and
+`b/team/plugin` on the same host would share an ID and a cache path.
+Migration stops if those namespaces collide in the list or during a merge.
+Use separate local checkouts with distinct directory names. Check their
+installed filenames for conflicts too.
+
+Fisher can download archives with credentials from `.netrc`. A successful
+Fisher download does not establish Git access for pez. Confirm private
+access in an isolated setup before switching. Keep credentials out of URLs,
+`fish_plugins`, config files and diagnostic reports.
 
 ## Command Mapping
 
