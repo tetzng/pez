@@ -226,6 +226,16 @@ Options:
 | `-p`, `--prune` | After a config-driven install, remove lockfile entries no longer listed in `pez.toml`. Cannot be used with explicit plugin targets. |
 | `--offline`, `--frozen` | Restore using local sources and existing Git caches only. Implies `--locked`. |
 
+The stderr summary counts each repository and action once. For explicit
+targets, adding an entry to `pez.toml` is a separate `configure` action.
+`install` covers new files and reinstalls. A checkout skipped because a
+cache exists has reason `existing_cache`. A file conflict blocks the batch.
+Prepared entries count as applied only after state is saved.
+
+Locked and offline installs use `restore`. Already verified entries are
+`unchanged`. With `--prune`, removals appear separately so a later error
+still leaves the successful install visible.
+
 ### Preview an install
 
 ```sh
