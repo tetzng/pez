@@ -42,12 +42,23 @@ fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Re
     let (lock_file, _) = utils::load_optional_lock_file()?;
     let mut plugins = lock_file.map(|lock| lock.plugins).unwrap_or_default();
     let installed = !plugins.is_empty();
-    if let Some(filter) = &args.filter {
-        match filter {
-            cli::ListFilter::All => {}
-            cli::ListFilter::Local => plugins.retain(|p| git::is_local_source(&p.source)),
-            cli::ListFilter::Remote => plugins.retain(|p| !git::is_local_source(&p.source)),
+    match args.filter {
+        Some(cli::ListFilter::Local) => plugins.retain(|p| git::is_local_source(&p.source)),
+        Some(cli::ListFilter::Remote | cli::ListFilter::Unpinned) => {
+            plugins.retain(|p| !git::is_local_source(&p.source))
         }
+        Some(cli::ListFilter::All) | None => {}
+    }
+    let unpinned = matches!(args.filter, Some(cli::ListFilter::Unpinned));
+    let config = if plugins.is_empty() {
+        None
+    } else if args.outdated || unpinned {
+        utils::load_optional_config()?.0
+    } else {
+        utils::load_config().ok().map(|(c, _)| c)
+    };
+    if unpinned {
+        plugins.retain(|p| !has_full_pin(p, config.as_ref()));
     }
     let format = args.format.as_ref().unwrap_or(&cli::ListFormat::Plain);
     let output = if plugins.is_empty() {
@@ -62,11 +73,6 @@ fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Re
             return Ok(String::new());
         }
     } else {
-        let config = if args.outdated {
-            utils::load_optional_config()?.0
-        } else {
-            utils::load_config().ok().map(|(c, _)| c)
-        };
         match (args.outdated, format) {
             (true, cli::ListFormat::Table) => list_outdated_table(&plugins, config.as_ref())?,
             (true, cli::ListFormat::Json) => list_outdated_json(&plugins, config.as_ref())?,
@@ -79,6 +85,24 @@ fn run_with_writer<W: Write>(args: &cli::ListArgs, writer: &mut W) -> anyhow::Re
 
     writer.write_all(output.as_bytes())?;
     Ok(output)
+}
+
+fn has_full_pin(plugin: &Plugin, config: Option<&config::Config>) -> bool {
+    let Some(spec) = config
+        .and_then(|cfg| cfg.plugins.as_ref())
+        .and_then(|specs| {
+            specs
+                .iter()
+                .find(|spec| spec.get_plugin_repo().as_ref().ok() == Some(&plugin.repo))
+        })
+    else {
+        return false;
+    };
+    let (Ok(target), Ok(name)) = (spec.to_resolved(), spec.get_name()) else {
+        return false;
+    };
+    matches!(&target.ref_kind, resolver::RefKind::Commit(sha) if sha.len() == 40)
+        && plugin.check_target(&target, &name).is_ok()
 }
 
 fn list(plugins: &[Plugin]) -> String {

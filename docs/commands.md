@@ -619,7 +619,14 @@ Options:
 | --- | --- | --- |
 | `--format` | `plain`, `table`, `json` | Output format. |
 | `--outdated` | | Compare remote plugins with their latest selected revision. |
-| `--filter` | `all`, `local`, `remote` | Filter by source kind. |
+| `--filter` | `all`, `local`, `remote`, `unpinned` | Filter by source or pin status. |
+
+Run `pez list --filter unpinned` to find installed Git plugins without a
+matching full commit pin in `pez.toml`. Branches, tags, versions and short
+commit prefixes appear in this list, as do missing or inconsistent entries.
+Local paths are excluded. An invalid configuration stops the check.
+It works offline unless you also pass `--outdated`. A full pin identifies
+a revision. Use `pez verify` to check the installed files.
 
 Output fields:
 
