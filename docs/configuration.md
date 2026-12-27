@@ -117,6 +117,30 @@ Local path:
 path = "~/plugins/local-plugin"
 ```
 
+**Local plugins with the same directory name**
+
+To add a second directory called `demo`, set `local_id` on the new path
+in `pez.toml`. Run `pez config validate`, then `pez install --dry-run` and
+`pez install` without a path argument.
+
+```toml
+[[plugins]]
+path = "~/work/demo"
+
+[[plugins]]
+path = "~/personal/demo"
+local_id = "personal-demo"
+```
+
+These IDs are `local/demo` and `local/personal-demo`. Use the full ID for
+commands such as `pez uninstall local/personal-demo`. Direct path arguments
+and `pez dev` still infer the directory name. Use ASCII letters, digits,
+underscores, dots or dashes in `local_id` and avoid a trailing dot.
+
+Keep the ID stable once installed. Changing it does not transfer ownership
+of existing files. Each plugin still needs a distinct source and its own
+destination files. The optional `name` field controls the display name.
+
 Custom display name:
 
 ```toml

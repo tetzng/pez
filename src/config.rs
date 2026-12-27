@@ -58,6 +58,8 @@ pub(crate) enum PluginSource {
     // Local path: { path = "~/plugins/foo" }
     Path {
         path: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        local_id: Option<String>,
     },
 }
 
@@ -130,14 +132,14 @@ impl Config {
         let mut sources = HashMap::new();
         let mut names = HashMap::new();
         for (index, plugin) in self.plugins.iter().flatten().enumerate() {
-            if let PluginSource::Path { path } = &plugin.source {
+            if let PluginSource::Path { path, local_id } = &plugin.source {
                 let path = expand_tilde(path)?;
                 if !path.starts_with('/') && !path::Path::new(&path).is_absolute() {
                     anyhow::bail!(
                         "invalid plugins[{index}]. A local path must be absolute or start with ~/"
                     );
                 }
-                if path::Path::new(&path).file_name().is_none() {
+                if local_id.is_none() && path::Path::new(&path).file_name().is_none() {
                     continue;
                 }
             }
@@ -219,7 +221,6 @@ impl PluginSpec {
     /// Derive a PluginRepo (owner/repo) for use as a stable identifier and data dir name.
     /// - GitHub: uses provided owner/repo
     /// - Git URL: attempts to parse last two path segments as owner/repo
-    /// - Path: owner = "local", repo = basename of path
     pub(crate) fn get_plugin_repo(&self) -> anyhow::Result<crate::models::PluginRepo> {
         match &self.source {
             PluginSource::Repo { repo, .. } => Ok(repo.clone()),
@@ -227,17 +228,20 @@ impl PluginSpec {
                 let url = normalized_url(url)?;
                 PluginRepo::from_git_source(&url)
             }
-            PluginSource::Path { path } => {
+            PluginSource::Path { path, local_id } => {
                 let expanded = expand_tilde(path)?;
                 let name = std::path::Path::new(&expanded)
                     .file_name()
                     .and_then(|s| s.to_str())
-                    .ok_or_else(|| anyhow::anyhow!("Invalid local path: {expanded}"))?
-                    .to_string();
-                Ok(crate::models::PluginRepo {
+                    .ok_or_else(|| anyhow::anyhow!("Invalid local path: {expanded}"))?;
+                if let Some(id) = local_id {
+                    return PluginRepo::new(None, "local".to_owned(), id.clone())
+                        .map_err(|err| anyhow::anyhow!("Invalid local_id: {err}"));
+                }
+                Ok(PluginRepo {
                     host: None,
-                    owner: "local".to_string(),
-                    repo: name,
+                    owner: "local".to_owned(),
+                    repo: name.to_owned(),
                 })
             }
         }
@@ -281,7 +285,7 @@ impl PluginSpec {
                     is_local: false,
                 })
             }
-            PluginSource::Path { path } => {
+            PluginSource::Path { path, .. } => {
                 let expanded = expand_tilde(path)?;
                 if !expanded.starts_with('/') && !path::Path::new(&expanded).is_absolute() {
                     anyhow::bail!(
@@ -300,8 +304,11 @@ impl PluginSpec {
 
     pub(crate) fn from_resolved(resolved: &ResolvedInstallTarget) -> Self {
         let source = if resolved.is_local {
+            let id = &resolved.plugin_repo.repo;
             PluginSource::Path {
                 path: resolved.source.clone(),
+                local_id: (path::Path::new(&resolved.source).file_name() != Some(id.as_ref()))
+                    .then(|| id.clone()),
             }
         } else {
             let default_source = resolved.plugin_repo.default_remote_source();
@@ -319,6 +326,19 @@ impl PluginSpec {
 #[cfg(test)]
 mod internal_tests {
     use super::*;
+
+    #[test]
+    fn local_id_only_overrides_the_path_identifier() {
+        let input = "[[plugins]]\npath='/tmp/example'\nlocal_id='second'\nname='Display'";
+        let spec = parse_config(input).unwrap().plugins.unwrap().remove(0);
+        let target = spec.to_resolved().unwrap();
+        assert_eq!(target.plugin_repo.as_str(), "local/second");
+        assert_eq!(spec.get_name().unwrap(), "Display");
+        assert_eq!(PluginSpec::from_resolved(&target).source, spec.source);
+        for remote in ["repo='owner/repo'", "url='https://example.com/owner/repo'"] {
+            assert!(parse_config(&format!("[[plugins]]\n{remote}\nlocal_id='alias'")).is_err());
+        }
+    }
 
     #[test]
     fn repo_to_resolved_latest() {
@@ -366,6 +386,7 @@ mod internal_tests {
     fn path_requires_absolute_or_tilde() {
         let s = PluginSource::Path {
             path: "relative/path".into(),
+            local_id: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -507,7 +528,7 @@ mod internal_tests {
         let spec = PluginSpec::from_resolved(&resolved);
 
         match spec.source {
-            PluginSource::Path { path } => assert_eq!(path, "/tmp/tool"),
+            PluginSource::Path { path, .. } => assert_eq!(path, "/tmp/tool"),
             other => panic!("expected path source, got {other:?}"),
         }
     }
@@ -686,6 +707,7 @@ mod tests {
     fn path_requires_absolute_or_tilde() {
         let s = PluginSource::Path {
             path: "relative/path".into(),
+            local_id: None,
         };
         let spec = PluginSpec {
             name: None,
@@ -823,6 +845,7 @@ branch = "main"
                 name: None,
                 source: PluginSource::Path {
                     path: "relative/plugin".to_string(),
+                    local_id: None,
                 },
             }]),
         };

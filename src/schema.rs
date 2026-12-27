@@ -94,6 +94,10 @@ fn plugin_spec_schema() -> Value {
                 "type": "string",
                 "pattern": "^(?:/|~(?:/|$))"
             },
+            "local_id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-]$"
+            },
             "version": { "type": "string" },
             "include_prereleases": { "type": "boolean" },
             "branch": { "type": "string" },
@@ -120,6 +124,10 @@ fn plugin_spec_schema() -> Value {
             {
                 "if": { "required": ["path"] },
                 "then": no_selector
+            },
+            {
+                "if": { "required": ["local_id"] },
+                "then": { "required": ["path"] }
             },
             {
                 "if": { "required": ["include_prereleases"] },

@@ -111,6 +111,18 @@
           {
             "if": {
               "required": [
+                "local_id"
+              ]
+            },
+            "then": {
+              "required": [
+                "path"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
                 "include_prereleases"
               ]
             },
@@ -135,6 +147,10 @@
           },
           "include_prereleases": {
             "type": "boolean"
+          },
+          "local_id": {
+            "pattern": "^[A-Za-z0-9_.-]*[A-Za-z0-9_-]$",
+            "type": "string"
           },
           "name": {
             "type": "string"

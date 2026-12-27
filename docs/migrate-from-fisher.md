@@ -123,9 +123,10 @@ before restoring anything.
   `jorgebucaran/fisher` in any letter case. For duplicate GitHub entries,
   review the final spelling and selector. A merge keeps an existing
   differently spelled entry in `pez.toml`.
-- Use distinct local directory names without spaces. Two paths ending
-  in the same plugin name can refer to different plugins, so migration
-  stops on that conflict. Check relative paths from the working directory.
+- Migration stops if two local directories share a name. Leave the second
+  entry out of your working copy of the list, then add it to `pez.toml`
+  with a [distinct local ID](configuration.md#peztoml).
+  Check relative paths from the working directory.
 - Check every skipped line against the [source formats](#source-formats)
   below. Keep a private copy of the original list.
 - Check the selector in the preview. Migration converts a bare 40-digit

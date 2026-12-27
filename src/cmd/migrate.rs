@@ -90,6 +90,11 @@ fn source_conflict(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> Opti
     if a.source == b.source {
         return None;
     }
+    if a.is_local && b.is_local {
+        return Some(
+            "Distinct local paths share a plugin name. Add the second path to pez.toml with a unique local_id",
+        );
+    }
     if a.is_local || b.is_local || a.source.starts_with("file:") || b.source.starts_with("file:") {
         return Some("Distinct local paths share a plugin name. Use distinct directory names");
     }
@@ -327,7 +332,7 @@ fn describe_spec(spec: &PluginSpec) -> String {
     let mut base = match &spec.source {
         PluginSource::Repo { repo, .. } => repo.as_str(),
         PluginSource::Url { url, .. } => crate::models::displayed_source(url).to_owned(),
-        PluginSource::Path { path } => path.clone(),
+        PluginSource::Path { path, .. } => path.clone(),
     };
     if base.is_empty() {
         base = "[invalid source]".to_owned();
@@ -1352,12 +1357,14 @@ mod tests {
             name: None,
             source: PluginSource::Path {
                 path: "/tmp/one".to_string(),
+                local_id: None,
             },
         };
         let incoming = PluginSpec {
             name: None,
             source: PluginSource::Path {
                 path: "/tmp/two".to_string(),
+                local_id: None,
             },
         };
         assert!(should_update_existing(&existing, &incoming));
