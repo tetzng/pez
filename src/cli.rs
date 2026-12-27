@@ -459,6 +459,8 @@ pub(crate) enum FilesFormat {
     Null,
     #[value(hide = true)]
     FishHooks,
+    #[value(hide = true)]
+    FishDefinitions,
     #[value(name = "json")]
     Json,
 }

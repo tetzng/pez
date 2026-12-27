@@ -1244,6 +1244,13 @@ after updating pez. This checks activation, not individual plugins or handlers.
   local or up-to-date upgrades and selector-only changes run no hooks.
   If a batch fails, the wrapper skips all post-command hooks, including
   those for plugins that succeeded in the same batch.
+- The wrapper makes verified `functions/NAME.fish` files available before
+  install and update handlers run. It looks for one literal function
+  matching the filename and skips nested files and ambiguous declarations.
+  It preserves a function defined elsewhere. After successful removal or
+  a rename, it erases an obsolete function only if the installed path is
+  gone and fish still identifies that exact file as the definition site.
+  See [current shell behavior](configuration.md#hooks-and-activation).
 - The wrapper uses `--verified-only` for every phase. It skips missing,
   modified, unverified and unsafe hook files. This only affects files sourced
   by the wrapper. fish can load `conf.d` files independently at startup.

@@ -21,7 +21,7 @@ pub(crate) fn report_changed(repo: &crate::models::PluginRepo) {
     }
 }
 
-const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-4");
+const WRAPPER_VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-5");
 
 pub(super) enum FishWrapper {
     Active,
@@ -71,6 +71,7 @@ if not set -q __pez_activate_version
     or test "$__pez_activate_version" != "$__pez_version"
     or not functions -q pez
     or not functions -q __pez_fish_source_and_emit
+    or not functions -q __pez_fish_refresh
     set -g __pez_activate_version $__pez_version
 
     function __pez_fish_source_and_emit --argument-names phase
@@ -83,6 +84,25 @@ if not set -q __pez_activate_version
                 set -l name (string match -rg -- '(?:^|/)([A-Za-z0-9_.-]+)\.fish\z' "$path")
                 or continue
                 emit -- "$name"_"$phase" "$plugin"
+            end
+        end
+    end
+
+    function __pez_fish_refresh --argument-names action
+        while set -q argv[3]
+            set -l path "$argv[2]"
+            set -l name "$argv[3]"
+            set -e argv[2..3]
+            if test "$action" = remove
+                test -e "$path"; and continue
+                if test (functions --details -- "$name" | string collect) = "$path"
+                    functions --erase -- "$name"
+                end
+            else if test -f "$path"
+                set -l origin (functions --details -- "$name" | string collect)
+                if test "$origin" = n/a; or test "$origin" = "$path"
+                    source "$path"
+                end
             end
         end
     end
@@ -106,7 +126,9 @@ if not set -q __pez_activate_version
         set -e globals[-(count $argv)..-1]
         set -l lookup $globals files --verified-only --format fish-hooks --dir conf.d --from $subcmd --
 
+        set -l definitions $globals files --verified-only --format fish-definitions --from $subcmd --
         if test "$subcmd" = uninstall
+            set -a definitions $argv[2..-1]
             set -a lookup $argv[2..-1]
             set -l input /dev/null
             if not argparse v/verbose q/quiet jobs= f/force stdin no-hooks dry-run json format= -- $argv[2..-1] 2>/dev/null
@@ -123,6 +145,7 @@ if not set -q __pez_activate_version
                     return 1
                 end
             end
+            set -l before (command pez $definitions < "$input" 2>/dev/null | string split0)
             set -l paths (command pez $lookup < "$input" 2>/dev/null | string split0)
             if set -q _flag_json
                 __pez_fish_source_and_emit uninstall $paths >&2
@@ -134,9 +157,13 @@ if not set -q __pez_activate_version
             if test "$input" != /dev/null
                 command rm -f -- "$input"
             end
+            if test $exit_status -eq 0
+                __pez_fish_refresh remove $before >&2
+            end
             return $exit_status
         end
 
+        set -l before (command pez $definitions $argv[2..-1] 2>/dev/null | string split0)
         set -l output (PEZ_SUPPRESS_EMIT=fish-v2 command pez $args | string split0)
         set -l result $pipestatus[1]
         set -q output[1]
@@ -158,6 +185,9 @@ if not set -q __pez_activate_version
         if test "$subcmd" = upgrade
             set phase update
         end
+        set -l after (command pez $definitions -- $changed | string split0)
+        __pez_fish_refresh remove $before >&2
+        __pez_fish_refresh load $after >&2
         set -l paths (command pez $lookup -- $changed | string split0)
         if set -q response[1]
             __pez_fish_source_and_emit $phase $paths >&2

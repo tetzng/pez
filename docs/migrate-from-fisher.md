@@ -181,7 +181,9 @@ access in an isolated setup before switching. Keep credentials out of URLs,
 ## Common Pitfalls
 
 - Without `pez activate fish | source`, install and upgrade still run, but
-  hooks may not affect the current interactive shell.
+  hooks may not affect the current interactive shell. The wrapper refreshes
+  [matching function definitions](commands.md#activate). Check custom
+  overrides and dynamic definitions in a fresh shell.
 - As in Fisher 5, install, update and uninstall handlers receive the plugin
   as one argument. pez uses the [locked ID and selector](configuration.md#hooks-and-activation)
   or the local path. Reload the wrapper after upgrading. For compatibility

@@ -1,5 +1,105 @@
 use std::{env, fs, path::Path, process::Command};
 
+fn session(home: &Path, script: &str) {
+    let bin = Path::new(env!("CARGO_BIN_EXE_pez")).parent().unwrap();
+    let path = env::join_paths(
+        std::iter::once(bin.to_owned()).chain(env::split_paths(&env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let result = Command::new("fish")
+        .env_clear()
+        .env("PATH", path)
+        .env("HOME", home)
+        .env("TMPDIR", home)
+        .env("PEZ_CONFIG_DIR", home.join("config"))
+        .env("PEZ_DATA_DIR", home.join("data"))
+        .env("PEZ_TARGET_DIR", home.join("custom target"))
+        .current_dir(home)
+        .args(["--no-config", "-c"])
+        .arg(format!("command pez activate fish | source\n{script}"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{:?}\n{}\n{}",
+        result.status.code(),
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
+#[ignore = "requires fish"]
+fn fish_refreshes_only_owned_functions_after_success() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let dir = home.join("demo/functions");
+    fs::create_dir_all(dir.join("internal")).unwrap();
+    for name in [
+        "pez_demo_sample",
+        "retired",
+        "personal",
+        "edited",
+        "internal/nested",
+    ] {
+        let base = name.rsplit('/').next().unwrap();
+        fs::write(
+            dir.join(format!("{name}.fish")),
+            format!("function {base}\n echo original\nend\n"),
+        )
+        .unwrap();
+    }
+    fs::write(
+        dir.join("mismatch.fish"),
+        "function unrelated; echo bad; end\n",
+    )
+    .unwrap();
+    fs::create_dir_all(home.join("demo/conf.d")).unwrap();
+    fs::write(
+        home.join("demo/conf.d/observe.fish"),
+        "function observe_install --on-event observe_install\n set -g received (pez_demo_sample)\nend\n",
+    )
+    .unwrap();
+    session(
+        home,
+        r#"
+        function personal; echo user; end
+        pez install ./demo --dry-run; or exit 1
+        functions -q pez_demo_sample; and exit 2
+        pez install ./demo --no-hooks; or exit 3
+        functions -q pez_demo_sample; and exit 4
+        pez install ./demo; or exit 5
+        test "$received" = original; or exit 6
+        test (personal) = user; or exit 7
+        functions -q nested; and exit 8
+        functions -q unrelated; and exit 9
+        function edited; echo user; end
+        echo 'function pez_demo_sample; echo updated; end' >demo/functions/pez_demo_sample.fish
+        command rm demo/functions/retired.fish
+        pez install --json ./demo >report.json; or exit 10
+        test (pez_demo_sample) = updated; or exit 11
+        functions -q retired; and exit 12
+        test (edited) = user; or exit 13
+        echo changed >"$PEZ_TARGET_DIR/functions/pez_demo_sample.fish"
+        pez uninstall --force local/demo; and exit 14
+        test (pez_demo_sample) = updated; or exit 15
+        command cp demo/functions/pez_demo_sample.fish "$PEZ_TARGET_DIR/functions/pez_demo_sample.fish"
+        pez uninstall --force local/demo; or exit 16
+        functions -q pez_demo_sample; and exit 17
+        test (personal) = user; or exit 18
+        test (edited) = user; or exit 19
+        pez install ./demo; or exit 20
+        test (pez_demo_sample) = updated; or exit 21
+        printf 'local/demo\n' | pez uninstall --force --stdin; or exit 22
+        functions -q pez_demo_sample; and exit 23
+        exit 0
+    "#,
+    );
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(home.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["success"], true);
+}
+
 #[test]
 #[ignore = "requires fish"]
 fn fish_activation_runs_hooks_for_the_requested_plugins() {
