@@ -34,6 +34,7 @@ pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
         } else {
             "fish"
         };
+        let start = files.len();
         for entry in WalkDir::new(&base).follow_root_links(false) {
             let entry = entry.with_context(|| format!("Failed to scan {}", base.display()))?;
             if !entry.file_type().is_file() || entry.path().extension() != Some(ext.as_ref()) {
@@ -50,6 +51,7 @@ pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
             };
             files.push(file);
         }
+        files[start..].sort_unstable_by(|a, b| a.name.cmp(&b.name));
     }
     Ok(Assets { dirs, files })
 }

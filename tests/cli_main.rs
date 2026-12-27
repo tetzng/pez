@@ -4118,6 +4118,84 @@ fn cli_version_prefix_requires_opt_in_for_prereleases() {
 }
 
 #[test]
+fn cli_lock_order_survives_parallel_installs_and_partial_upgrades() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let mut specs = String::new();
+    for name in ["owner/z", "owner/a", "owner/k"] {
+        let origin = root.join(name);
+        commit_plugin(&origin, "original");
+        let url = url::Url::from_file_path(&origin).unwrap();
+        specs.push_str(&format!("[[plugins]]\nurl = '{url}'\n"));
+    }
+    let local = root.join("local");
+    fs::create_dir_all(local.join("functions/nested")).unwrap();
+    fs::create_dir_all(local.join("conf.d")).unwrap();
+    for file in [
+        "functions/zz.fish",
+        "functions/nested/x.fish",
+        "functions/b.fish",
+        "conf.d/99-late.fish",
+        "conf.d/01-early.fish",
+    ] {
+        fs::write(local.join(file), "true\n").unwrap();
+    }
+    specs.push_str(&format!("[[plugins]]\npath = '{}'\n", local.display()));
+    let run = |jobs: &str, args: &[&str]| {
+        let base = root.join(jobs);
+        let mut command = args.to_vec();
+        command.extend(["--jobs", jobs]);
+        assert_success(
+            &run_pez(&command, &base, &base.join("data"), &base.join("fish")),
+            &format!("{command:?}"),
+        );
+        fs::read_to_string(base.join("pez-lock.toml")).unwrap()
+    };
+    for jobs in ["1", "8"] {
+        let base = root.join(jobs);
+        fs::create_dir_all(&base).unwrap();
+        fs::write(base.join("pez.toml"), &specs).unwrap();
+    }
+    let first = run("1", &["install"]);
+    assert_eq!(first, run("8", &["install"]));
+    assert_eq!(first, run("8", &["install", "--force"]));
+    let before = read_plugins(&root.join("1/pez-lock.toml"));
+    let repos = |plugins: &[toml::Value]| {
+        plugins
+            .iter()
+            .map(|p| p["repo"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        repos(&before),
+        ["owner/z", "owner/a", "owner/k", "local/local"]
+    );
+    commit_plugin(&root.join("owner/z"), "new z");
+    commit_plugin(&root.join("owner/a"), "new a");
+    let updated = run("1", &["upgrade", "owner/a", "owner/z"]);
+    assert_ne!(first, updated);
+    assert_eq!(updated, run("8", &["upgrade", "owner/z", "owner/a"]));
+    let after = read_plugins(&root.join("8/pez-lock.toml"));
+    assert_eq!(repos(&after), repos(&before));
+    let names: Vec<_> = after[3]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "b.fish",
+            "nested/x.fish",
+            "zz.fish",
+            "01-early.fish",
+            "99-late.fish"
+        ]
+    );
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

@@ -219,6 +219,12 @@ A full commit ID already present in the cache needs no fetch.
 It records the installed plugin name, repo identifier, source URL or local path,
 installed commit, Git selector, copied files and their SHA-256 checksums.
 
+Fresh installs record plugins in request order. Updating a plugin keeps its
+position. For each newly scanned plugin, pez lists files by destination
+directory (`functions`, `completions`, `conf.d`, `themes`), then by relative
+path in lexical order. This also determines the order of install and update
+events within that plugin. Other entries keep their recorded order.
+
 A new Git resolution records the selector used to choose the commit.
 Restoring a pinned revision preserves the original selector. Use
 [`pez lock --check`](commands.md#lock) to detect configuration drift.
