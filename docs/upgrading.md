@@ -150,8 +150,11 @@ Only after reviewing all unverified files, run
 repeat `pez verify` and `pez doctor --strict`. Recording checksums does not
 authenticate plugin code.
 
-Reading a version 1 lockfile leaves it unchanged. The next save writes
-version 2. An older binary may discard checksums. If you need to go back,
+Reading a version 1 lockfile leaves it unchanged. Preview a format-only
+conversion with [`pez lock migrate`](commands.md#migrate-a-legacy-lockfile).
+After backing up the original, run `pez lock migrate --apply`. Neither
+command records hashes or fills in unknown selectors. An ordinary lockfile
+save also writes version 2. An older binary may discard checksums. If you need to go back,
 stop all writers and restore the matching backup together with the old
 binary. See [interrupted operations](configuration.md#interrupted-operations)
 if a previous command stopped midway.

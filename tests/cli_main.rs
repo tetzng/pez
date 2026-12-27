@@ -3945,6 +3945,54 @@ fn cli_unpin_restores_tracking_offline_and_requires_a_known_policy() {
 }
 
 #[test]
+fn cli_lock_migrate_changes_only_the_version_without_trusting_files() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let lock = root.join("pez-lock.toml");
+    let fish = root.join("fish");
+    let data = root.join("data");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    let legacy = "# version = 1\r\nversion = 0x1 # old\r\nextra = 'keep'\r\n[[plugins]]\r\nrepo = 'owner/pkg'\r\nname = 'pkg'\r\nsource = 'https://example.org/owner/pkg'\r\ncommit_sha = 'abc1234'\r\n[[plugins.files]]\r\ndir = 'functions'\r\nname = 'pkg.fish'\r\n";
+    fs::write(&lock, legacy).unwrap();
+    let preview = run(&["lock", "migrate"]);
+    assert_success(&preview, "preview migration");
+    let text = output_text(&preview);
+    assert!(
+        text.contains("1 unverified") && text.contains("1 missing selector"),
+        "{text}"
+    );
+    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+    for args in [
+        &["lock"][..],
+        &["lock", "--check", "migrate", "--apply"],
+        &["lock", "migrate", "--apply", "--check"],
+    ] {
+        assert!(!run(args).status.success(), "{args:?}");
+        assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+    }
+    let apply = || run(&["lock", "migrate", "--apply"]);
+    for _ in 0..2 {
+        assert_success(&apply(), "migrate");
+        assert_eq!(
+            fs::read_to_string(&lock).unwrap(),
+            legacy.replace("0x1", "2")
+        );
+    }
+    assert!(!fish.exists() && !data.exists() && !root.join("pez.toml").exists());
+    for input in [
+        legacy.replace("0x1", "3"),
+        legacy.replace("0x1", "PRIVATE"),
+        format!("{legacy}sha256 = 'bad'\n"),
+    ] {
+        fs::write(&lock, &input).unwrap();
+        let result = apply();
+        assert!(!result.status.success());
+        assert!(!output_text(&result).contains("PRIVATE"));
+        assert_eq!(fs::read_to_string(&lock).unwrap(), input);
+    }
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
