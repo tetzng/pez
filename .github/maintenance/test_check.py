@@ -14,11 +14,15 @@ class CheckSummary(unittest.TestCase):
             command.write_text(f"#!/bin/sh\necho private-diagnostic >&2\nexit {code}\n")
             command.chmod(0o700)
             report = Path(tmp) / "summary"
-            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", RUNNER_OS="Linux", RUSTDOCFLAGS="-Dwarnings")
+            env = {
+                "PATH": f"{tmp}:{os.environ['PATH']}",
+                "RUNNER_OS": "Linux",
+                "RUSTDOCFLAGS": "-Dwarnings",
+            }
             if summary:
                 env["GITHUB_STEP_SUMMARY"] = str(report)
             result = subprocess.run(
-                ["bash", CHECK, *args], capture_output=True, text=True, env=env,
+                ["bash", CHECK, *args], capture_output=True, text=True, env=env, check=False,
             )
             self.assertEqual(result.returncode, code)
             self.assertIn("private-diagnostic", result.stderr)

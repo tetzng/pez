@@ -7,16 +7,24 @@ import dependabot
 
 class Activity(unittest.TestCase):
     now = datetime(2026, 12, 26, tzinfo=UTC)
-    bot = {"login": "dependabot[bot]"}
 
     def setUp(self):
+        bot = {"login": "dependabot[bot]"}
         self.runs = [
-            dict(name=f"{eco} in /. - Update #12", actor=self.bot,
-                 created_at=self.now.isoformat(), conclusion="success")
+            {
+                "name": f"{eco} in /. - Update #12",
+                "actor": bot,
+                "created_at": self.now.isoformat(),
+                "conclusion": "success",
+            }
             for eco in ("github_actions", "cargo")
         ]
-        self.pr = dict(number=42, user=self.bot, head={"ref": "dependabot/cargo/example"},
-                       created_at=self.now.isoformat())
+        self.pr = {
+            "number": 42,
+            "user": bot,
+            "head": {"ref": "dependabot/cargo/example"},
+            "created_at": self.now.isoformat(),
+        }
 
     def issues(self, pulls=()):
         with patch("builtins.print"):
@@ -46,7 +54,7 @@ class Activity(unittest.TestCase):
 
     @patch("dependabot.pages")
     def test_reads_later_pages_and_rejects_a_disabled_workflow(self, pages):
-        workflow = dict(path=dependabot.WORKFLOW, state="active", id=12)
+        workflow = {"path": dependabot.WORKFLOW, "state": "active", "id": 12}
         workflows = [{"workflows": []}, {"workflows": [workflow]}]
         pages.side_effect = [workflows, [{"workflow_runs": []}, {"workflow_runs": self.runs}],
                              [[], [self.pr]], workflows]

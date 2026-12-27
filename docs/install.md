@@ -186,11 +186,14 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
   actionlint
   shellcheck .github/*.sh
   zizmor --strict-collection .
+  ruff check --isolated --no-cache --target-version py311 .github
   python3 -B -m unittest discover -s .github/release
   python3 -B -m unittest discover -s .github/maintenance
 '
 ```
 
+Ruff checks the release and maintenance scripts and their tests with the
+default rules of the locked version. The isolated check ignores local settings.
 Set `GH_TOKEN` for zizmor's online checks. Run `pinact run` with the workflow's
 path to pin new actions to full commit SHAs.
 

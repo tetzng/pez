@@ -6,9 +6,10 @@ import pins
 
 class Pins(unittest.TestCase):
     def test_reads_the_release_compiler_and_locked_ci_tools(self):
-        targets = dict((name, repo) for name, _, repo in pins.tool_pins())
+        targets = {name: repo for name, _, repo in pins.tool_pins()}
         self.assertEqual(targets["Release Rust"], "rust-lang/rust")
         self.assertEqual(targets["mise"], "jdx/mise")
+        self.assertEqual(targets["ruff"], "astral-sh/ruff")
         self.assertEqual(targets["cargo-audit"], "rustsec/rustsec/cargo-audit")
         self.assertGreater(pins.version("1.10.0"), pins.version("1.9.0"))
         with self.assertRaises(ValueError):
@@ -17,7 +18,7 @@ class Pins(unittest.TestCase):
     @patch("pins.github")
     def test_rustsec_has_separate_release_streams(self, github):
         def release(tag, **extra):
-            return dict(dict(tag_name=tag, prerelease=False, draft=False), **extra)
+            return {"tag_name": tag, "prerelease": False, "draft": False, **extra}
 
         github.return_value = [
             release("cargo-audit/v1.1.0"), release("cargo-audit/v1.0.0"),
