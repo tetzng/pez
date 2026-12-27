@@ -159,7 +159,7 @@ before restoring anything.
 | `git@host:group/team/repo.git` | Check [SSH path handling](#ssh-paths) before changing the URL form. |
 | `owner/repo//fish` | Keep the [subdirectory](configuration.md#plugin-subdirectories) in the shorthand ID. Review the files under that directory before installing. |
 | `git.sr.ht/~owner/repo` | Keep the tilde in the owner. The shorthand uses HTTPS. For SSH, preserve the original SCP-style address. |
-| `~/plugins/example` | Check the expanded path and directory name. Maintain the checkout yourself. `pez upgrade` skips local paths. |
+| `~/plugins/example` | Check the expanded path and directory name. Maintain the checkout yourself. Use `pez upgrade --include-local` to refresh changed copies. |
 
 A full URL keeps the complete Git path. The repository ID uses the host
 and the last two path components. For example, `a/team/plugin` and
@@ -182,7 +182,7 @@ Keep credentials out of URLs,
 | --- | --- |
 | `fisher install owner/repo` | `pez install owner/repo` |
 | `fisher remove owner/repo` | `pez uninstall owner/repo` |
-| `fisher update` | `pez upgrade` for Git plugins. Local paths are skipped. |
+| `fisher update` | `pez upgrade` for Git plugins. Add `--include-local` to refresh local copies. |
 | `fisher list` | `pez list --format table` |
 | Manual checks | `pez doctor` |
 

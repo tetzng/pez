@@ -583,6 +583,29 @@ fn fish_activation_runs_hooks_for_the_requested_plugins() {
         "1 ~/my plugins/$literal (echo oops)/local-test",
     );
 
+    fs::write(local.join("custom.fish"), "function local_event --on-event custom_update\n set -ga hooks (count $argv) \"$argv[1]\"\nend\n").unwrap();
+    check(
+        "pez upgrade --include-local --dry-run local/local-test",
+        0,
+        "",
+    );
+    check(
+        "pez upgrade --include-local local/local-test",
+        0,
+        "1 ~/my plugins/$literal (echo oops)/local-test",
+    );
+    check("pez upgrade --include-local local/local-test", 0, "");
+    fs::write(
+        local.join("custom.fish"),
+        "function skipped_update --on-event custom_update\n set -ga hooks unexpected\nend\n",
+    )
+    .unwrap();
+    check(
+        "pez upgrade --include-local --no-hooks local/local-test",
+        0,
+        "",
+    );
+
     let direct = home.join("direct");
     let runtime = direct.join(".config/fish");
     fs::create_dir_all(&runtime).unwrap();

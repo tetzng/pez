@@ -86,13 +86,13 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
             return Err(err);
         }
         config.validate()?;
-        return preview::run(&args.preview, repos, &config, installed, &added).await;
+        return preview::run(args, repos, &config, installed, &added).await;
     }
     let mut lock_file = installed.clone();
     let mut tasks = stream::iter(&repos)
         .map(|repo| {
             info!("{}Upgrading plugin: {}", Emoji("✨ ", ""), repo);
-            let result = prepare_upgrade(repo, &config, &installed, false);
+            let result = prepare_upgrade(repo, &config, &installed, false, args.include_local);
             async move { (repo, result.await) }
         })
         .buffered(utils::load_jobs().max(1));
@@ -169,6 +169,10 @@ pub(super) use preview::preview_change;
 
 struct Upgrade<'a> {
     installed: &'a Plugin,
+    checkout: Option<GitUpdate>,
+}
+
+struct GitUpdate {
     repo: git2::Repository,
     commit: String,
     selector: resolver::RefKind,
@@ -176,17 +180,73 @@ struct Upgrade<'a> {
 }
 
 impl Upgrade<'_> {
-    fn candidate(&self) -> Plugin {
-        Plugin {
-            name: self.installed.name.clone(),
-            repo: self.installed.repo.clone(),
-            source: self.installed.source.clone(),
-            commit_sha: self.commit.clone(),
-            selector: Some(self.selector.clone()),
-            metadata: Default::default(),
-            files: vec![],
+    fn source_dir(&self) -> anyhow::Result<&Path> {
+        match &self.checkout {
+            Some(git) => git.repo.workdir().context("Missing plugin checkout"),
+            None => Ok(Path::new(&self.installed.source)),
         }
     }
+
+    fn selector_only(&self) -> bool {
+        self.checkout
+            .as_ref()
+            .is_some_and(|git| git.commit == self.installed.commit_sha)
+    }
+
+    fn candidate(&self) -> Plugin {
+        let mut candidate = self.installed.clone();
+        candidate.files.clear();
+        candidate.metadata = Default::default();
+        if let Some(git) = &self.checkout {
+            candidate.commit_sha.clone_from(&git.commit);
+            candidate.selector = Some(git.selector.clone());
+        }
+        candidate
+    }
+}
+
+fn prepare_local<'a>(
+    installed: &'a Plugin,
+    config: &Config,
+) -> anyhow::Result<Option<Upgrade<'a>>> {
+    let repo = &installed.repo;
+    let spec = config
+        .plugins
+        .iter()
+        .flatten()
+        .find(|spec| spec.get_plugin_repo().as_ref().ok() == Some(repo))
+        .context("Missing local plugin configuration")?;
+    let target = spec.to_resolved()?;
+    installed.check_target(&target, &spec.get_name()?)?;
+    let root = Path::new(&installed.source);
+    anyhow::ensure!(
+        target.is_local && std::fs::symlink_metadata(root)?.is_dir(),
+        "Expected a local plugin directory for {repo}"
+    );
+    let assets = crate::copy::scan_source(root)?;
+    anyhow::ensure!(!assets.files.is_empty(), "No plugin files found for {repo}");
+    let paths: HashSet<_> = assets
+        .files
+        .iter()
+        .map(|file| file.get_path(root))
+        .collect();
+    let mut changed = paths.len() != installed.files.len();
+    for file in &installed.files {
+        if !paths.contains(&file.get_path(root))
+            || !matches!(file.status(root)?, crate::lock_file::FileStatus::Verified)
+        {
+            changed = true;
+            break;
+        }
+    }
+    if !changed {
+        Outcome::Unchanged("up_to_date").record(repo, "upgrade");
+        return Ok(None);
+    }
+    Ok(Some(Upgrade {
+        installed,
+        checkout: None,
+    }))
 }
 
 async fn prepare_upgrade<'a>(
@@ -194,11 +254,15 @@ async fn prepare_upgrade<'a>(
     config: &Config,
     lock_file: &'a LockFile,
     preview: bool,
+    include_local: bool,
 ) -> anyhow::Result<Option<Upgrade<'a>>> {
     let installed = lock_file
         .get_plugin_by_repo(plugin_repo)
         .with_context(|| format!("Plugin is not installed: {plugin_repo}"))?;
     if git::is_local_source(&installed.source) {
+        if include_local {
+            return prepare_local(installed, config);
+        }
         Outcome::Skipped("local_source").record(plugin_repo, "upgrade");
         info!(
             "{} {} Plugin {} is a local source; skipping upgrade.",
@@ -275,10 +339,12 @@ async fn prepare_upgrade<'a>(
     }
     Ok(Some(Upgrade {
         installed,
-        repo,
-        commit,
-        selector,
-        _temporary: temporary,
+        checkout: Some(GitUpdate {
+            repo,
+            commit,
+            selector,
+            _temporary: temporary,
+        }),
     }))
 }
 
@@ -288,30 +354,22 @@ fn apply_upgrade(
     lock_path: &Path,
 ) -> anyhow::Result<()> {
     let mut updated = upgrade.candidate();
-    let Upgrade {
-        installed,
-        repo,
-        commit,
-        selector,
-        ..
-    } = upgrade;
-    if commit == installed.commit_sha {
+    let installed = upgrade.installed;
+    if upgrade.selector_only() {
         let mut next = lock_file.clone();
         let entry = next
             .plugins
             .iter_mut()
             .find(|p| p.repo == installed.repo)
             .context("Missing lock entry during selector update")?;
-        entry.selector = Some(selector);
+        entry.selector = updated.selector;
         entry.metadata.pinned_from = None;
         next.save(lock_path)?;
         *lock_file = next;
         return Ok(());
     }
     let config_dir = utils::load_fish_config_dir()?;
-    let repo_path = repo
-        .workdir()
-        .context("Plugin repository has no working directory")?;
+    let repo_path = upgrade.source_dir()?;
     lock_file.check_files_before_change(installed, &config_dir)?;
     let recovery = crate::recovery::Recovery::begin(lock_path, "upgrade")?;
     let staged = utils::stage_files_for_removal(&recovery, &installed.resolve_paths(&config_dir))?;
@@ -321,15 +379,21 @@ fn apply_upgrade(
 
     let mut next = lock_file.clone();
     let result = (|| {
-        recovery.record("checkout", repo_path, None)?;
-        git::checkout_commit(&repo, &updated.commit_sha).with_context(|| {
-            format!(
-                "Failed to check out {} for {}",
-                updated.commit_sha, updated.repo
-            )
-        })?;
+        if let Some(git) = &upgrade.checkout {
+            recovery.record("checkout", repo_path, None)?;
+            git::checkout_commit(&git.repo, &updated.commit_sha).with_context(|| {
+                format!(
+                    "Failed to check out {} for {}",
+                    updated.commit_sha, updated.repo
+                )
+            })?;
+        }
         let mut plan = crate::copy::CopyPlan::new(&config_dir, lock_file);
         updated.files = plan.add(repo_path, &updated)?;
+        anyhow::ensure!(
+            upgrade.checkout.is_some() || !updated.files.is_empty(),
+            "Local plugin no longer has installable files"
+        );
         let copied = plan.apply(&recovery)?;
         copied.record(&config_dir, &mut updated)?;
         next.upsert_plugin_by_repo(updated.clone())?;
@@ -340,7 +404,9 @@ fn apply_upgrade(
         Ok::<_, anyhow::Error>(())
     })();
     if let Err(err) = result {
-        if let Err(restore_err) = git::checkout_commit(&repo, &installed.commit_sha) {
+        if let Some(git) = &upgrade.checkout
+            && let Err(restore_err) = git::checkout_commit(&git.repo, &installed.commit_sha)
+        {
             warn!(
                 "Failed to restore repo checkout for {} to {} after failed upgrade: {:?}",
                 installed.repo, installed.commit_sha, restore_err
@@ -377,6 +443,7 @@ mod tests {
         tokio::runtime::Builder::new_current_thread()
             .build()?
             .block_on(run(&UpgradeArgs {
+                include_local: false,
                 preview: Default::default(),
                 plugins: Some(vec![repo.clone()]),
             }))
@@ -1040,6 +1107,7 @@ mod tests {
         }
 
         let args = UpgradeArgs {
+            include_local: false,
             preview: Default::default(),
             plugins: Some(vec![fixture.repo.clone()]),
         };
@@ -1084,6 +1152,7 @@ mod tests {
         }
 
         let args = UpgradeArgs {
+            include_local: false,
             preview: Default::default(),
             plugins: None,
         };
