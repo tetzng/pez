@@ -2,6 +2,7 @@ use crate::{
     cli::UninstallArgs,
     lock_file::{LockFile, Plugin},
     models::{PluginRepo, TargetDir},
+    outcome::Outcome,
     plan::{Blocker, Change, FileChange, Plan},
     utils,
 };
@@ -37,13 +38,20 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
     let mut first_error = None;
     for repo in plugins {
         info!("\n{}Uninstalling plugin: {}", Emoji("✨ ", ""), repo);
-        let planned = plan_removal(&repo, &lock_file, args.force).map_err(|(_, err)| err);
-        match planned.and_then(|plan| plan.stage(&recovery)) {
+        let planned = plan_removal(&repo, &lock_file, args.force).map_err(|(reason, err)| {
+            Outcome::Blocked(reason).record(&repo, "uninstall");
+            err
+        });
+        match planned.and_then(|plan| {
+            plan.stage(&recovery)
+                .inspect_err(|_| Outcome::Failed("stage_failed").record(&repo, "uninstall"))
+        }) {
             Ok(removal) => {
                 lock_file.remove_plugin(&removal.plugin.source);
                 if let Some(specs) = &mut config.plugins {
                     specs.retain(|p| p.get_plugin_repo().map_or(true, |r| r != repo));
                 }
+                Outcome::Failed("save_failed").record(&repo, "uninstall");
                 removals.push(removal);
             }
             Err(err) => {
@@ -71,6 +79,9 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
             return Err(err);
         }
         recovery.state_saved(&lock_path);
+        for removal in &removals {
+            Outcome::Applied.record(&removal.plugin.repo, "uninstall");
+        }
         let results = stream::iter(removals)
             .map(|removal| tokio::task::spawn_blocking(move || removal.commit()))
             .buffered(jobs)
@@ -81,21 +92,11 @@ pub(crate) async fn run(args: &UninstallArgs) -> anyhow::Result<()> {
             for file in plugin.files.iter().filter(|f| f.dir == TargetDir::ConfD) {
                 let _ = utils::emit_event(&file.name, &utils::Event::Uninstall);
             }
-            info!(
-                "{}Successfully uninstalled: {}",
-                Emoji("✅ ", ""),
-                plugin.repo
-            );
         }
     }
     if let Some(err) = first_error {
         return Err(err);
     }
-    info!(
-        "{}All specified plugins have been uninstalled successfully!",
-        Emoji("🎉 ", "")
-    );
-
     Ok(())
 }
 

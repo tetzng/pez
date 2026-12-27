@@ -2,6 +2,7 @@ use crate::{
     cli::PruneArgs,
     config,
     lock_file::{LockFile, Plugin},
+    outcome::Outcome,
     utils,
 };
 use console::Emoji;
@@ -124,6 +125,9 @@ where
         return Ok(());
     }
 
+    for plugin in &remove_plugins {
+        Outcome::Blocked("batch_aborted").record(&plugin.repo, "prune");
+    }
     confirm_if_empty(ctx.config, yes, confirm_removal)?;
 
     let jobs = utils::load_jobs().max(1);
@@ -167,10 +171,8 @@ where
                                 fish_config_dir.join(file.dir.as_str()).join(&file.name);
                             info!("   - {}", dest_path.display());
                         }
-                        return Ok::<
-                            Option<(String, utils::StagedFileRemovals, utils::StagedDirRemovals)>,
-                            anyhow::Error,
-                        >(None);
+                        Outcome::Skipped("missing_cache").record(&plugin.repo, "prune");
+                        return Ok::<_, anyhow::Error>(None);
                     }
                 }
 
@@ -184,7 +186,12 @@ where
                         )?;
                         Ok::<_, anyhow::Error>((staged_file_removals, staged_repo_removals))
                     })
-                    .await??;
+                    .await
+                    .map_err(anyhow::Error::from)
+                    .and_then(|staged| staged)
+                    .inspect_err(|_| {
+                        Outcome::Failed("stage_failed").record(&plugin.repo, "prune")
+                    })?;
 
                 info!(
                     "{}Removing plugin files based on pez-lock.toml:",
@@ -194,46 +201,37 @@ where
                     info!("   - {}", dest_path.display());
                 }
 
-                Ok(Some((
-                    plugin.source.clone(),
-                    staged_file_removals,
-                    staged_repo_removals,
-                )))
+                Ok(Some((plugin, staged_file_removals, staged_repo_removals)))
             }
         })
         .buffer_unordered(jobs);
 
-    let mut sources_to_remove: Vec<String> = Vec::new();
-    let mut staged_file_removals = Vec::new();
-    let mut staged_repo_removals = Vec::new();
+    let mut staged = Vec::new();
     futures::pin_mut!(tasks);
-    while let Some(res) = tasks.next().await {
-        if let Some((source, file_removals, repo_removals)) = res? {
-            sources_to_remove.push(source);
-            staged_file_removals.push(file_removals);
-            staged_repo_removals.push(repo_removals);
+    while let Some(result) = tasks.next().await {
+        if let Some(item) = result? {
+            staged.push(item);
         }
     }
-
-    if !sources_to_remove.is_empty() {
+    if !staged.is_empty() {
+        let mut sources = std::collections::HashSet::new();
+        for (plugin, _, _) in &staged {
+            sources.insert(&plugin.source);
+            Outcome::Failed("save_failed").record(&plugin.repo, "prune");
+        }
         ctx.lock_file
             .plugins
-            .retain(|p| !sources_to_remove.contains(&p.source));
+            .retain(|p| !sources.contains(&p.source));
         recovery.record("save-lock", ctx.lock_file_path, None)?;
         ctx.lock_file.save(ctx.lock_file_path)?;
         recovery.state_saved(ctx.lock_file_path);
-        for removals in staged_file_removals {
-            removals.commit();
-        }
-        for removals in staged_repo_removals {
-            removals.commit();
+        for (plugin, files, cache) in staged {
+            files.commit();
+            cache.commit();
+            Outcome::Applied.record(&plugin.repo, "prune");
         }
     }
 
-    info!(
-        "\n{}All uninstalled plugins have been pruned successfully!",
-        Emoji("🎉 ", "")
-    );
     Ok(())
 }
 
