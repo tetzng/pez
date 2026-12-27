@@ -128,6 +128,19 @@ jobs:
         run: bash .github/check.sh cargo clippy --locked --workspace --all-targets
       - name: clippy "All Features"
         run: bash .github/check.sh cargo clippy --locked --workspace --all-features --all-targets
+  rustdoc:
+    name: cargo doc
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+      - name: Build workspace documentation with warnings denied
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+        run: bash .github/check.sh cargo doc --locked --workspace --all-features --no-deps --document-private-items
   schema_check:
     name: config schema
     runs-on: ubuntu-latest

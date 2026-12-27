@@ -14,7 +14,7 @@ class CheckSummary(unittest.TestCase):
             command.write_text(f"#!/bin/sh\necho private-diagnostic >&2\nexit {code}\n")
             command.chmod(0o700)
             report = Path(tmp) / "summary"
-            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", RUNNER_OS="Linux")
+            env = dict(PATH=f"{tmp}:{os.environ['PATH']}", RUNNER_OS="Linux", RUSTDOCFLAGS="-Dwarnings")
             if summary:
                 env["GITHUB_STEP_SUMMARY"] = str(report)
             result = subprocess.run(
@@ -36,6 +36,10 @@ class CheckSummary(unittest.TestCase):
         self.assertIn("python3 -B -m unittest discover -s .github/release", self.check(
             "python3", "-B", "-m", "unittest", "discover", "-s", ".github/release",
         ))
+
+    def test_includes_rustdoc_warning_policy(self):
+        report = self.check("cargo", "doc", "--no-deps")
+        self.assertIn("RUSTDOCFLAGS=-Dwarnings cargo doc --no-deps", report)
 
     def test_reproduces_schema_generation_before_diff(self):
         report = self.check("git", "diff", "--exit-code", "--", "config.schema.json")
