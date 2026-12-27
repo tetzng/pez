@@ -1605,6 +1605,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: remote_url.clone(),
+                subdir: None,
                 version: None,
                 branch: None,
                 tag: None,
@@ -1668,6 +1669,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: remote_url.clone(),
+                subdir: None,
                 version: None,
                 branch: None,
                 tag: None,
@@ -1796,6 +1798,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: remote_url.clone(),
+                subdir: None,
                 version: None,
                 branch: None,
                 tag: None,
@@ -2151,6 +2154,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: remote_url.clone(),
+                subdir: None,
                 version: None,
                 branch: None,
                 tag: None,
@@ -2245,6 +2249,7 @@ mod tests {
             name: None,
             source: PluginSource::Url {
                 url: remote_url.clone(),
+                subdir: None,
                 version: None,
                 branch: Some("missing-branch".to_string()),
                 tag: None,

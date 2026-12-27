@@ -44,6 +44,8 @@ pub(crate) enum PluginSource {
     // Generic Git: { url = "https://host/owner/repo", [version|branch|tag|commit] = "..." }
     Url {
         url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subdir: Option<String>,
         #[serde(default)]
         version: Option<String>,
         #[serde(default)]
@@ -225,9 +227,13 @@ impl PluginSpec {
     pub(crate) fn get_plugin_repo(&self) -> anyhow::Result<crate::models::PluginRepo> {
         match &self.source {
             PluginSource::Repo { repo, .. } => Ok(repo.clone()),
-            PluginSource::Url { url, .. } => {
+            PluginSource::Url { url, subdir, .. } => {
                 let url = normalized_url(url)?;
-                PluginRepo::from_git_source(&url)
+                let repo = PluginRepo::from_git_source(&url)?;
+                match subdir {
+                    Some(path) => repo.with_subdirectory(path).map_err(anyhow::Error::msg),
+                    None => Ok(repo),
+                }
             }
             PluginSource::Path { path, local_id } => {
                 let expanded = expand_tilde(path)?;
@@ -276,6 +282,7 @@ impl PluginSpec {
                 tag,
                 commit,
                 include_prereleases,
+                ..
             } => {
                 let normalized = normalized_url(url)?;
                 let ref_kind = pick_single_ref(version, branch, tag, commit, *include_prereleases)?;
@@ -316,7 +323,11 @@ impl PluginSpec {
             if resolved.source == default_source {
                 ref_kind_to_repo_source(&resolved.plugin_repo, &resolved.ref_kind)
             } else {
-                ref_kind_to_url_source(&resolved.source, &resolved.ref_kind)
+                ref_kind_to_url_source(
+                    &resolved.source,
+                    resolved.plugin_repo.subdirectory(),
+                    &resolved.ref_kind,
+                )
             }
         };
 
@@ -368,6 +379,7 @@ mod internal_tests {
     fn url_without_scheme_normalizes() {
         let s = PluginSource::Url {
             url: "gitlab.com/o/r".into(),
+            subdir: None,
             version: Some("v3".into()),
             branch: None,
             tag: None,
@@ -689,6 +701,7 @@ mod tests {
     fn url_without_scheme_normalizes() {
         let s = PluginSource::Url {
             url: "gitlab.com/o/r".into(),
+            subdir: None,
             version: Some("v3".into()),
             branch: None,
             tag: None,

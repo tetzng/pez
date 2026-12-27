@@ -570,6 +570,7 @@ mod tests {
                         name: None,
                         source: config::PluginSource::Url {
                             url: source.clone(),
+                            subdir: None,
                             version: None,
                             branch: None,
                             tag: None,
@@ -696,6 +697,7 @@ mod tests {
                 name: None,
                 source: config::PluginSource::Url {
                     url: source.clone(),
+                    subdir: None,
                     version: None,
                     branch: None,
                     tag: None,
@@ -760,6 +762,7 @@ mod tests {
                 name: None,
                 source: config::PluginSource::Url {
                     url: fixture.source.clone(),
+                    subdir: None,
                     version: None,
                     branch: Some("pinned".into()),
                     tag: None,
@@ -799,6 +802,7 @@ mod tests {
                 name: None,
                 source: config::PluginSource::Url {
                     url: fixture.source.clone(),
+                    subdir: None,
                     version: None,
                     branch: Some("missing-branch".into()),
                     tag: None,
