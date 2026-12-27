@@ -40,6 +40,10 @@ pez doctor --strict
 ```
 
 Check functions, completions, startup scripts and themes in a fresh shell.
+Review any exclusions from `pez install --dry-run`. Fisher may have
+copied supporting files that fall outside the [pez copy rules](configuration.md#copy-rules).
+If a plugin relies on one, keep the old setup available while you check
+its installation instructions. Do not remove the only copy of its data.
 Review each warning. Persist [activation](configuration.md#hooks-and-activation)
 only after checking the startup files. Keep the previous setup backed up
 and inactive when switching. Never run `fisher list | fisher remove` on

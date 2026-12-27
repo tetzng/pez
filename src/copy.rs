@@ -15,9 +15,11 @@ use walkdir::WalkDir;
 pub(crate) struct Assets {
     pub(crate) dirs: Vec<TargetDir>,
     pub(crate) files: Vec<PluginFile>,
+    excluded: usize,
 }
 
 pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
+    let mut excluded = 0;
     let mut dirs = Vec::new();
     let mut files = Vec::new();
     if !source.is_dir() {
@@ -25,8 +27,14 @@ pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
     }
     for dir in TargetDir::all() {
         let base = source.join(dir.as_str());
-        if !base.try_exists()? || base.is_symlink() {
-            continue;
+        match fs::symlink_metadata(&base) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e).with_context(|| format!("Cannot inspect {}", base.display())),
+            Ok(meta) if !meta.is_dir() => {
+                excluded += 1;
+                continue;
+            }
+            Ok(_) => {}
         }
         dirs.push(dir.clone());
         let ext = if dir == TargetDir::Themes {
@@ -37,7 +45,11 @@ pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
         let start = files.len();
         for entry in WalkDir::new(&base).follow_root_links(false) {
             let entry = entry.with_context(|| format!("Failed to scan {}", base.display()))?;
+            if entry.file_type().is_dir() {
+                continue;
+            }
             if !entry.file_type().is_file() || entry.path().extension() != Some(ext.as_ref()) {
+                excluded += 1;
                 continue;
             }
             let relative = entry.path().strip_prefix(&base)?;
@@ -53,7 +65,11 @@ pub(crate) fn scan_source(source: &Path) -> Result<Assets> {
         }
         files[start..].sort_unstable_by(|a, b| a.name.cmp(&b.name));
     }
-    Ok(Assets { dirs, files })
+    Ok(Assets {
+        dirs,
+        files,
+        excluded,
+    })
 }
 
 pub(crate) struct CopyPlan<'a> {
@@ -95,7 +111,17 @@ impl<'a> CopyPlan<'a> {
     }
 
     fn add_assets(&mut self, source: &Path, plugin: &Plugin) -> Result<Vec<PluginFile>> {
-        let Assets { dirs, files } = scan_source(source)?;
+        let Assets {
+            dirs,
+            files,
+            excluded,
+        } = scan_source(source)?;
+        if excluded > 0 {
+            warn!(
+                "{} excluded unsupported files or links ({excluded}). Check whether the plugin needs auxiliary files",
+                plugin.repo
+            );
+        }
         for dir in dirs {
             self.directory(&self.root.join(dir.as_str()))?;
         }

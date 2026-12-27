@@ -365,7 +365,13 @@ pez copies only supported fish assets from top-level plugin directories:
 | `conf.d` | `.fish` files |
 | `themes` | `.theme` files |
 
-Subdirectories are preserved. The lockfile records the owner of each
+Subdirectories are preserved. When preparing a copy, pez reports how many
+entries it excluded inside these four directories. A symlink counts as one
+entry and is never followed. Check for required data or scripts before
+proceeding. Files elsewhere in the repository are outside this scan.
+Excluded files are absent from the lockfile and cannot be restored by pez.
+
+The lockfile records the owner of each
 destination, even if the file is currently missing. A fresh install needs a
 free path. A reinstall can replace a regular file owned by that same plugin
 if the file matches the recorded checksum.

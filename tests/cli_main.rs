@@ -1326,6 +1326,42 @@ fn cli_distinguishes_local_plugins_with_the_same_directory_name() {
 }
 
 #[test]
+fn cli_reports_excluded_plugin_files_without_copying_or_naming_them() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = make_local_plugin(root, "demo");
+    let dir = source.join("functions/assets");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("PRIVATE.json"), "SECRET").unwrap();
+    fs::write(dir.join("helper.fish"), "true").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/does/not/exist", source.join("themes")).unwrap();
+    let fish = root.join("fish");
+    let path = source.to_str().unwrap();
+    for args in [
+        &["install", path, "--dry-run", "--format", "json"][..],
+        &["install", path, "--json"],
+    ] {
+        let output = run_pez(args, root, &root.join("data"), &fish);
+        assert_success(&output, "check excluded files");
+        parse_json_stdout(&output);
+        let diagnostic = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            diagnostic.contains("local/demo")
+                && diagnostic.contains(if cfg!(unix) { "links (2)" } else { "links (1)" }),
+            "{diagnostic}"
+        );
+        let text = output_text(&output);
+        assert!(!text.contains("PRIVATE") && !text.contains("SECRET"));
+    }
+    assert!(fish.join("functions/assets/helper.fish").is_file());
+    assert!(!fish.join("functions/assets/PRIVATE.json").exists());
+    assert!(!fish.join("themes").is_symlink());
+    let lock = fs::read_to_string(root.join("pez-lock.toml")).unwrap();
+    assert!(lock.contains("helper.fish") && !lock.contains("PRIVATE"));
+}
+
+#[test]
 fn cli_install_local_plugin_copies_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();
