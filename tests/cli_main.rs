@@ -1148,6 +1148,11 @@ fn cli_preserves_case_aliases_owned_by_another_plugin() {
         duplicate["status"],
         if insensitive { "error" } else { "ok" }
     );
+    let focused = run(&["doctor", "--plugin", "local/plugin"]);
+    assert_eq!(
+        output_text(&focused).contains("conflicting destinations"),
+        insensitive
+    );
     let verify = run(&["verify"]);
     assert_eq!(
         output_text(&verify).contains("Duplicate locked file"),
@@ -5048,6 +5053,13 @@ files = []
         }
         fs::write(root.join("pez.toml"), "plugins = []\n").unwrap();
         fs::write(root.join("pez-lock.toml"), &lock).unwrap();
+        let doctor = run_pez(
+            &["doctor", "--plugin", targets[0]],
+            root,
+            &data,
+            &root.join("fish"),
+        );
+        assert!(output_text(&doctor).contains("overlapping cache paths"));
         let mut args = vec!["uninstall", "--force"];
         args.extend_from_slice(targets);
         let out = run_pez(&args, root, &data, &root.join("fish"));
@@ -5373,6 +5385,141 @@ fn cli_toml_errors_locate_the_problem_without_quoting_private_input() {
         }
         assert_eq!(fs::read_to_string(path).unwrap(), input);
     }
+}
+
+#[test]
+fn cli_doctor_plugin_scopes_drift_caches_and_files_but_keeps_shared_checks() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    fs::write(fish.join("config.fish"), "pez activate fish | source\n").unwrap();
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    let check = |repo: &str| run(&["doctor", "--plugin", repo, "--format", "json", "--strict"]);
+    fs::write(fish.join("functions/b.fish"), "edited").unwrap();
+    fs::rename(data.join("owner/b"), root.join("away")).unwrap();
+    let file = config.join("pez.toml");
+    let mut cfg: toml::Table = fs::read_to_string(&file).unwrap().parse().unwrap();
+    cfg["plugins"].as_array_mut().unwrap().remove(1);
+    fs::write(&file, toml::to_string(&cfg).unwrap()).unwrap();
+    let inventory = fish.join("fisher_records");
+    let record = |name: &str| {
+        let path = fish.join(format!("functions/{name}.fish"));
+        format!(
+            "plugin=x file={}\n",
+            path.display().to_string().replace(' ', "%20")
+        )
+    };
+    fs::write(&inventory, record("b") + &record("missing")).unwrap();
+    let healthy = check("owner/a");
+    assert_success(&healthy, "unrelated failures");
+    let text = output_text(&healthy);
+    assert!(
+        text.contains("owner/a") && !text.contains("owner/b"),
+        "{text}"
+    );
+    assert!(!run(&["doctor", "--strict"]).status.success());
+    let broken = check("owner/b");
+    assert!(!broken.status.success());
+    let text = output_text(&broken);
+    for detail in [
+        "missing: owner/b",
+        "modified:",
+        "listed by both managers",
+        "Unexpected lock entry",
+    ] {
+        assert!(text.contains(detail), "{text}");
+    }
+
+    let path = config.join("pez-lock.toml");
+    let mut lock: toml::Table = fs::read_to_string(&path).unwrap().parse().unwrap();
+    let plugins = lock["plugins"].as_array_mut().unwrap();
+    let shared = plugins
+        .iter()
+        .find(|p| p["repo"].as_str() == Some("owner/a"))
+        .unwrap()["files"][0]
+        .clone();
+    plugins
+        .iter_mut()
+        .find(|p| p["repo"].as_str() == Some("owner/b"))
+        .unwrap()["files"]
+        .as_array_mut()
+        .unwrap()
+        .push(shared);
+    fs::write(&path, toml::to_string(&lock).unwrap()).unwrap();
+    fs::write(&inventory, record("a")).unwrap();
+    let conflict = check("owner/a");
+    assert!(!conflict.status.success());
+    let text = output_text(&conflict);
+    for detail in [
+        "conflicting destinations",
+        "a.fish",
+        "listed by both managers",
+    ] {
+        assert!(text.contains(detail), "{text}");
+    }
+    assert_success(&check("owner/c"), "other owners are independent");
+    fs::write(fish.join("config.fish"), "").unwrap();
+    let global = check("owner/c");
+    assert!(!global.status.success());
+    assert!(
+        parse_json_stdout(&global)
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "activate_configured" && c["status"] != "ok")
+    );
+}
+
+#[test]
+fn cli_doctor_plugin_handles_missing_entries_reports_and_repairs() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    install_local_plugin(root);
+    fs::write(fish.join("config.fish"), "pez activate fish | source\n").unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    let config = root.join("pez.toml");
+    let original = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        format!("{original}\n[[plugins]]\nrepo = \"owner/pending\"\n"),
+    )
+    .unwrap();
+    assert_success(
+        &run(&["doctor", "--plugin", "local/plugin", "--strict"]),
+        "local only",
+    );
+    let pending = run(&["doctor", "--plugin", "owner/pending", "--strict"]);
+    assert!(!pending.status.success());
+    assert!(output_text(&pending).contains("Missing lock entry"));
+    let unknown = run(&["doctor", "--plugin", "owner/unknown", "--report"]);
+    assert!(!unknown.status.success());
+    assert!(!output_text(&unknown).contains("owner/unknown"));
+    assert!(
+        parse_json_stdout(&unknown)["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "plugin" && c["status"] == "error")
+    );
+    let file = fish.join("conf.d/plugin.fish");
+    fs::rename(&file, root.join("missing")).unwrap();
+    let report = run(&["doctor", "--report", "--plugin", "local/plugin", "--strict"]);
+    assert!(!report.status.success());
+    let text = output_text(&report);
+    assert!(
+        text.contains("target_files")
+            && !text.contains("local/plugin")
+            && !text.contains("plugin.fish"),
+        "{text}"
+    );
+    assert_eq!(
+        run(&["doctor", "--plugin", "local/plugin", "--fix", "--apply"])
+            .status
+            .code(),
+        Some(2)
+    );
+    assert!(!file.exists());
 }
 
 #[test]

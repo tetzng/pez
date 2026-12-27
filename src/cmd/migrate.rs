@@ -545,7 +545,7 @@ fn check_ownership() -> anyhow::Result<()> {
         )?;
         anyhow::ensure!(meta.is_file(), "Expected regular fisher_records");
         let contents = fs::read_to_string(records).context("Cannot read fisher_records")?;
-        let issues = crate::fisher::ownership_issues(&contents, &target, lock.as_ref())
+        let issues = crate::fisher::ownership_issues(&contents, &target, lock.as_ref(), false)
             .map_err(|_| anyhow::anyhow!("Cannot safely inspect fisher_records"))?;
         anyhow::ensure!(
             issues.is_empty(),
