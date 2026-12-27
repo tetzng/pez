@@ -7,19 +7,35 @@ else
 fi
 
 if [[ -n "$GITHUB_STEP_SUMMARY" ]]; then
+  check=$1
+  case "$check" in
+    cargo|git|nix) check+=" $2" ;;
+  esac
   {
-    printf '### %s %s failed on %s (exit %s)\n\n' "$1" "$2" "$RUNNER_OS" "$code"
-    case "$1 $2" in
+    printf '### %s failed on %s (exit %s)\n\n' "$check" "$RUNNER_OS" "$code"
+    case "$check" in
       "git diff") echo 'Regenerate the configuration schema and commit the resulting changes.' ;;
+      "cargo run") echo 'Check the xtask build and the schema generator diagnostics.' ;;
       "cargo clippy") echo 'Check the first compiler diagnostic for this feature set.' ;;
       "cargo test") echo 'Check the build diagnostics and failed test names in the step log.' ;;
+      "cargo audit") echo 'Check the advisory ID, affected dependency and fixed versions in the log.' ;;
+      "cargo deny") echo 'Match the reported package and policy to deny.toml.' ;;
+      actionlint) echo 'Check the workflow file and line reported by actionlint.' ;;
+      shellcheck) echo 'Check the script line and ShellCheck rule in the step log.' ;;
+      zizmor) echo 'Review the workflow location and audit rule. Set GH_TOKEN for online checks.' ;;
+      python3) echo 'Check the failing test and traceback in the step log.' ;;
+      "nix flake") echo 'Check the failing system and flake output in the evaluation log.' ;;
+      "nix build") echo 'Run nix log with the failing derivation from the build log.' ;;
     esac
-    printf '\nReproduce from the repository root with %s.\n\n```bash\n' "$(rustc --version)"
-    if [[ "$1" == git ]]; then
+    case "$check" in
+      "cargo "*|"git diff") printf '\nCompiler: %s\n' "$(rustc --version)" ;;
+    esac
+    printf '\nReproduce from the repository root.\n\n```bash\n'
+    if [[ "$check" == "git diff" ]]; then
       echo 'cargo run --locked -p xtask -- gen-config-schema'
     fi
-    printf '%q ' "$@"
-    printf '\n```\n'
+    printf -v command '%q ' "$@"
+    printf '%s\n```\n' "${command% }"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 exit "$code"
