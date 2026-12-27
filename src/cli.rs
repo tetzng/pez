@@ -173,6 +173,14 @@ pub(crate) enum Commands {
 
 #[derive(Args, Debug)]
 pub(crate) struct ConflictsArgs {
+    #[arg(
+        long,
+        value_name = "PATH",
+        conflicts_with_all = ["format", "strict"],
+        help = "Show local changes for one shared file (may reveal sensitive text)"
+    )]
+    pub(crate) diff: Option<std::path::PathBuf>,
+
     #[arg(long, help = "Fail after reporting conflicts or incomplete checks")]
     pub(crate) strict: bool,
 

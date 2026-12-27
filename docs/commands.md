@@ -753,11 +753,33 @@ The [static scan limits](#why) apply. A missing installed file retains its
 path claim but contributes no declarations. Repositories with ambiguous
 ownership, unreadable scripts, potentially dynamic definitions, unavailable
 or changed sources, or remotes without lock entries appear in `unchecked`.
-The same applies to
-`fisher` when a plugin list has no inventory or the records are incomplete,
-unsafe or outside the target. Review [Fisher ownership](migrate-from-fisher.md)
+The same applies to `fisher` when a plugin list has no inventory or the
+records are incomplete, unsafe or outside the target.
+Review [Fisher ownership](migrate-from-fisher.md)
 before removing either manager. `--strict` exits unsuccessfully after
 printing the report if any of the three lists has entries.
+
+### Compare a shared file
+
+```fish
+pez conflicts --diff functions/fish_prompt.fish
+```
+
+Choose one `shared` path from the report, relative to the fish target or
+absolute inside it. The comparison uses the verified installed copy as its
+baseline. If the target file is absent, the first local candidate in
+repository and path order is the baseline. Each remaining local candidate
+is compared with it. Identical copies still compete for the path.
+
+Only regular UTF-8 text files up to 1 MiB without NUL bytes are eligible.
+The comparison requires at least two available copies. A symlink, a
+conflicting directory, a Fisher claim or an existing file without a single
+verified owner blocks the comparison. No remote sources are fetched.
+
+**Changed lines can contain secrets.** Use a private terminal and review
+the output before sharing it. The comparison omits surrounding lines and
+escapes terminal control characters. The default report and JSON omit
+file contents. `--diff` cannot be combined with `--strict` or `--format`.
 
 ## why
 
