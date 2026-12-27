@@ -11,3 +11,4 @@ pub mod status;
 pub mod uninstall;
 pub mod upgrade;
 pub mod verify;
+pub mod why;

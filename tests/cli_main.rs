@@ -1179,6 +1179,80 @@ fn cli_preserves_case_aliases_owned_by_another_plugin() {
 }
 
 #[test]
+fn cli_why_file_reports_every_recorded_owner_without_writing() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    install_local_plugin(root);
+    let lock = root.join("pez-lock.toml");
+    let dest = fish.join("conf.d/plugin.fish");
+    let run = |file: &str| {
+        let mut cmd = pez_command();
+        apply_test_env(&mut cmd, root, &root.join("absent-data"), &fish);
+        cmd.env("PEZ_HISTORY", "1")
+            .args(["why", "--file", file, "--format", "json"])
+            .output()
+            .unwrap()
+    };
+    let found = run(dest.to_str().unwrap());
+    assert_success(&found, "absolute lookup");
+    let expected = parse_json_stdout(&found);
+    assert_eq!(expected["matches"][0]["repo"], "local/plugin");
+    assert_eq!(expected["matches"][0]["status"], "verified");
+    assert_eq!(expected["matches"][0]["commit"], "local");
+    assert_eq!(expected, parse_json_stdout(&run("./conf.d/plugin.fish")));
+    assert_eq!(
+        run("conf.d/PLUGIN.fish").status.success(),
+        fish.join("conf.d/PLUGIN.fish").exists()
+    );
+
+    let mut state: toml::Value = toml::from_str(&fs::read_to_string(&lock).unwrap()).unwrap();
+    let mut extra = state["plugins"][0].clone();
+    extra["repo"] = "another/owner".into();
+    extra["source"] = "https://SECRET@example.org/another/owner".into();
+    extra["commit_sha"] = "SECRET".into();
+    state["plugins"].as_array_mut().unwrap().push(extra);
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    let initial = fs::read(&lock).unwrap();
+    fs::write(&dest, "SECRET edited contents").unwrap();
+    let out = run("conf.d/plugin.fish");
+    assert_success(&out, "shared owner");
+    assert!(!output_text(&out).contains("SECRET"));
+    let owners = parse_json_stdout(&out);
+    assert_eq!(owners["matches"].as_array().unwrap().len(), 2);
+    assert_eq!(owners["matches"][0]["repo"], "another/owner");
+    assert_eq!(owners["matches"][1]["status"], "modified");
+    fs::remove_file(&dest).unwrap();
+    let missing = run("conf.d/plugin.fish");
+    assert_eq!(
+        parse_json_stdout(&missing)["matches"][0]["status"],
+        "missing"
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(&lock, &dest).unwrap();
+        let out = run("conf.d/plugin.fish");
+        assert_eq!(parse_json_stdout(&out)["matches"][0]["status"], "unsafe");
+    }
+    let unknown = run("functions/untracked.fish");
+    assert!(!unknown.status.success());
+    assert_eq!(
+        parse_json_stdout(&unknown)["matches"],
+        serde_json::json!([])
+    );
+    for path in [
+        "../fish/conf.d/plugin.fish",
+        "conf.d/../conf.d/plugin.fish",
+        lock.to_str().unwrap(),
+    ] {
+        let out = run(path);
+        assert!(!out.status.success() && out.stdout.is_empty());
+    }
+    assert_eq!(fs::read(lock).unwrap(), initial);
+    assert!(!root.join("absent-data").exists());
+}
+
+#[test]
 fn cli_install_respects_lock_ownership_of_missing_files() {
     let temp = tempdir().unwrap();
     let root = temp.path();

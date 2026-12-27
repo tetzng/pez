@@ -265,6 +265,40 @@ impl PathCase {
         None
     }
 
+    pub(crate) fn target_key(
+        self,
+        root: &path::Path,
+        input: &path::Path,
+    ) -> anyhow::Result<path::PathBuf> {
+        anyhow::ensure!(
+            !input.components().any(|c| c == path::Component::ParentDir),
+            "Parent components are not allowed"
+        );
+        let key = self.key(input);
+        let relative = if input.is_absolute() {
+            key.strip_prefix(self.key(&path::absolute(root)?))
+                .context("Path is outside the fish target")?
+        } else {
+            &key
+        };
+        let mut components = relative
+            .components()
+            .filter(|c| *c != path::Component::CurDir);
+        let Some(path::Component::Normal(dir)) = components.next() else {
+            anyhow::bail!("Expected a file inside the fish target");
+        };
+        anyhow::ensure!(
+            dir.to_str()
+                .is_some_and(|s| s.parse::<crate::models::TargetDir>().is_ok())
+                && matches!(components.next(), Some(path::Component::Normal(_))),
+            "Expected a file in functions, completions, conf.d or themes"
+        );
+        Ok(relative
+            .components()
+            .filter(|c| *c != path::Component::CurDir)
+            .collect())
+    }
+
     pub(crate) fn key(self, path: &path::Path) -> path::PathBuf {
         if self.insensitive {
             path.to_str()
