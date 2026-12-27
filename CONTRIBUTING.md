@@ -44,6 +44,27 @@ schema changes, run `cargo run --locked -p xtask -- gen-config-schema`
 and review the diff in `config.schema.json`. For workflow or tooling changes,
 run the relevant [CI checks](docs/install.md#run-the-security-checks).
 
+## Check representative fish plugins
+
+The optional [lifecycle test](tests/fisher_plugins.py) runs third-party
+fish code. Review the pinned revisions and use a disposable environment.
+The test uses separate temporary homes and a local Node index. These
+isolate fish state but do not sandbox plugin code. Use Python 3.11 or
+later, fish 4.1 or later, Git, curl and fzf.
+
+```sh
+cargo build --locked -p pez
+python3 tests/fisher_plugins.py --fetch
+```
+
+Use `--mirrors DIR` in place of `--fetch` to read local Git repositories
+at `DIR/owner/repo` containing both pinned commits. The test advances a
+temporary branch between two revisions of Tide, fzf.fish, nvm.fish, z and
+autopair.fish. It checks install, upgrade, repeated commands, uninstall,
+fresh shells, event arguments, functions and completions or key bindings.
+The regular activation tests cover local fixtures in CI without fetching
+or running those plugins.
+
 ## Open a pull request
 
 Keep each PR focused on one change. Include the affected commands, the
