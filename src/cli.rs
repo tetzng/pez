@@ -166,6 +166,18 @@ pub(crate) enum Commands {
 
     #[command(about = "Find recorded owners of a fish plugin file")]
     Why(WhyArgs),
+
+    #[command(about = "List file conflicts without fetching plugins or writing files")]
+    Conflicts(ConflictsArgs),
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct ConflictsArgs {
+    #[arg(long, help = "Fail after reporting conflicts or incomplete checks")]
+    pub(crate) strict: bool,
+
+    #[arg(long, value_enum, help = "Print a machine-readable report")]
+    pub(crate) format: Option<ReportFormat>,
 }
 
 #[derive(Args, Debug)]

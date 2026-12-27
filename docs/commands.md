@@ -714,6 +714,38 @@ It prints the normal doctor report afterward. Check any remaining warnings
 with `pez doctor --strict` separately. Use [rollback](#rollback) to undo the
 recorded changes.
 
+## conflicts
+
+```fish
+pez conflicts
+pez conflicts --format json --strict
+```
+
+Check the install target without fetching plugins, running fish or writing
+files. This checks all destinations in `pez-lock.toml` (even missing files)
+and the installable files of local plugins in `pez.toml`. Remote plugins
+use the locked file list. Use [plan](#plan) to review upstream changes and
+[verify](#verify) to check for edits.
+
+The report groups repositories by target path using the target's case
+rules. A path can have several findings.
+
+| Kind | What to check |
+| --- | --- |
+| `shared` | Several file claims, including duplicate lock entries |
+| `directory` | A plugin file blocks a directory another asset needs |
+| `unmanaged` | A local plugin would replace an existing untracked file |
+| `unsafe` | A symlink, inaccessible path or unexpected file type |
+| `fisher` | Fisher records also claim the path or a required directory |
+
+The JSON report contains `conflicts` and `unchecked`. Each conflict includes
+`kind`, `path` and `repos`. An unavailable local source, a changed source or
+a remote without a lock entry appears in `unchecked`. The same applies to
+`fisher` when a plugin list has no inventory or the records are incomplete,
+unsafe or outside the target. Review [Fisher ownership](migrate-from-fisher.md)
+before removing either manager. `--strict` exits unsuccessfully after
+printing the report if either list has entries.
+
 ## why
 
 ```fish
