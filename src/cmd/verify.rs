@@ -45,6 +45,9 @@ pub(crate) fn run(args: &cli::VerifyArgs) -> anyhow::Result<()> {
     }
 
     if !failed && !pending.is_empty() {
+        for plugin in &lock.plugins {
+            plugin.check_source_digest()?;
+        }
         lock.save(&lock_path)?;
         for i in pending {
             checks[i].status = "recorded";

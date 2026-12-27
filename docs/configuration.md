@@ -251,7 +251,18 @@ to `Forge/Team` and `FORGE/team/child`. The cache and fish directories can
 have different case rules. Resolve conflicts before retrying.
 
 Local plugins use `commit_sha = "local"`. They are skipped by `upgrade` and
-excluded from outdated comparisons.
+excluded from outdated comparisons. New local installs also record
+`source_sha256` for the complete set of copied assets. The digest is SHA-256
+of the compact JSON array of `[directory, relative_name, sha256]` rows sorted
+lexicographically. Nested names use `/` as the separator. It covers names and
+copied bytes, independently of traversal order and the absolute source path.
+Files outside the [copy rules](#copy-rules), such as a README, are excluded.
+
+`pez lock --check` compares this digest with the recorded file entries.
+Use `pez install --offline --dry-run` to compare the actual source files and
+review any restore plan. Older entries without the digest still use their
+individual checksums. A normal reinstall records the digest. Migration and
+checksum enrollment never infer source provenance from installed files.
 
 ## Copy Rules
 

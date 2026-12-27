@@ -37,6 +37,13 @@ pub(crate) fn parse(path: &path::Path, content: &str) -> anyhow::Result<LockFile
     Ok(lock_file)
 }
 
+fn valid_sha256(hash: &str) -> bool {
+    hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
 impl LockFile {
     pub(crate) fn index(&self) -> anyhow::Result<std::collections::HashMap<String, &Plugin>> {
         let case = crate::utils::load_fish_config_dir()
@@ -98,13 +105,17 @@ impl LockFile {
             anyhow::bail!("Unsupported lockfile version {}", self.version);
         }
         for plugin in &self.plugins {
+            if let Some(hash) = &plugin.metadata.source_sha256 {
+                anyhow::ensure!(
+                    valid_sha256(hash),
+                    "Invalid source SHA-256 for {}",
+                    plugin.repo
+                );
+            }
             for file in &plugin.files {
                 file.validate_name()?;
                 if let Some(hash) = &file.sha256
-                    && (hash.len() != 64
-                        || !hash
-                            .bytes()
-                            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
+                    && !valid_sha256(hash)
                 {
                     anyhow::bail!("Invalid SHA-256 for {}", file.name);
                 }
@@ -296,6 +307,8 @@ pub(crate) struct Plugin {
 pub(crate) struct PluginMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) pinned_from: Option<crate::resolver::RefKind>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_sha256: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -332,6 +345,31 @@ pub(crate) fn copy_and_hash(
 }
 
 impl Plugin {
+    pub(crate) fn asset_digest(&self) -> anyhow::Result<String> {
+        let mut entries = Vec::with_capacity(self.files.len());
+        for file in &self.files {
+            let name = file.name.replace(path::MAIN_SEPARATOR, "/");
+            let hash = file
+                .sha256
+                .as_deref()
+                .ok_or_else(|| anyhow!("Missing checksum for {}", self.repo))?;
+            entries.push((file.dir.as_str(), name, hash));
+        }
+        entries.sort_unstable();
+        copy_and_hash(serde_json::to_vec(&entries)?.as_slice(), io::sink())
+    }
+
+    pub(crate) fn check_source_digest(&self) -> anyhow::Result<()> {
+        if let Some(expected) = &self.metadata.source_sha256 {
+            anyhow::ensure!(
+                self.asset_digest()? == *expected,
+                "Source digest mismatch for {}",
+                self.repo
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn check_target(
         &self,
         target: &crate::models::ResolvedInstallTarget,
@@ -347,7 +385,7 @@ impl Plugin {
                 sha == "local" && self.selector.is_none(),
                 "Invalid local lock entry for {repo}"
             );
-            return Ok(());
+            return self.check_source_digest();
         }
         anyhow::ensure!(
             sha.len() == 40 && git2::Oid::from_str(sha).is_ok_and(|id| !id.is_zero()),
