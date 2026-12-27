@@ -826,6 +826,38 @@ a required cache is missing or a revision cannot be resolved. It names the
 failed comparison on standard error and leaves standard output empty. It
 never substitutes the default branch for an explicit branch, tag or commit.
 
+## info
+
+```sh
+pez info owner/repo
+pez info gitlab.com/owner/repo --format json
+pez info local/my-plugin
+```
+
+Pass an installed ID from `pez list`. The report shows the name, source,
+recorded revision and target directory. It describes the files in
+`pez-lock.toml` and checks their current status. It works offline, even if
+`pez.toml`, the Git checkout or the original local directory is missing.
+
+Use `--format json` to read one object. The report includes these fields.
+
+- `repo`, `name` and `source` identify the plugin. Unsafe Git URLs appear as
+  `[redacted]`. Local paths and repository names can still be private.
+- `selector` is the recorded tracking policy, such as `tag:v2` or
+  `origin/HEAD`. `pinned_from` gives the policy saved by `pez pin`.
+  Unrecorded policies are `null`. Use [status](#status) to compare the
+  installed plugin with your current configuration.
+- `commit` is the recorded Git ID, `local` for a local copy, or `null`
+  for an unrecognized revision. `source_sha256` is the recorded local
+  asset digest when available.
+- `description` summarizes recorded files by type. pez does not fetch
+  repository descriptions or run plugin code.
+- `files` lists paths relative to `target_dir`, sorted by path. Each
+  `status` is `verified`, `missing`, `modified`, `unverified` or `unsafe`.
+
+An unknown ID or invalid lockfile stops the command. File problems appear
+in the report. Use [verify](#verify) when they should cause a nonzero exit.
+
 ## outdated
 
 ```sh
@@ -1189,7 +1221,8 @@ printf "owner/a\n" | pez files --from uninstall -- --stdin
 pez completions fish > ~/.config/fish/completions/pez.fish
 ```
 
-Generates fish completions. Other shells are not supported.
+Generates fish completions. The `info`, `pin`, `unpin`, `uninstall` and
+`upgrade` commands offer installed plugin IDs from `pez list`.
 
 ## activate
 

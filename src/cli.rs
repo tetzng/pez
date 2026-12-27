@@ -204,6 +204,13 @@ pub(crate) enum Commands {
     /// List installed fish plugins
     List(ListArgs),
 
+    #[command(about = "Show the recorded source, revision and files of an installed plugin")]
+    Info {
+        repo: PluginRepo,
+        #[arg(long, value_enum)]
+        format: Option<ReportFormat>,
+    },
+
     #[command(about = "Check installed plugins for updates and explain incomplete checks")]
     Outdated {
         #[arg(long, value_enum)]

@@ -4,6 +4,7 @@ pub mod conflicts;
 mod definitions;
 pub mod doctor;
 pub mod files;
+pub mod info;
 pub mod init;
 pub mod install;
 pub mod list;

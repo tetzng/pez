@@ -72,6 +72,7 @@ pub(crate) fn acquire(command: &Commands) -> Result<Vec<File>> {
         | Commands::List(_)
         | Commands::Why(_)
         | Commands::Conflicts(_)
+        | Commands::Info { .. }
         | Commands::Themes { .. }
         | Commands::Files(_)
         | Commands::Status(_)
