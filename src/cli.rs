@@ -131,6 +131,9 @@ pub(crate) enum Commands {
     #[command(about = "Review proposed plugin files before an upgrade or install")]
     Diff(DiffArgs),
 
+    #[command(about = "Pin an installed Git plugin to its verified revision")]
+    Pin(PinArgs),
+
     /// Upgrade installed fish plugin(s)
     Upgrade(UpgradeArgs),
 
@@ -304,6 +307,14 @@ pub(crate) struct UpgradeArgs {
 
     /// Repo in the format `owner/repo` or `host/owner/repo`
     pub(crate) plugins: Option<Vec<crate::models::PluginRepo>>,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct PinArgs {
+    pub(crate) repo: PluginRepo,
+
+    #[arg(long, help = "Check and show the revision without writing")]
+    pub(crate) dry_run: bool,
 }
 
 #[derive(Args, Debug)]

@@ -393,6 +393,7 @@ mod tests {
                     source: "https://example.com/owner/used-repo".to_string(),
                     commit_sha: "sha".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![PluginFile {
                         sha256: Some(crate::tests_support::env::checksum(b"")),
                         dir: TargetDir::Functions,
@@ -409,6 +410,7 @@ mod tests {
                     source: "https://example.com/owner/unused-repo".to_string(),
                     commit_sha: "sha".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![PluginFile {
                         sha256: Some(crate::tests_support::env::checksum(b"")),
                         dir: TargetDir::Functions,

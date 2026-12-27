@@ -3817,6 +3817,68 @@ fn cli_lists_remote_plugins_without_a_matching_full_pin_offline() {
 }
 
 #[test]
+fn cli_pin_records_the_reviewed_revision_and_preserves_installed_bytes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let origin = root.join("owner/plugin");
+    let commit = commit_plugin(&origin, "installed");
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let url = url::Url::from_file_path(&origin).unwrap();
+    let spec = format!(
+        "# keep\n[[plugins]]\nname = 'demo'\nurl = '{url}'\nbranch = 'main' # track this\n"
+    );
+    fs::write(&config, &spec).unwrap();
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    assert_success(&run(&["install"]), "install");
+    let file = fish.join("functions/plugin.fish");
+    let before = fs::read(&lock).unwrap();
+    let pin = || run(&["pin", "owner/plugin"]);
+    fs::rename(&origin, root.join("offline")).unwrap();
+    let plan = run(&["pin", "--dry-run", "owner/plugin"]);
+    assert_success(&plan, "preview");
+    assert!(output_text(&plan).contains(&commit));
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_eq!(fs::read_to_string(&config).unwrap(), spec);
+    fs::write(&file, "edited").unwrap();
+    assert!(!pin().status.success());
+    fs::write(&file, "installed").unwrap();
+    let original = fs::metadata(&lock).unwrap().permissions();
+    let mut readonly = original.clone();
+    readonly.set_readonly(true);
+    fs::set_permissions(&lock, readonly).unwrap();
+    let failed = pin();
+    fs::set_permissions(&lock, original).unwrap();
+    assert!(!failed.status.success());
+    assert_eq!(fs::read_to_string(&config).unwrap(), spec);
+    assert_eq!(fs::read(&lock).unwrap(), before);
+    assert_success(&pin(), "pin");
+    let pinned = fs::read_to_string(&config).unwrap();
+    assert!(
+        pinned.contains(&commit)
+            && pinned.contains("# track this")
+            && pinned.contains("name = 'demo'"),
+        "{pinned}"
+    );
+    let saved = fs::read(&lock).unwrap();
+    let entry = &read_plugins(&lock)[0];
+    assert_eq!(entry["selector"]["commit"].as_str(), Some(commit.as_str()));
+    assert_eq!(entry["pinned_from"]["branch"].as_str(), Some("main"));
+    assert_success(&pin(), "repeat pin");
+    assert_success(&run(&["lock", "--check"]), "lock");
+    assert_success(&run(&["upgrade"]), "offline upgrade");
+    assert_eq!(fs::read(&lock).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&file).unwrap(), "installed");
+    assert!(run(&["list", "--filter", "unpinned"]).stdout.is_empty());
+    fs::write(&config, &spec).unwrap();
+    assert!(!pin().status.success());
+    assert_eq!(fs::read(&lock).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&config).unwrap(), spec);
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();

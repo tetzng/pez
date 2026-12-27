@@ -284,7 +284,15 @@ pub(crate) struct Plugin {
     pub(crate) commit_sha: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) selector: Option<crate::resolver::RefKind>,
+    #[serde(flatten)]
+    pub(crate) metadata: PluginMetadata,
     pub(crate) files: Vec<PluginFile>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Default)]
+pub(crate) struct PluginMetadata {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pinned_from: Option<crate::resolver::RefKind>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -466,6 +474,7 @@ mod tests {
             source: source.to_string(),
             commit_sha: "deadbeef".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         }
     }
@@ -534,6 +543,7 @@ mod tests {
                     source: "https://example.com/owner/alpha".to_string(),
                     commit_sha: "old".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![],
                 },
                 Plugin {
@@ -542,6 +552,7 @@ mod tests {
                     source: "https://example.com/owner/beta".to_string(),
                     commit_sha: "stable".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![],
                 },
             ],
@@ -553,6 +564,7 @@ mod tests {
             source: "https://example.com/owner/alpha".to_string(),
             commit_sha: "new".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         let new_plugin = Plugin {
@@ -561,6 +573,7 @@ mod tests {
             source: "https://example.com/owner/gamma".to_string(),
             commit_sha: "fresh".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
 
@@ -598,6 +611,7 @@ mod tests {
                 source: "https://example.com/owner/alpha".to_string(),
                 commit_sha: "deadbeef".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![],
             }],
         };
@@ -614,6 +628,7 @@ mod tests {
             source: "https://example.com/owner/repo".to_string(),
             commit_sha: "deadbeef".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         assert_eq!(named.get_name(), "custom");
@@ -624,6 +639,7 @@ mod tests {
             source: "https://example.com/owner/repo".to_string(),
             commit_sha: "deadbeef".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         assert_eq!(unnamed.get_name(), "repo");

@@ -183,6 +183,7 @@ impl Upgrade<'_> {
             source: self.installed.source.clone(),
             commit_sha: self.commit.clone(),
             selector: Some(self.selector.clone()),
+            metadata: Default::default(),
             files: vec![],
         }
     }
@@ -302,6 +303,7 @@ fn apply_upgrade(
             .find(|p| p.repo == installed.repo)
             .context("Missing lock entry during selector update")?;
         entry.selector = Some(selector);
+        entry.metadata.pinned_from = None;
         next.save(lock_path)?;
         *lock_file = next;
         return Ok(());
@@ -586,6 +588,7 @@ mod tests {
                     source: source.clone(),
                     commit_sha: first.clone(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![
                         PluginFile {
                             sha256: Some(crate::tests_support::env::checksum(b"")),
@@ -677,6 +680,7 @@ mod tests {
                 source: source.clone(),
                 commit_sha: commit_oid.to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::Functions,
@@ -946,6 +950,7 @@ mod tests {
             source: "https://example.com/owner/conflict".into(),
             commit_sha: fixture.first_commit.clone(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         });
         fixture.env.setup_lock_file(lock);

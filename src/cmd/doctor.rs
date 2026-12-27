@@ -616,6 +616,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,
@@ -715,6 +716,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::Themes,
@@ -805,6 +807,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,
