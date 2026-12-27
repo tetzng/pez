@@ -56,9 +56,11 @@ pub(super) struct Mirror {
 }
 
 pub(super) fn download(source: &str) -> Result<Option<Mirror>> {
-    let Some(limit) = limit()? else {
+    let limit = limit()?;
+    let transport = super::auth::transport(source)?;
+    if limit.is_none() && transport.is_none() {
         return Ok(None);
-    };
+    }
     crate::models::check_remote_url(source)?;
     let mut builder = tempfile::Builder::new();
     builder.prefix("pez-transfer-");
@@ -71,16 +73,31 @@ pub(super) fn download(source: &str) -> Result<Option<Mirror>> {
     let url = url::Url::from_directory_path(temp.path().join(DIRECTORY))
         .map_err(|_| anyhow::anyhow!("Cannot locate temporary Git directory"))?;
     let start = Instant::now();
-    let worker = Command::new(std::env::current_exe()?)
-        .arg(WORKER)
-        .env(SOURCE, source)
-        .env("TOKIO_WORKER_THREADS", "1")
+    let mut command = if let Some(mut git) = transport {
+        git.arg(DIRECTORY);
+        git
+    } else {
+        let mut worker = Command::new(std::env::current_exe()?);
+        worker
+            .arg(WORKER)
+            .env(SOURCE, source)
+            .env("TOKIO_WORKER_THREADS", "1");
+        worker
+    };
+    let mut worker = command
         .current_dir(temp.path())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .spawn()
         .context("Cannot start Git transfer")?;
-    wait(worker, start, limit)?;
+    if let Some(limit) = limit {
+        wait(worker, start, limit)?;
+    } else {
+        ensure!(
+            worker.wait()?.success(),
+            "System Git transfer failed. Check access with Git"
+        );
+    }
     Ok(Some(Mirror { _temp: temp, url }))
 }
 

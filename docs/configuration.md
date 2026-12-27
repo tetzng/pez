@@ -451,6 +451,7 @@ Restart fish after updating pez to load the current wrapper.
 | `PEZ_SUPPRESS_EMIT` | Used internally by the fish wrapper to suppress duplicate events. |
 | `PEZ_JOBS` | Default parallel job count when `--jobs` is not set. |
 | `PEZ_GIT_TIMEOUT_SECONDS` | Socket connection and I/O timeout in whole seconds. Defaults to 30. |
+| `PEZ_GIT_AUTH_HOST` | Opt in to [system Git authentication](#private-git-repositories) for one exact hostname. |
 | `PEZ_GIT_RETRIES` | Extra attempts per interrupted clone or fetch, from 0 to 5. Defaults to 1. |
 | `PEZ_GIT_DEADLINE_SECONDS` | Optional overall time limit per remote transfer, including retries. |
 | `RUST_LOG` | Override `-v` log filtering unless `--quiet` is set. |
@@ -477,6 +478,37 @@ Modern pez releases keep `pez.toml` and `pez-lock.toml` under the config
 precedence even when `PEZ_TARGET_DIR` is set. If older local state lives only
 under `PEZ_TARGET_DIR`, move it to `PEZ_CONFIG_DIR` or set `PEZ_CONFIG_DIR` to
 that location before running pez.
+
+## Private Git repositories
+
+By default pez uses libgit2. To use your configured Git credential
+helper for HTTPS or OpenSSH for SSH, opt in for one trusted host and
+one command. First confirm access to the same repository with Git.
+
+```fish
+git ls-remote git@github.com:owner/private.git HEAD
+PEZ_GIT_AUTH_HOST=github.com pez install git@github.com:owner/private.git --dry-run
+```
+
+After reviewing the preview, repeat without `--dry-run`. Set the variable
+again for commands that fetch the repository. Use a hostname without
+a scheme or port. The selection applies to **every** matching source
+in that invocation. Only `https://HOST/...`, `git@HOST:...` and
+`ssh://git@HOST/...` match. Other hosts keep the default transport.
+Never put tokens in a plugin URL, `pez.toml` or this variable.
+
+Use trusted system Git and SSH configurations, including any URL
+rewrites and credential helpers. pez requests a temporary bare clone,
+disables Git terminal prompts and HTTP redirects, and suppresses Git
+output. Helpers can still use their own UI. SSH runs in batch mode
+with strict host key checking and forwarding disabled. Verify new
+host keys independently before trusting them. Do not rely on a
+custom `GIT_SSH_COMMAND` in this mode.
+
+Each transfer needs space for a fresh clone. The overall deadline
+below applies to the Git process. libgit2 retry and socket settings
+do not govern system Git or its helpers. If access fails, check the
+remote with Git directly. The existing cache is left in place.
 
 ## Git timeouts
 

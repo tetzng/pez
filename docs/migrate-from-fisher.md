@@ -167,7 +167,9 @@ Check their installed filenames for conflicts too.
 
 Fisher can download archives with credentials from `.netrc`. A successful
 Fisher download does not establish Git access for pez. Confirm private
-access in an isolated setup before switching. Keep credentials out of URLs,
+access in an isolated setup before switching. For SSH or a Git credential
+helper, [opt in for the host](configuration.md#private-git-repositories).
+Keep credentials out of URLs,
 `fish_plugins`, config files and diagnostic reports.
 
 ## Command Mapping

@@ -1,3 +1,4 @@
+mod auth;
 pub(crate) mod deadline;
 
 use crate::resolver::Selection;
@@ -77,8 +78,6 @@ pub(crate) fn clone_repository(
 
 fn setup_remote_callbacks() -> RemoteCallbacks<'static> {
     let mut callbacks = RemoteCallbacks::new();
-    // Use libgit2's default credential negotiation which covers HTTPS, SSH agent,
-    // and other common flows. This matches the behavior used in clone_repository.
     callbacks.credentials(|_, _, _| Cred::default());
     #[cfg(test)]
     CALLBACKS_CONFIGURED.fetch_add(1, Ordering::SeqCst);
