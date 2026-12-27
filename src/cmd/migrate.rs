@@ -31,6 +31,30 @@ impl MigratedEntry {
     }
 }
 
+fn is_github(target: &ResolvedInstallTarget) -> bool {
+    !target.is_local
+        && !target.source.starts_with("file:")
+        && target
+            .plugin_repo
+            .host
+            .as_deref()
+            .is_none_or(|host| host.eq_ignore_ascii_case("github.com"))
+}
+
+fn same_plugin(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> bool {
+    let (left, right) = (&a.plugin_repo, &b.plugin_repo);
+    left == right
+        || (is_github(a)
+            && is_github(b)
+            && left.owner.eq_ignore_ascii_case(&right.owner)
+            && left.repo.eq_ignore_ascii_case(&right.repo))
+}
+
+fn conflicting_paths(a: &ResolvedInstallTarget, b: &ResolvedInstallTarget) -> bool {
+    (a.is_local || b.is_local || a.source.starts_with("file:") || b.source.starts_with("file:"))
+        && a.source != b.source
+}
+
 fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, &'static str> {
     if raw.ends_with('@') {
         return Err("empty ref. Supply a ref or remove the trailing @");
@@ -42,6 +66,31 @@ fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, 
             raw.split_once("://")
                 .and_then(|(_, rest)| rest.split_once('/'))
         });
+    if crate::git::is_local_source(raw) {
+        if std::path::Path::new(raw)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.contains(' '))
+        {
+            return Err(
+                "local directory name contains spaces. Use a distinct plugin directory name without spaces",
+            );
+        }
+    } else {
+        let path = url_path.map_or(raw, |(_, path)| path);
+        let base = path.split('@').next().unwrap_or_default();
+        if base.contains("//") {
+            return Err("subdirectory source. Review the plugin directory separately");
+        }
+        if url_path.is_none() {
+            if base.starts_with("git.sr.ht/~") {
+                return Err("SourceHut shorthand. Check the Git URL and configure it manually");
+            }
+            if base.split('/').count() > 3 {
+                return Err("nested namespace. Review the full Git URL before importing");
+            }
+        }
+    }
     if url_path.is_some_and(|(_, path)| path.contains('@')) {
         return Err("URL with a ref. Set the selector separately in pez.toml");
     }
@@ -65,7 +114,13 @@ fn parse_entry(line: usize, raw: &str, ssh_urls: bool) -> Result<MigratedEntry, 
     let resolved = InstallTarget::from_raw(raw)
         .resolve()
         .map_err(|_| "invalid source or ref. Check the path, repository or credential-free URL")?;
-    if resolved.plugin_repo.owner == "jorgebucaran" && resolved.plugin_repo.repo == "fisher" {
+    if is_github(&resolved)
+        && resolved
+            .plugin_repo
+            .owner
+            .eq_ignore_ascii_case("jorgebucaran")
+        && resolved.plugin_repo.repo.eq_ignore_ascii_case("fisher")
+    {
         return Err("fisher manages plugins and is not imported");
     }
     let entry = MigratedEntry::new(line, raw.to_owned(), resolved);
@@ -97,8 +152,14 @@ impl MigrationInput {
                     if let Some(old) = input
                         .entries
                         .iter_mut()
-                        .find(|old| old.resolved.plugin_repo == entry.resolved.plugin_repo)
+                        .find(|old| same_plugin(&old.resolved, &entry.resolved))
                     {
+                        if conflicting_paths(&old.resolved, &entry.resolved) {
+                            anyhow::bail!(
+                                "Conflicting local sources on lines {} and {number}. Give each plugin a distinct directory name",
+                                old.line
+                            );
+                        }
                         input.skipped.insert(
                             old.line,
                             format!("superseded by line {number} for the same plugin"),
@@ -347,10 +408,19 @@ pub(crate) async fn run(args: &MigrateArgs) -> anyhow::Result<()> {
 
     for entry in &input.entries {
         if let Some(existing) = after.iter_mut().find(|spec| {
-            spec.get_plugin_repo()
-                .is_ok_and(|repo| repo == entry.resolved.plugin_repo)
+            spec.to_resolved()
+                .is_ok_and(|target| same_plugin(&target, &entry.resolved))
         }) {
-            if !should_update_existing(existing, &entry.spec) {
+            let previous = existing.to_resolved()?;
+            if conflicting_paths(&previous, &entry.resolved) {
+                anyhow::bail!(
+                    "Conflicting local source on line {}. Check the path in pez.toml and use distinct directory names",
+                    entry.line
+                );
+            }
+            if previous.plugin_repo != entry.resolved.plugin_repo
+                || !should_update_existing(existing, &entry.spec)
+            {
                 let reason = if existing.source == entry.spec.source {
                     "already configured"
                 } else {

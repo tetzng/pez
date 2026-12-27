@@ -107,8 +107,13 @@ before restoring anything.
 
 - Check the location of `fish_plugins`. In pez 0.7.0 `PEZ_TARGET_DIR` also
   changes where migration looks for this file.
-- Blank lines, comments and `jorgebucaran/fisher` are skipped. Check for
-  case variants of Fisher itself and duplicate repository or local names.
+- Migration skips blank lines, comments and the GitHub repository
+  `jorgebucaran/fisher` in any letter case. For duplicate GitHub entries,
+  review the final spelling and selector. A merge keeps an existing
+  differently spelled entry in `pez.toml`.
+- Use distinct local directory names without spaces. Two paths ending
+  in the same plugin name can refer to different plugins, so migration
+  stops on that conflict. Check relative paths from the working directory.
 - Check every skipped line, including subdirectory sources such as
   `owner/repo//fish`, SourceHut names and nested groups. Never substitute
   the repository root for a requested subdirectory.
