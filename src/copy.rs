@@ -286,6 +286,9 @@ impl CopiedFiles {
                     .clone(),
             );
         }
+        if crate::git::is_local_source(&plugin.source) {
+            plugin.metadata.source_sha256 = Some(plugin.asset_digest()?);
+        }
         Ok(())
     }
 

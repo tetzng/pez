@@ -3993,6 +3993,67 @@ fn cli_lock_migrate_changes_only_the_version_without_trusting_files() {
 }
 
 #[test]
+fn cli_local_digest_covers_installable_paths_and_contents_only() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let fish = root.join("fish");
+    let source = install_local_plugin(root);
+    let lock = root.join("pez-lock.toml");
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), &fish);
+    let digest = || {
+        read_plugins(&lock)[0]["source_sha256"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let first = digest();
+    assert_eq!(first.len(), 64);
+    fs::write(source.join("README.md"), "ignored").unwrap();
+    fs::write(source.join("conf.d/notes.txt"), "ignored").unwrap();
+    let install = || assert_success(&run(&["install", "--force"]), "reinstall");
+    install();
+    assert_eq!(first, digest());
+    let asset = source.join("conf.d/plugin.fish");
+    fs::write(&asset, "updated").unwrap();
+    let preview = run(&["install", "--offline", "--dry-run"]);
+    assert!(!preview.status.success());
+    assert_eq!(first, digest());
+    install();
+    let edited = digest();
+    assert_ne!(first, edited);
+    fs::rename(&asset, source.join("conf.d/renamed.fish")).unwrap();
+    install();
+    let renamed = digest();
+    assert_ne!(edited, renamed);
+    let nested = source.join("functions/nested");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("extra.fish"), "extra").unwrap();
+    install();
+    assert_ne!(renamed, digest());
+    let mut state: toml::Table = fs::read_to_string(&lock).unwrap().parse().unwrap();
+    let files = state["plugins"][0]["files"].as_array_mut().unwrap();
+    assert_eq!(files.len(), 2);
+    files.reverse();
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    assert_success(&run(&["lock", "--check"]), "reordered files");
+    state["plugins"][0]["source_sha256"] = "bad".into();
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    assert!(!run(&["lock", "--check"]).status.success());
+    state["plugins"][0]["source_sha256"] = "0".repeat(64).into();
+    fs::write(&lock, toml::to_string(&state).unwrap()).unwrap();
+    assert!(!run(&["lock", "--check"]).status.success());
+    assert!(!run(&["install", "--offline"]).status.success());
+    state["plugins"][0]
+        .as_table_mut()
+        .unwrap()
+        .remove("source_sha256");
+    let legacy = toml::to_string(&state).unwrap();
+    fs::write(&lock, &legacy).unwrap();
+    assert_success(&run(&["install", "--offline"]), "old per-file lock");
+    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+}
+
+#[test]
 fn cli_status_compares_config_lock_and_installed_files_without_writing() {
     let tmp = tempdir().unwrap();
     let root = tmp.path();
