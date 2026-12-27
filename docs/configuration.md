@@ -153,6 +153,11 @@ Rules:
 
 - `repo = "owner/repo"` resolves to GitHub.
 - `repo = "host/owner/repo"` resolves to `https://host/owner/repo`.
+- Use `repo = "gitlab.com/group/team/plugin"` to keep every group in
+  the ID and cache path. Use the same full ID for later commands.
+  Existing `url` entries keep the shorter ID based on the last two path
+  components. Changing the form does not rename a cache or transfer
+  ownership. Review the existing lock before switching forms.
 - A host and path without a scheme use HTTPS. SCP-style SSH remotes such
   as `git@host:owner/repo.git` retain their SSH syntax across installation
   and config reloads. Migration preserves it unless you request

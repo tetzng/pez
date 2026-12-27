@@ -335,6 +335,7 @@ Accepted CLI targets:
 
 - `owner/repo[@ref]`
 - `host/owner/repo[@ref]`
+- `gitlab.com/group/subgroup/repo[@ref]` with the full namespace
 - Full Git URLs such as `https://example.com/owner/repo.git`
 - Local paths beginning with `/`, `~/`, `./`, or `../`
 

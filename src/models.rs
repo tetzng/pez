@@ -75,8 +75,13 @@ impl From<PluginRepo> for String {
 
 impl PluginRepo {
     pub fn new(host: Option<String>, owner: String, repo: String) -> Result<Self, String> {
-        validate_repo_segment(&owner)
-            .map_err(|e| format!("Invalid owner segment '{owner}': {e}"))?;
+        if owner.contains('/') && host.as_deref() != Some("gitlab.com") {
+            return Err("Nested groups require a gitlab.com repository ID".to_owned());
+        }
+        for segment in owner.split('/') {
+            validate_repo_segment(segment)
+                .map_err(|e| format!("Invalid owner segment '{segment}': {e}"))?;
+        }
         validate_repo_segment(&repo).map_err(|e| format!("Invalid repo segment '{repo}': {e}"))?;
         if let Some(ref host_str) = host {
             validate_host_segment(host_str)
@@ -139,9 +144,9 @@ impl std::str::FromStr for PluginRepo {
         let parts: Vec<&str> = s.split('/').collect();
         match parts.as_slice() {
             [owner, repo] => PluginRepo::new(None, (*owner).to_string(), (*repo).to_string()),
-            [host, owner, repo] => PluginRepo::new(
+            [host, groups @ .., repo] => PluginRepo::new(
                 Some((*host).to_string()),
-                (*owner).to_string(),
+                groups.join("/"),
                 (*repo).to_string(),
             ),
             _ => Err(format!(

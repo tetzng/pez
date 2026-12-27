@@ -3519,7 +3519,7 @@ fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
     )
     .unwrap();
     let list = root.join("fish_plugins");
-    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//fish@v2\ngit.sr.ht/~SECRET/name\ngitlab.com/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
+    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//fish@v2\ngit.sr.ht/~SECRET/name\nforge.example/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
     fs::write(&list, input).unwrap();
     for args in [&["migrate", "--dry-run"][..], &["migrate"]] {
         let out = run(args);
@@ -3553,6 +3553,26 @@ fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
     }
     assert!(!saved.contains("old"));
     assert_eq!(fs::read_to_string(list).unwrap(), input);
+}
+
+#[test]
+fn cli_migrate_preserves_explicit_gitlab_namespaces() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    let input = "gitlab.com/first/team/plugin@branch:stable\ngitlab.com/second/team/plugin\n";
+    fs::write(root.join("fish_plugins"), input).unwrap();
+    assert_success(&run(&["migrate", "--dry-run"]), "preview");
+    let config = root.join("pez.toml");
+    assert!(!config.exists());
+    assert_success(&run(&["migrate"]), "migrate");
+    let saved = fs::read_to_string(&config).unwrap();
+    assert!(saved.contains("gitlab.com/first/team/plugin"), "{saved}");
+    assert!(saved.contains("gitlab.com/second/team/plugin"), "{saved}");
+    assert!(saved.contains("stable"), "{saved}");
+    assert_success(&run(&["config", "validate"]), "validate");
+    assert_success(&run(&["migrate"]), "repeat migration");
+    assert_eq!(fs::read_to_string(config).unwrap(), saved);
 }
 
 #[test]
@@ -5352,6 +5372,51 @@ fn cli_reports_cached_origin_and_head_without_fetching() {
     check("error", "invalid", "invalid");
     fs::remove_dir(&cache).unwrap();
     check("warn", "missing", "missing");
+}
+
+#[test]
+fn cli_nested_gitlab_ids_use_the_full_cache_path_offline() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let source = root.join("team/plugin");
+    let sha = commit_plugin(&source, "test");
+    let url = url::Url::from_file_path(&source).unwrap();
+    let config = root.join("pez.toml");
+    let lock = root.join("pez-lock.toml");
+    let data = root.join("data");
+    let fish = root.join("fish");
+    let run = |args: &[&str]| run_pez(args, root, &data, &fish);
+    fs::write(
+        &config,
+        format!("[[plugins]]\nurl = '{url}'\ncommit = '{sha}'\n"),
+    )
+    .unwrap();
+    assert_success(&run(&["install"]), "seed checkout");
+
+    let id = "gitlab.com/first/team/plugin";
+    let remote = format!("https://{id}");
+    fs::write(
+        &config,
+        format!("[[plugins]]\nrepo = '{id}'\ncommit = '{sha}'\n"),
+    )
+    .unwrap();
+    let mut saved: toml::Value = toml::from_str(&fs::read_to_string(&lock).unwrap()).unwrap();
+    saved["plugins"][0]["repo"] = id.into();
+    saved["plugins"][0]["source"] = remote.clone().into();
+    fs::write(&lock, toml::to_string(&saved).unwrap()).unwrap();
+    let cache = data.join(id);
+    fs::create_dir_all(cache.parent().unwrap()).unwrap();
+    fs::rename(data.join("team/plugin"), &cache).unwrap();
+    git2::Repository::open(&cache)
+        .unwrap()
+        .remote_set_url("origin", &remote)
+        .unwrap();
+    let file = fish.join("functions/plugin.fish");
+    fs::remove_file(&file).unwrap();
+    assert_success(&run(&["install", "--offline"]), "restore");
+    assert!(file.is_file());
+    assert_success(&run(&["uninstall", "--force", id]), "remove");
+    assert!(!file.exists() && !cache.exists());
 }
 
 #[test]

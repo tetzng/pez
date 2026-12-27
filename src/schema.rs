@@ -87,7 +87,7 @@ fn plugin_spec_schema() -> Value {
             "name": { "type": "string" },
             "repo": {
                 "type": "string",
-                "pattern": "^(?:[A-Za-z0-9.-]+/)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+                "pattern": "^(?:[A-Za-z0-9.-]+/|gitlab[.]com/(?:[A-Za-z0-9_.-]*[A-Za-z0-9_-]/)+)?[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
             },
             "url": { "type": "string" },
             "path": {
