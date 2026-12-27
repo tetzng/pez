@@ -51,7 +51,8 @@ pub(in crate::cmd) fn diff(args: &crate::cli::DiffArgs, config: &config::Config)
         plan_entry(&mut entry, &lock, &root, &mut copies)?;
         let mut change = Change::new(repo, "install");
         change.compare(&root, previous, &entry.plugin)?;
-        crate::cmd::upgrade::diff::show(args, &root, entry.source_dir(), previous, change)?;
+        let dir = entry.plugin.repo.asset_root(entry.source_dir())?;
+        crate::cmd::upgrade::diff::show(args, &root, &dir, previous, change)?;
     }
     Ok(())
 }

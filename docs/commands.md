@@ -336,6 +336,7 @@ Accepted CLI targets:
 - `owner/repo[@ref]`
 - `host/owner/repo[@ref]`
 - `gitlab.com/group/subgroup/repo[@ref]` with the full namespace
+- `owner/repo//plugins/fish[@ref]` for a [subdirectory](configuration.md#plugin-subdirectories)
 - Full Git URLs such as `https://example.com/owner/repo.git`
 - Local paths beginning with `/`, `~/`, `./`, or `../`
 

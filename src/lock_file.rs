@@ -127,7 +127,9 @@ impl LockFile {
 
     fn check_unique(&self, plugin: &Plugin, replacing: Option<usize>) -> anyhow::Result<()> {
         if self.plugins.iter().enumerate().any(|(index, p)| {
-            Some(index) != replacing && (p.source == plugin.source || p.name == plugin.name)
+            let same_source =
+                p.source == plugin.source && p.repo.subdirectory() == plugin.repo.subdirectory();
+            Some(index) != replacing && (same_source || p.name == plugin.name)
         }) {
             error!(
                 "Plugin already exists: name={}, source={}",
@@ -623,6 +625,48 @@ mod tests {
         moved.source = "https://elsewhere.example/owner/repo".into();
         assert!(lock.upsert_plugin_by_repo(moved).is_err());
         assert_eq!(toml::to_string(&lock).unwrap(), before);
+    }
+
+    #[test]
+    fn subdirectory_plugins_select_only_their_own_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for (path, name) in [
+            ("functions", "root"),
+            ("plugins/a/functions", "one"),
+            ("plugins/b/functions", "two"),
+        ] {
+            fs::create_dir_all(root.join(path)).unwrap();
+            fs::write(root.join(path).join(format!("{name}.fish")), "true\n").unwrap();
+        }
+        let dest = root.join("destination");
+        let lock = init();
+        let mut plan = crate::copy::CopyPlan::new(&dest, &lock);
+        let mut next = init();
+        for (subdir, name) in [("a", "one"), ("b", "two")] {
+            let id = format!("owner/mono//plugins/{subdir}");
+            let mut plugin = plugin_with("https://github.com/owner/mono", name);
+            plugin.repo = id.parse().unwrap();
+            assert_eq!(plugin.repo.default_remote_source(), plugin.source);
+            assert_eq!(plugin.event_argument(), id);
+            assert_eq!(
+                plugin.repo.cache_path(),
+                path::PathBuf::from(format!("owner/mono+plugins+{subdir}"))
+            );
+            plugin.files = plan.add(root, &plugin).unwrap();
+            assert_eq!(plugin.files.len(), 1);
+            assert_eq!(plugin.files[0].name, format!("{name}.fish"));
+            next.add_plugin(plugin).unwrap();
+        }
+        next.index().unwrap();
+        let mut missing = plugin_with("https://github.com/owner/mono", "missing");
+        missing.repo = "owner/mono//link/a".parse().unwrap();
+        assert!(plan.add(root, &missing).is_err());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("plugins"), root.join("link")).unwrap();
+            assert!(plan.add(root, &missing).is_err());
+        }
     }
 
     #[test]

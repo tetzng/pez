@@ -98,11 +98,33 @@ impl PluginRepo {
     }
 
     pub(crate) fn cache_path(&self) -> std::path::PathBuf {
-        self.as_str().into()
+        let id = self.as_str();
+        match id.split_once("//") {
+            Some((base, path)) => format!("{base}+{}", path.replace('/', "+")).into(),
+            None => id.into(),
+        }
+    }
+
+    pub(crate) fn subdirectory(&self) -> Option<&str> {
+        self.repo.split_once("//").map(|(_, path)| path)
+    }
+
+    pub(crate) fn asset_root(&self, root: &std::path::Path) -> anyhow::Result<std::path::PathBuf> {
+        let Some(path) = self.subdirectory() else {
+            return Ok(root.to_owned());
+        };
+        let dir = root.join(path);
+        crate::utils::check_managed_path(root, &dir)?;
+        anyhow::ensure!(dir.is_dir(), "Missing plugin subdirectory for {self}");
+        Ok(dir)
     }
 
     pub fn owner_repo_path(&self) -> String {
-        format!("{}/{}", self.owner, self.repo)
+        let repo = self
+            .repo
+            .split_once("//")
+            .map_or(self.repo.as_str(), |(base, _)| base);
+        format!("{}/{repo}", self.owner)
     }
 
     pub fn default_remote_source(&self) -> String {
@@ -145,18 +167,30 @@ impl std::str::FromStr for PluginRepo {
             return Err("Plugin repo cannot be empty".to_string());
         }
 
-        let parts: Vec<&str> = s.split('/').collect();
-        match parts.as_slice() {
+        let (base, subdirectory) = s
+            .split_once("//")
+            .map_or((s, None), |(base, path)| (base, Some(path)));
+        let parts: Vec<_> = base.split('/').collect();
+        let mut repo = match parts.as_slice() {
             [owner, repo] => PluginRepo::new(None, (*owner).to_string(), (*repo).to_string()),
             [host, groups @ .., repo] => PluginRepo::new(
                 Some((*host).to_string()),
                 groups.join("/"),
                 (*repo).to_string(),
             ),
-            _ => Err(format!(
-                "Invalid format: {s}. Expected <owner>/<repo> or <host>/<owner>/<repo>"
-            )),
+            _ => Err("Expected <owner>/<repo> or <host>/<owner>/<repo>".to_owned()),
+        }?;
+        if let Some(path) = subdirectory {
+            for part in path.split('/') {
+                validate_repo_segment(part).map_err(|_| "Invalid plugin subdirectory")?;
+                if part.eq_ignore_ascii_case(".git") {
+                    return Err("Invalid plugin subdirectory".to_owned());
+                }
+            }
+            repo.repo.push_str("//");
+            repo.repo.push_str(path);
         }
+        Ok(repo)
     }
 }
 

@@ -153,7 +153,7 @@ before restoring anything.
 | `codeberg.org/owner/repo` or `forge.example/owner/repo` | Confirm that the host serves Git over HTTPS at that path. |
 | `gitlab.com/group/team/repo` | Keep the shorthand to preserve all groups in the ID. Full URLs have different IDs as described below. |
 | `git@host:group/team/repo.git` | Check [SSH path handling](#ssh-paths) before changing the URL form. |
-| `owner/repo//fish` | Check out and review the selected revision yourself. Use the absolute path to the plugin subdirectory. Installing the repository root could load different code. |
+| `owner/repo//fish` | Keep the [subdirectory](configuration.md#plugin-subdirectories) in the shorthand ID. Review the files under that directory before installing. |
 | `git.sr.ht/~owner/repo` | Use a reviewed local checkout. The owner segment contains a character outside the supported repository names. |
 | `~/plugins/example` | Check the expanded path and directory name. Maintain the checkout yourself. `pez upgrade` skips local paths. |
 

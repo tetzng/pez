@@ -90,6 +90,11 @@ impl<'a> CopyPlan<'a> {
     }
 
     pub(crate) fn add(&mut self, source: &Path, plugin: &Plugin) -> Result<Vec<PluginFile>> {
+        let dir = plugin.repo.asset_root(source)?;
+        self.add_assets(&dir, plugin)
+    }
+
+    fn add_assets(&mut self, source: &Path, plugin: &Plugin) -> Result<Vec<PluginFile>> {
         let Assets { dirs, files } = scan_source(source)?;
         for dir in dirs {
             self.directory(&self.root.join(dir.as_str()))?;
@@ -109,7 +114,9 @@ impl<'a> CopyPlan<'a> {
         use crate::lock_file::FileStatus;
         let repo = plugin.repo.as_str();
         let start = self.copies.len();
-        let found = self.add(source, plugin)?;
+        let dir = plugin.repo.asset_root(source)?;
+        let source = dir.as_path();
+        let found = self.add_assets(source, plugin)?;
         anyhow::ensure!(
             found.len() == plugin.files.len(),
             "File list changed for {repo}"

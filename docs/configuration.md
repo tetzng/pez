@@ -172,7 +172,8 @@ Rules:
 - `path` values must be absolute or start with `~/` in `pez.toml`.
 - CLI installs may use relative paths; pez normalizes them before saving.
 - Unknown keys are rejected.
-- Each repository and normalized source must appear only once. Entries
+- Each plugin ID and normalized source with its optional subdirectory
+  must appear only once. Entries
   with the same repository on different hosts can share an inferred name.
   A custom `name` must be unique across both custom and inferred names.
   Duplicate diagnostics use zero-based indices, so `plugins[0]` refers
@@ -185,6 +186,29 @@ Rules:
 Run [`pez config validate`](commands.md#config-validate) after editing
 the file and before installing or upgrading plugins.
 - `path` sources cannot use selectors.
+
+### Plugin subdirectories
+
+Separate the repository and the plugin directory with `//`. For example,
+`pez install owner/mono//plugins/fish@tag:v2` checks out `owner/mono` at
+the selected tag and reads plugin assets only under `plugins/fish`.
+
+```toml
+[[plugins]]
+repo = "owner/mono//plugins/fish"
+tag = "v2"
+```
+
+Use the full ID, including `//plugins/fish`, for later commands.
+Each directory has its own checkout and lock entry, so two plugins
+from one repository can track different revisions. Cache names encode
+the directory with `+` separators. Existing root checkouts are unchanged.
+File ownership and edit checks still apply across all plugins.
+
+Use relative directory segments with ASCII letters, digits, dots, dashes
+or underscores. Empty segments, trailing dots, `.git`, parent traversal
+and symlinks in the selected path are rejected. A missing directory
+stops installation. pez never falls back to assets at the repository root.
 
 ### Editing existing files
 
