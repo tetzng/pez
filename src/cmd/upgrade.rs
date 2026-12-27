@@ -209,7 +209,7 @@ async fn prepare_upgrade<'a>(
         return Ok(None);
     }
     let data_dir = utils::load_pez_data_dir()?;
-    let path = data_dir.join(plugin_repo.as_str());
+    let path = data_dir.join(plugin_repo.cache_path());
     lock_file.check_cache_path(plugin_repo, utils::PathCase::at(&data_dir))?;
     utils::check_managed_path(&data_dir, &path)?;
     if !path.exists() {
@@ -559,7 +559,7 @@ mod tests {
                 owner: "owner".into(),
                 repo: "upgrade".into(),
             };
-            let repo_path = env.data_dir.join(repo.as_str());
+            let repo_path = env.data_dir.join(repo.cache_path());
             let source = url::Url::from_file_path(&origin_path).unwrap().to_string();
             let cache = crate::git::clone_repository(&source, &repo_path).unwrap();
             crate::git::checkout_commit(&cache, &first).unwrap();
@@ -671,7 +671,7 @@ mod tests {
             owner: "owner".into(),
             repo: "pkg".into(),
         };
-        let repo_path = env.data_dir.join(repo.as_str());
+        let repo_path = env.data_dir.join(repo.cache_path());
         let source = url::Url::from_file_path(&origin_path).unwrap().to_string();
         crate::git::clone_repository(&source, &repo_path).unwrap();
 

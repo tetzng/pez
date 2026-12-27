@@ -97,6 +97,10 @@ impl PluginRepo {
         }
     }
 
+    pub(crate) fn cache_path(&self) -> std::path::PathBuf {
+        self.as_str().into()
+    }
+
     pub fn owner_repo_path(&self) -> String {
         format!("{}/{}", self.owner, self.repo)
     }

@@ -236,7 +236,7 @@ impl PreparedInstall {
         let Some(checkout) = &self.checkout else {
             return Ok(None);
         };
-        let path = data_dir.join(self.plugin.repo.as_str());
+        let path = data_dir.join(self.plugin.repo.cache_path());
         if !self.force && path.try_exists()? {
             anyhow::bail!("Repository directory already exists at {}", path.display());
         }
@@ -268,7 +268,7 @@ fn check_cache_paths(
     for target in targets {
         let repo = &target.plugin_repo;
         lock.check_cache_path(repo, case)?;
-        let key = case.key(path::Path::new(&repo.as_str()));
+        let key = case.key(&repo.cache_path());
         if let Some(previous) = paths.insert(key, repo)
             && previous != repo
         {
@@ -361,7 +361,7 @@ fn prepare_plugin_from_resolved(
     let repo_for_id = resolved.plugin_repo.clone();
     let source_base = resolved.source.clone();
     let ref_kind = resolved.ref_kind.clone();
-    let repo_path = pez_data_dir.join(repo_for_id.as_str());
+    let repo_path = pez_data_dir.join(repo_for_id.cache_path());
     let is_local_source = git::is_local_source(&source_base);
     if !is_local_source {
         utils::check_managed_path(pez_data_dir, &repo_path)?;
@@ -533,7 +533,7 @@ fn sync_plugin_files(
     let result = (|| {
         for entry in &prepared {
             if let Some(previous) = entry.publish(data_dir, &recovery)? {
-                published.push((data_dir.join(entry.plugin.repo.as_str()), previous));
+                published.push((data_dir.join(entry.plugin.repo.cache_path()), previous));
             }
         }
         recovery.record("save-lock", lock_path, None)?;
@@ -581,7 +581,7 @@ fn prepare_restore<'a>(
     let id = &target.plugin_repo;
     match git::cache_status(data, plugin) {
         git::CacheStatus::Local => plan.add_locked(path::Path::new(&plugin.source), plugin)?,
-        git::CacheStatus::Ready => plan.add_locked(&data.join(id.as_str()), plugin)?,
+        git::CacheStatus::Ready => plan.add_locked(&data.join(id.cache_path()), plugin)?,
         git::CacheStatus::Missing => {
             anyhow::ensure!(
                 !args.offline,
@@ -653,7 +653,7 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
             };
             let mut change = Change::new(id, action);
             change.to = Some(plugin.commit_sha.clone());
-            change.cache = entry.map(|_| data.join(id.as_str()));
+            change.cache = entry.map(|_| data.join(id.cache_path()));
             change.files = files;
             changes.push(change);
         } else {
@@ -699,7 +699,7 @@ fn restore_locked(args: &InstallArgs) -> anyhow::Result<()> {
             }
             return Err(err);
         }
-        published.push(data.join(entry.plugin.repo.as_str()));
+        published.push(data.join(entry.plugin.repo.cache_path()));
     }
     recovery.state_saved(&lock_path);
     copied.commit();
@@ -796,7 +796,7 @@ fn install_all(force: &bool, prune: &bool) -> anyhow::Result<()> {
                     info!("   - {}", dest_path.display());
                 }
 
-                lock_file.remove_plugin(&plugin.source);
+                lock_file.remove_plugin(&plugin.repo);
                 recovery.record("save-lock", &lock_file_path, None)?;
                 lock_file.save(&lock_file_path)?;
                 recovery.state_saved(&lock_file_path);
@@ -1639,7 +1639,7 @@ mod tests {
         let result = install_all(&force, &prune);
         assert!(result.is_ok());
 
-        let repo_path = test_env.data_dir.join(repo_for_id.as_str());
+        let repo_path = test_env.data_dir.join(repo_for_id.cache_path());
         assert!(repo_path.join(".git").exists());
     }
 
@@ -1676,7 +1676,7 @@ mod tests {
             },
         };
         let repo_for_id = plugin_spec.get_plugin_repo().unwrap();
-        let repo_path = test_env.data_dir.join(repo_for_id.as_str());
+        let repo_path = test_env.data_dir.join(repo_for_id.cache_path());
         test_env.setup_config(config::Config {
             plugins: Some(vec![plugin_spec]),
         });
@@ -1755,7 +1755,7 @@ mod tests {
             }],
         });
 
-        let repo_path = test_env.data_dir.join(repo_for_id.as_str());
+        let repo_path = test_env.data_dir.join(repo_for_id.cache_path());
         std::fs::create_dir_all(&repo_path).unwrap();
         std::fs::write(repo_path.join("sentinel.txt"), "keep").unwrap();
 
@@ -1822,7 +1822,7 @@ mod tests {
         let result = install_all(&force, &prune);
         assert!(result.is_ok());
 
-        let repo_path = test_env.data_dir.join(repo_for_id.as_str());
+        let repo_path = test_env.data_dir.join(repo_for_id.cache_path());
         assert!(repo_path.join(".git").exists());
     }
 
@@ -1863,7 +1863,7 @@ mod tests {
             plugins: vec![],
         });
 
-        let repo_path = test_env.data_dir.join(repo_for_id.as_str());
+        let repo_path = test_env.data_dir.join(repo_for_id.cache_path());
         std::fs::create_dir_all(&repo_path).unwrap();
         std::fs::write(repo_path.join("sentinel.txt"), "exists").unwrap();
 
@@ -2007,7 +2007,7 @@ mod tests {
                 }],
             }],
         });
-        let repo_path = test_env.data_dir.join(repo.as_str());
+        let repo_path = test_env.data_dir.join(repo.cache_path());
         std::fs::create_dir_all(&repo_path).unwrap();
 
         let blocked_path = test_env
@@ -2086,7 +2086,7 @@ mod tests {
                 }],
             }],
         });
-        let repo_path = test_env.data_dir.join(repo.as_str());
+        let repo_path = test_env.data_dir.join(repo.cache_path());
         std::fs::create_dir_all(&repo_path).unwrap();
         let plugin_file = test_env
             .fish_config_dir
@@ -2176,7 +2176,7 @@ mod tests {
             plugins: vec![lock_plugin],
         });
 
-        let repo_path = test_env.data_dir.join(plugin_repo.as_str());
+        let repo_path = test_env.data_dir.join(plugin_repo.cache_path());
         std::fs::create_dir_all(&repo_path).unwrap();
         std::fs::write(repo_path.join("stale.txt"), b"stale").unwrap();
 
@@ -2280,7 +2280,7 @@ mod tests {
             std::env::set_var("PEZ_SUPPRESS_EMIT", "1");
         }
 
-        let cached = test_env.data_dir.join(plugin_repo.as_str());
+        let cached = test_env.data_dir.join(plugin_repo.cache_path());
         std::fs::create_dir_all(&cached).unwrap();
         std::fs::write(cached.join("previous"), "cached content").unwrap();
 

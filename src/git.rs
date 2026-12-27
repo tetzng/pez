@@ -147,7 +147,7 @@ pub(crate) fn open_cache(
     if is_local_source(&plugin.source) {
         return Err(CacheStatus::Local);
     }
-    let path = root.join(plugin.repo.as_str());
+    let path = root.join(plugin.repo.cache_path());
     crate::utils::check_managed_path(root, &path).map_err(|_| CacheStatus::Unsafe)?;
     if !path.try_exists().map_err(|_| CacheStatus::Invalid)? {
         return Err(CacheStatus::Missing);
