@@ -17,6 +17,7 @@ pub(super) enum Action {
     Install,
     Upgrade,
     Uninstall,
+    Pin,
     Prune,
     Migrate,
     Rollback,
@@ -60,6 +61,7 @@ pub(crate) fn begin(command: &Commands) -> Result<Option<Backup>> {
             Action::Repair
         }
         Commands::Install(args) if !args.preview.dry_run => Action::Install,
+        Commands::Pin(args) if !args.dry_run => Action::Pin,
         Commands::Upgrade(args) if !args.preview.dry_run => Action::Upgrade,
         Commands::Uninstall(args) if !args.preview.dry_run => Action::Uninstall,
         Commands::Prune(args) if !args.preview.dry_run => Action::Prune,

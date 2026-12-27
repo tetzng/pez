@@ -8,7 +8,7 @@ function __pez_installed_plugins
     command pez list --format plain 2>/dev/null
 end
 
-complete -c pez -n '__fish_seen_subcommand_from uninstall upgrade' -f -a '(__pez_installed_plugins)'
+complete -c pez -n '__fish_seen_subcommand_from uninstall upgrade pin' -f -a '(__pez_installed_plugins)'
 "#;
 
 pub(crate) fn generate_fish_completion() -> anyhow::Result<Vec<u8>> {

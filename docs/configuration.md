@@ -205,6 +205,11 @@ A new Git resolution records the selector used to choose the commit.
 Restoring a pinned revision preserves the original selector. Use
 [`pez lock --check`](commands.md#lock) to detect configuration drift.
 
+[Pinning](commands.md#pin) a Git plugin records its previous tracking
+selector in the optional `pinned_from` field. A plugin tracking the default
+branch records `"none"`. A manually configured commit has no recorded
+tracking policy. Older writers can discard this field.
+
 Older lockfiles have no selector. The check accepts an omitted selector
 or an explicit commit matching the locked ID for those entries. It cannot
 confirm a branch, tag or version from a commit ID alone. To keep the

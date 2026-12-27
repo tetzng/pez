@@ -248,6 +248,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![
                     PluginFile {
                         sha256: None,
@@ -336,6 +337,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,
@@ -381,6 +383,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,
@@ -431,6 +434,7 @@ mod tests {
                     source: repo.default_remote_source(),
                     commit_sha: "abc".into(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![PluginFile {
                         sha256: None,
                         dir: TargetDir::ConfD,
@@ -443,6 +447,7 @@ mod tests {
                     source: other.default_remote_source(),
                     commit_sha: "def".into(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![],
                 },
             ],
@@ -494,6 +499,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "abc".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::ConfD,

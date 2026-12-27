@@ -8,6 +8,7 @@ pub mod init;
 pub mod install;
 pub mod list;
 pub mod migrate;
+pub mod pin;
 pub mod prune;
 pub mod status;
 pub mod uninstall;

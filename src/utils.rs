@@ -1183,6 +1183,7 @@ mod tests {
                     source: "https://example.com/owner/repo".to_string(),
                     commit_sha: "sha".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![],
                 },
                 plugin_spec: PluginSpec {
@@ -1261,6 +1262,7 @@ mod tests {
             source: "https://example.com/owner/repo".to_string(),
             commit_sha: "sha".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
 

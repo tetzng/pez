@@ -9,7 +9,15 @@ fn update(existing: &mut dyn TableLike, desired: &Table) -> Result<()> {
         .filter(|(key, _)| !desired.contains_key(key))
         .map(|(key, _)| key.to_owned())
         .collect::<Vec<_>>();
+    let is_selector = |key: &str| matches!(key, "version" | "branch" | "tag" | "commit");
+    let mut selector_style = None;
     for key in removed {
+        if is_selector(&key)
+            && let Some(k) = existing.key(&key)
+            && let Some(value) = existing.get(&key).and_then(Item::as_value)
+        {
+            selector_style = Some((k.leaf_decor().clone(), value.decor().clone()));
+        }
         existing.remove(&key);
     }
     for (key, item) in desired {
@@ -25,6 +33,19 @@ fn update(existing: &mut dyn TableLike, desired: &Table) -> Result<()> {
             }
         } else {
             existing.insert(key, item.clone());
+            if is_selector(key)
+                && let Some((key_decor, value_decor)) = selector_style.take()
+            {
+                *existing
+                    .key_mut(key)
+                    .context("Missing plugin key")?
+                    .leaf_decor_mut() = key_decor;
+                *existing
+                    .get_mut(key)
+                    .and_then(Item::as_value_mut)
+                    .context("Missing plugin selector")?
+                    .decor_mut() = value_decor;
+            }
         }
     }
     Ok(())

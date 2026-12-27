@@ -138,6 +138,7 @@ async fn execute(command: &cli::Commands) -> anyhow::Result<()> {
         cli::Commands::List(args) => {
             let _ = cmd::list::run(args)?;
         }
+        cli::Commands::Pin(args) => cmd::pin::run(args)?,
         cli::Commands::Prune(args) => {
             cmd::prune::run(args).await?;
         }

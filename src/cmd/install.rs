@@ -374,7 +374,16 @@ fn prepare_plugin_from_resolved(
         "Install resolved commit"
     );
 
+    let metadata = locked_plugin
+        .filter(|locked| {
+            locked.source == source_base
+                && locked.commit_sha == commit_sha
+                && locked.selector == selector
+        })
+        .map(|locked| locked.metadata.clone())
+        .unwrap_or_default();
     let plugin = Plugin {
+        metadata,
         name: plugin_name.to_string(),
         repo: repo_for_id,
         source: source_base.clone(),
@@ -1230,6 +1239,7 @@ mod tests {
             source: remote_url.clone(),
             commit_sha: first.clone(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         let lock_file = LockFile {
@@ -1279,6 +1289,7 @@ mod tests {
             source: target.source.clone(),
             commit_sha: head,
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         for (force, plugins) in [(false, vec![]), (true, vec![installed])] {
@@ -1315,6 +1326,7 @@ mod tests {
                 source: remote_url,
                 commit_sha: "deadbeef".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![],
             }],
         };
@@ -1384,6 +1396,7 @@ mod tests {
                 source: bad_remote_url,
                 commit_sha: "deadbeef".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![],
             }],
         };
@@ -1486,6 +1499,7 @@ mod tests {
             source: "source".to_string(),
             commit_sha: "sha".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![
                 PluginFile {
                     sha256: None,
@@ -1550,6 +1564,7 @@ mod tests {
                 source: remote_url.clone(),
                 commit_sha: expected_commit.clone(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![],
             }],
         });
@@ -1612,6 +1627,7 @@ mod tests {
                 source: remote_url,
                 commit_sha: "deadbeef".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![],
             }],
         });
@@ -1672,6 +1688,7 @@ mod tests {
                 source: source_dir.to_string_lossy().to_string(),
                 commit_sha: "local".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![],
             }],
         });
@@ -1837,6 +1854,7 @@ mod tests {
                     source: repo_keep.default_remote_source(),
                     commit_sha: "keep-sha".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![],
                 },
                 Plugin {
@@ -1845,6 +1863,7 @@ mod tests {
                     source: repo_extra.default_remote_source(),
                     commit_sha: "extra-sha".to_string(),
                     selector: None,
+                    metadata: Default::default(),
                     files: vec![],
                 },
             ],
@@ -1915,6 +1934,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
@@ -1993,6 +2013,7 @@ mod tests {
                 source: repo.default_remote_source(),
                 commit_sha: "blocked-sha".to_string(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
@@ -2081,6 +2102,7 @@ mod tests {
             source: remote_url.clone(),
             commit_sha: "old-lock-sha".to_string(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         test_env.setup_lock_file(crate::lock_file::LockFile {
@@ -2173,6 +2195,7 @@ mod tests {
             source: remote_url.clone(),
             commit_sha: first_commit.clone(),
             selector: None,
+            metadata: Default::default(),
             files: vec![],
         };
         test_env.setup_lock_file(crate::lock_file::LockFile {

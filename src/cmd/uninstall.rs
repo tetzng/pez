@@ -454,6 +454,7 @@ owner/plugin-a
             source: repo.default_remote_source(),
             commit_sha: "abc1234".into(),
             selector: None,
+            metadata: Default::default(),
             files: vec![PluginFile {
                 sha256: Some(crate::tests_support::env::checksum(b"")),
                 dir: TargetDir::Functions,
@@ -559,6 +560,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"echo hi")),
                     dir: TargetDir::Functions,
@@ -637,6 +639,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: None,
                     dir: TargetDir::Functions,
@@ -735,6 +738,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"echo blocked\n")),
                     dir: TargetDir::ConfD,
@@ -825,6 +829,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::ConfD,
@@ -912,6 +917,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::ConfD,
@@ -997,6 +1003,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::ConfD,
@@ -1107,6 +1114,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![
                     PluginFile {
                         sha256: Some(crate::tests_support::env::checksum(b"")),
@@ -1200,6 +1208,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::Functions,
@@ -1274,6 +1283,7 @@ owner/plugin-a
                 source: repo.default_remote_source(),
                 commit_sha: "abc1234".into(),
                 selector: None,
+                metadata: Default::default(),
                 files: vec![PluginFile {
                     sha256: Some(crate::tests_support::env::checksum(b"")),
                     dir: TargetDir::Functions,
