@@ -673,7 +673,11 @@ pub(crate) fn emit_event(file_name_or_path: &str, event: &Event) -> anyhow::Resu
 }
 
 fn emit_fish_event(event_name: &str) -> anyhow::Result<()> {
-    let output = std::process::Command::new("fish")
+    let mut fish = std::process::Command::new("fish");
+    if crate::outcome::json_requested() {
+        fish.stdout(process::Stdio::from(io::stderr()));
+    }
+    let output = fish
         .arg("-c")
         .arg(r#"emit -- "$argv[1]""#)
         .arg("--")

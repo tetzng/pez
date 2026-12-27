@@ -237,6 +237,13 @@ pub(crate) struct InstallArgs {
 
 #[derive(Args, Debug, Default)]
 pub(crate) struct PreviewArgs {
+    #[arg(
+        long,
+        conflicts_with = "format",
+        help = "Print actual results as JSON, or the plan with --dry-run"
+    )]
+    pub(crate) json: bool,
+
     #[arg(long, help = "Preview changes without writing state or running hooks")]
     pub(crate) dry_run: bool,
 

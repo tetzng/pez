@@ -141,7 +141,7 @@ impl Plan {
         for change in &mut self.changes {
             change.files.sort_by(|a, b| a.path.cmp(&b.path));
         }
-        if args.format.is_some() {
+        if args.json || args.format.is_some() {
             println!("{}", serde_json::to_string_pretty(&self)?);
         } else if self.changes.is_empty() {
             println!("No changes.");
