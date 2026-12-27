@@ -111,8 +111,10 @@ interactive-shell guard. Run
 ## Migrate from fisher
 
 Pause Fisher and back up your entire fish setup before switching. Follow
-the [migration guide](docs/migrate-from-fisher.md) in a clean target.
-Check every skipped entry and pin before installing.
+the [migration guide](docs/migrate-from-fisher.md). Run `pez migrate --check`
+against the original Fisher 5 inventory. Preview a copy of the list in a
+clean target and review every [source](docs/migrate-from-fisher.md#source-formats)
+and pin before installing.
 
 ```fish
 pez activate fish | source
@@ -129,8 +131,10 @@ pez verify
 pez doctor --strict
 ```
 
-Fisher 5 can claim identical files installed by pez. A later Fisher
-removal can delete them even when `pez verify` passes.
+When you copy just the list, strict diagnostics warn about unknown file
+ownership. Follow the [ownership checks](docs/migrate-from-fisher.md#verify-file-ownership)
+before switching. Fisher 5 can claim identical files installed by pez. A
+later Fisher removal can delete them even when `pez verify` passes.
 
 ## Docs
 
