@@ -5023,6 +5023,48 @@ files = []
 }
 
 #[test]
+fn cli_removal_summaries_report_only_committed_changes() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let (config, data, fish) = install_batch(root);
+    let run = |args: &[&str]| run_pez(args, &config, &data, &fish);
+    fs::rename(data.join("owner/a"), root.join("away")).unwrap();
+    let out = run(&["uninstall", "owner/b", "owner/a", "owner/b"]);
+    assert!(!out.status.success());
+    assert!(out.stdout.is_empty());
+    let text = output_text(&out);
+    assert!(
+        text.contains("uninstall  owner/a  blocked  missing_cache"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1 applied, 0 unchanged, 0 skipped, 1 blocked, 0 failed"),
+        "{text}"
+    );
+    assert!(!fish.join("functions/b.fish").exists());
+    assert!(fish.join("functions/a.fish").exists());
+    fs::write(config.join("pez.toml"), "plugins = []\n").unwrap();
+    let preview = run(&["prune", "--dry-run", "--format", "json"]);
+    assert!(!output_text(&preview).contains("applied,"));
+    let out = run(&["prune", "--yes"]);
+    assert_success(&out, "prune");
+    let text = output_text(&out);
+    assert!(
+        text.contains("prune  owner/a  skipped  missing_cache"),
+        "{text}"
+    );
+    assert!(
+        text.contains("6 applied, 0 unchanged, 1 skipped, 0 blocked, 0 failed"),
+        "{text}"
+    );
+    assert!(!text.contains("pruned successfully"));
+    assert_eq!(read_plugins(&config.join("pez-lock.toml")).len(), 1);
+    let out = run(&["prune", "--force", "--yes", "-q"]);
+    assert_success(&out, "quiet prune");
+    assert!(!output_text(&out).contains("applied,"));
+}
+
+#[test]
 fn cli_batch_uninstall_removes_every_entry() {
     for jobs in ["1", "8"] {
         let tmp = tempdir().unwrap();

@@ -331,6 +331,13 @@ Install behavior:
 
 ## uninstall
 
+After an actual uninstall or [prune](#prune), stderr lists the outcome of
+each removal and totals for the batch. A removal counts as `applied` after
+the state is saved. A missing cache can leave an uninstall `blocked` or a
+prune `skipped`. Staging and persistence errors can leave work `failed`.
+Inspect the summary even on a nonzero exit. Other removals may have
+succeeded. Use `--quiet` to hide this summary.
+
 ```sh
 pez uninstall [OPTIONS] [PLUGINS]...
 ```
@@ -567,6 +574,8 @@ failed comparison on standard error and leaves standard output empty. It
 never substitutes the default branch for an explicit branch, tag or commit.
 
 ## prune
+
+Actual runs include a [removal summary](#uninstall), even when some caches are missing.
 
 ```sh
 pez prune [OPTIONS]

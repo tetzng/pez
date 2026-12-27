@@ -11,6 +11,7 @@ mod git;
 mod lock_file;
 mod models;
 mod operation_lock;
+mod outcome;
 mod plan;
 mod recovery;
 mod resolver;
@@ -78,7 +79,7 @@ pub async fn run() -> anyhow::Result<()> {
     if let cli::Commands::Migrate(args) = &cli.command {
         cmd::migrate::preflight(args)?;
     }
-    utils::defer_events(run_locked(&cli.command)).await
+    outcome::track(&cli.command, utils::defer_events(run_locked(&cli.command))).await
 }
 
 async fn run_locked(command: &cli::Commands) -> anyhow::Result<()> {
