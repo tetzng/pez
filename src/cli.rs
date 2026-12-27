@@ -658,39 +658,16 @@ impl InstallTarget {
             None => (raw.to_string(), crate::resolver::RefKind::None),
         };
 
-        let parts: Vec<&str> = base.split('/').collect();
-        if parts.len() == 2 {
-            // owner/repo -> default host github.com
-            let owner = parts[0].to_string();
-            let repo = parts[1].to_string();
-            let plugin_repo = PluginRepo::new(None, owner, repo).map_err(|e| anyhow::anyhow!(e))?;
-            let source = plugin_repo.default_remote_source();
-            return Ok(ResolvedInstallTarget {
-                plugin_repo,
-                source,
-                ref_kind,
-                is_local: false,
-            });
-        } else if parts.len() == 3 {
-            // host/owner/repo -> https host
-            let host = parts[0];
-            let owner = parts[1].to_string();
-            let repo = parts[2].to_string();
-            let plugin_repo = PluginRepo::new(Some(host.to_string()), owner, repo)
-                .map_err(|e| anyhow::anyhow!(e))?;
-            let source = format!("https://{}/{}", host, plugin_repo.owner_repo_path());
-            return Ok(ResolvedInstallTarget {
-                plugin_repo,
-                source,
-                ref_kind,
-                is_local: false,
-            });
-        }
-
-        Err(anyhow::anyhow!(
-            "Invalid plugin source. Expected <owner>/<repo>[@ref], <host>/<owner>/<repo>[@ref], URL, or local path"
-        ))
-            .context("Failed to parse install target")
+        let plugin_repo = base
+            .parse::<PluginRepo>()
+            .map_err(anyhow::Error::msg)
+            .context("Failed to parse install target")?;
+        Ok(ResolvedInstallTarget {
+            source: plugin_repo.default_remote_source(),
+            plugin_repo,
+            ref_kind,
+            is_local: false,
+        })
     }
 }
 
@@ -773,6 +750,34 @@ mod tests {
     impl Drop for CwdGuard {
         fn drop(&mut self) {
             let _ = std::env::set_current_dir(&self.original);
+        }
+    }
+
+    #[test]
+    fn nested_gitlab_ids_are_opt_in_and_validate_every_segment() {
+        let id = "gitlab.com/group/team/subgroup/repo";
+        let target = InstallTarget::from_raw(format!("{id}@branch:main"))
+            .resolve()
+            .unwrap();
+        assert_eq!(target.plugin_repo.as_str(), id);
+        assert_eq!(target.source, format!("https://{id}"));
+        assert_eq!(
+            target.ref_kind,
+            crate::resolver::RefKind::Branch("main".into())
+        );
+        let legacy = InstallTarget::from_raw(&target.source).resolve().unwrap();
+        assert_eq!(legacy.plugin_repo.as_str(), "gitlab.com/subgroup/repo");
+        for invalid in [
+            "gitlab.com/org/../repo",
+            "gitlab.com/./team/repo",
+            "gitlab.com//team/repo",
+            "gitlab.com/org/bad%2fteam/repo",
+            "example.org/org/team/repo",
+        ] {
+            assert!(
+                InstallTarget::from_raw(invalid).resolve().is_err(),
+                "{invalid}"
+            );
         }
     }
 

@@ -151,7 +151,7 @@ before restoring anything.
 | --- | --- |
 | `owner/repo` or `github.com/owner/repo` | Review the GitHub name and selector. |
 | `codeberg.org/owner/repo` or `forge.example/owner/repo` | Confirm that the host serves Git over HTTPS at that path. |
-| `gitlab.com/group/team/repo` | Use the full Git URL, such as `https://gitlab.com/group/team/repo.git`. Check for namespace conflicts below. |
+| `gitlab.com/group/team/repo` | Keep the shorthand to preserve all groups in the ID. Full URLs have different IDs as described below. |
 | `git@host:group/team/repo.git` | Check [SSH path handling](#ssh-paths) before changing the URL form. |
 | `owner/repo//fish` | Check out and review the selected revision yourself. Use the absolute path to the plugin subdirectory. Installing the repository root could load different code. |
 | `git.sr.ht/~owner/repo` | Use a reviewed local checkout. The owner segment contains a character outside the supported repository names. |
@@ -161,8 +161,9 @@ A full URL keeps the complete Git path. The repository ID uses the host
 and the last two path components. For example, `a/team/plugin` and
 `b/team/plugin` on the same host would share an ID and a cache path.
 Migration stops if those namespaces collide in the list or during a merge.
-Use separate local checkouts with distinct directory names. Check their
-installed filenames for conflicts too.
+For new GitLab.com entries, use the nested shorthand to distinguish
+groups. For other hosts, use separate local checkouts with distinct IDs.
+Check their installed filenames for conflicts too.
 
 Fisher can download archives with credentials from `.netrc`. A successful
 Fisher download does not establish Git access for pez. Confirm private

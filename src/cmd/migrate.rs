@@ -137,7 +137,7 @@ fn parse_entry(
             }) {
                 return Err("SourceHut shorthand. Review a local checkout and use its path");
             }
-            if base.split('/').count() > 3 {
+            if base.split('/').count() > 3 && !base.starts_with("gitlab.com/") {
                 return Err("nested namespace. Review the full Git URL before importing");
             }
         }
