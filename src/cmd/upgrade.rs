@@ -4,6 +4,7 @@ use crate::{
     git,
     lock_file::{LockFile, Plugin},
     models::{PluginRepo, TargetDir},
+    outcome::Outcome,
     resolver, utils,
 };
 
@@ -41,6 +42,7 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
                     }
                     Ok(false) => {}
                     Err(err) => {
+                        Outcome::Blocked("config_mismatch").record(repo, "upgrade");
                         error!("Cannot restore config for {repo}: {err:#}");
                         first_error.get_or_insert(err);
                         continue;
@@ -49,13 +51,21 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
             }
             repos.push(repo.clone());
         }
-        if !args.preview.dry_run
-            && !added.is_empty()
-            && let Err(err) = config.save(&config_path)
-        {
-            error!("Failed to save newly requested plugins: {err:#}");
-            first_error = Some(err);
-            repos.retain(|repo| !added.contains(&repo.as_str()));
+        if !args.preview.dry_run && !added.is_empty() {
+            let saved = config.save(&config_path);
+            for repo in repos.iter().filter(|r| added.contains(&r.as_str())) {
+                if saved.is_ok() {
+                    Outcome::Applied.record(repo, "configure");
+                } else {
+                    Outcome::Failed("save_failed").record(repo, "configure");
+                    Outcome::Blocked("config_not_saved").record(repo, "upgrade");
+                }
+            }
+            if let Err(err) = saved {
+                error!("Failed to save newly requested plugins: {err:#}");
+                first_error = Some(err);
+                repos.retain(|repo| !added.contains(&repo.as_str()));
+            }
         }
     } else {
         for spec in config.plugins.iter().flatten() {
@@ -88,25 +98,34 @@ pub(crate) async fn run(args: &UpgradeArgs) -> anyhow::Result<()> {
         .buffered(utils::load_jobs().max(1));
 
     while let Some((repo, result)) = tasks.next().await {
-        let result = result.and_then(|upgrade| match upgrade {
-            Some(upgrade) => apply_upgrade(upgrade, &mut lock_file, &lock_path),
-            None => Ok(()),
-        });
-        match result {
-            Ok(()) => info!("{}Successfully upgraded plugin: {}", Emoji("✅ ", ""), repo),
+        let err = match result {
+            Ok(None) => continue,
+            Ok(Some(upgrade)) => match apply_upgrade(upgrade, &mut lock_file, &lock_path) {
+                Ok(()) => {
+                    Outcome::Applied.record(repo, "upgrade");
+                    continue;
+                }
+                Err(err) => {
+                    Outcome::Failed("apply_failed").record(repo, "upgrade");
+                    err
+                }
+            },
             Err(err) => {
-                error!("Failed to upgrade {repo}: {err:#}");
-                first_error.get_or_insert(err);
+                let reason = if installed.contains_repo(repo) {
+                    "selection"
+                } else {
+                    "not_installed"
+                };
+                Outcome::Blocked(reason).record(repo, "upgrade");
+                err
             }
-        }
+        };
+        error!("Failed to upgrade {repo}: {err:#}");
+        first_error.get_or_insert(err);
     }
     if let Some(err) = first_error {
         return Err(err);
     }
-    info!(
-        "{}All specified plugins have been upgraded successfully!",
-        Emoji("🎉 ", "")
-    );
     Ok(())
 }
 
@@ -179,6 +198,7 @@ async fn prepare_upgrade<'a>(
         .get_plugin_by_repo(plugin_repo)
         .with_context(|| format!("Plugin is not installed: {plugin_repo}"))?;
     if git::is_local_source(&installed.source) {
+        Outcome::Skipped("local_source").record(plugin_repo, "upgrade");
         info!(
             "{} {} Plugin {} is a local source; skipping upgrade.",
             Emoji("🚧 ", ""),
@@ -192,6 +212,7 @@ async fn prepare_upgrade<'a>(
     lock_file.check_cache_path(plugin_repo, utils::PathCase::at(&data_dir))?;
     utils::check_managed_path(&data_dir, &path)?;
     if !path.exists() {
+        Outcome::Skipped("missing_cache").record(plugin_repo, "upgrade");
         warn!(
             "{} {} Repository directory at {} does not exist.",
             Emoji("🚧 ", ""),
@@ -247,6 +268,7 @@ async fn prepare_upgrade<'a>(
         if installed.selector.as_ref() == Some(&selector)
             || (installed.selector.is_none() && selector == resolver::RefKind::None)
         {
+            Outcome::Unchanged("up_to_date").record(plugin_repo, "upgrade");
             return Ok(None);
         }
     }
