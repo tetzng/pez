@@ -128,10 +128,13 @@ fn parse_entry(
     } else {
         let path = url_path.unwrap_or(raw);
         let base = path.split('@').next().unwrap_or_default();
-        if base.contains("//") {
+        if base.contains("//")
+            && (url_path.is_some() || base.parse::<crate::models::PluginRepo>().is_err())
+        {
             return Err("subdirectory source. Review the plugin directory separately");
         }
         if url_path.is_none() {
+            let base = base.split_once("//").map_or(base, |(repo, _)| repo);
             if base.split_once('/').is_some_and(|(host, path)| {
                 host.eq_ignore_ascii_case("git.sr.ht") && path.starts_with('~')
             }) {

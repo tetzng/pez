@@ -3519,7 +3519,7 @@ fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
     )
     .unwrap();
     let list = root.join("fish_plugins");
-    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//fish@v2\ngit.sr.ht/~SECRET/name\nforge.example/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
+    let input = "JorgeBucaran/Fisher@5.0.0\ngithub.com/JORGEBUCARAN/fisher\ngitlab.com/jorgebucaran/fisher\nExample/Plugin@tag:old\nexample/plugin@tag:new\nowner/existing\nowner/SECRET//../fish@v2\ngit.sr.ht/~SECRET/name\nforge.example/SECRET/team/repo\nhttps://github.com/SECRET/plugin//fish\nhttps://github.com/JorgeBucaran/FISHER.git\n./SECRET plugin\n";
     fs::write(&list, input).unwrap();
     for args in [&["migrate", "--dry-run"][..], &["migrate"]] {
         let out = run(args);
@@ -3553,6 +3553,45 @@ fn cli_migrate_matches_github_identity_and_explains_unsupported_sources() {
     }
     assert!(!saved.contains("old"));
     assert_eq!(fs::read_to_string(list).unwrap(), input);
+}
+
+#[test]
+fn cli_migrate_keeps_each_monorepo_directory_separate() {
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let run = |args: &[&str]| run_pez(args, root, &root.join("data"), root);
+    fs::write(
+        root.join("fish_plugins"),
+        "owner/mono//plugins/one@branch:main\nowner/mono//two@tag:v2\nowner/mono\n",
+    )
+    .unwrap();
+    assert_success(&run(&["migrate", "--dry-run"]), "preview");
+    assert_success(&run(&["migrate"]), "migrate");
+    let config = root.join("pez.toml");
+    let saved = fs::read_to_string(&config).unwrap();
+    for value in ["owner/mono//plugins/one", "owner/mono//two", "main", "v2"] {
+        assert!(saved.contains(value), "{saved}");
+    }
+    assert_success(&run(&["config", "validate"]), "validate");
+    assert_success(&run(&["migrate"]), "repeat migration");
+    assert_eq!(fs::read_to_string(&config).unwrap(), saved);
+    for path in [
+        "",
+        "/root",
+        "a//b",
+        "../other",
+        "a/./b",
+        ".git/hooks",
+        "a\\b",
+        "a+b",
+    ] {
+        fs::write(
+            &config,
+            format!("[[plugins]]\nrepo = 'owner/mono//{path}'\n"),
+        )
+        .unwrap();
+        assert!(!run(&["config", "validate"]).status.success(), "{path}");
+    }
 }
 
 #[test]
@@ -3694,7 +3733,11 @@ fn cli_migrate_stops_incomplete_replacements_and_installs_before_writes() {
             .output()
             .unwrap()
     };
-    for unsupported in ["org/secret//fish", "org/secret@", "git.sr.ht/~secret/name"] {
+    for unsupported in [
+        "org/secret//../fish",
+        "org/secret@",
+        "git.sr.ht/~secret/name",
+    ] {
         fs::write(&list, format!("{}\n{unsupported}\n", plugin.display())).unwrap();
         for args in [
             &["--install"][..],
@@ -3729,7 +3772,7 @@ fn cli_migrate_stops_incomplete_replacements_and_installs_before_writes() {
         "org/other@v6",
         "org/other@latest",
         "org/other@abc1234",
-        "org/other//fish",
+        "org/other//.git/hooks",
     ] {
         fs::write(&list, format!("{}\n{entry}\n", plugin.display())).unwrap();
         let out = run(&["--force"]);
@@ -3814,7 +3857,7 @@ fn cli_migrate_checks_ownership_without_writes_and_blocks_stale_installs() {
     assert_eq!(fs::read_to_string(&asset).unwrap(), "original");
     fs::write(&list, "owner/name@v6\n").unwrap();
     assert!(!check().status.success());
-    fs::write(&list, "owner/name\norg/repo//subdir\n").unwrap();
+    fs::write(&list, "owner/name\norg/repo//../subdir\n").unwrap();
     assert!(!check().status.success());
     assert!(!config.exists() && !data.exists());
 

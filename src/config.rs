@@ -159,7 +159,8 @@ impl Config {
             if let Some(first) = repos.insert(target.plugin_repo.as_str(), index) {
                 return Err(anyhow::Error::msg(duplicate("repository", first)));
             }
-            if let Some(first) = sources.insert(target.source, index) {
+            let subdir = target.plugin_repo.subdirectory().map(str::to_owned);
+            if let Some(first) = sources.insert((target.source, subdir), index) {
                 return Err(anyhow::Error::msg(duplicate("source", first)));
             }
             if let Some((first, named)) = names.insert(name, (index, explicit))

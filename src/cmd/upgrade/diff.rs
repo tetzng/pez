@@ -41,7 +41,8 @@ pub(crate) async fn run(args: &DiffArgs) -> Result<()> {
         };
         let change = plan_upgrade(&upgrade, &root, &mut next, &mut copies)?;
         let source = upgrade.repo.workdir().context("Missing preview checkout")?;
-        show(args, &root, source, Some(upgrade.installed), change)?;
+        let dir = repo.asset_root(source)?;
+        show(args, &root, &dir, Some(upgrade.installed), change)?;
     }
     Ok(())
 }
