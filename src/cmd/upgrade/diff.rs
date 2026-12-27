@@ -7,7 +7,11 @@ use crate::{
     utils,
 };
 use anyhow::{Context, Result};
-use std::{collections::HashSet, fs, path::Path};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fs,
+    path::Path,
+};
 
 pub(crate) async fn run(args: &DiffArgs) -> Result<()> {
     crate::recovery::check()?;
@@ -66,24 +70,76 @@ pub(in crate::cmd) fn show(
             .context("Missing candidate revision")?
             .escape_debug()
     );
+    let mut before = PublicFunctions::default();
+    let mut after = PublicFunctions::default();
     change.files.sort_by(|a, b| a.path.cmp(&b.path));
     for file in change.files {
         if args.conf_d && !file.startup {
             continue;
         }
-        show_file(&file, root, source, installed, args.stat)?;
+        let path = file.path.strip_prefix(root)?;
+        if args.functions && !file.startup && !path.starts_with("functions") {
+            continue;
+        }
+        let (old, new) = contents(&file, root, source, installed, args.functions)?;
+        if args.functions {
+            before.scan(&old)?;
+            after.scan(&new)?;
+        } else {
+            show_file(&file, path, &old, &new, args.stat)?;
+        }
+    }
+    if args.functions {
+        for removed in before.names.difference(&after.names) {
+            println!("- {removed}");
+        }
+        for added in after.names.difference(&before.names) {
+            println!("+ {added}");
+        }
+        if before.uncertain || after.uncertain {
+            println!("Dynamic definitions detected. Function list may be incomplete.");
+        }
     }
     Ok(())
 }
 
-fn show_file(
+#[derive(Default)]
+struct PublicFunctions {
+    names: BTreeSet<String>,
+    uncertain: bool,
+}
+
+impl PublicFunctions {
+    fn scan(&mut self, bytes: &[u8]) -> Result<()> {
+        let text = std::str::from_utf8(bytes).context("Expected UTF-8 fish text")?;
+        let functions = crate::cmd::definitions::Definitions::scan(text).functions;
+        self.uncertain |= functions.uncertain;
+        self.names.extend(
+            functions
+                .lines
+                .into_keys()
+                .filter(|name| !name.starts_with('_')),
+        );
+        Ok(())
+    }
+}
+
+fn contents(
     file: &FileChange,
     root: &Path,
     source: &Path,
     installed: Option<&Plugin>,
-    stat: bool,
-) -> Result<()> {
+    functions: bool,
+) -> Result<(Vec<u8>, Vec<u8>)> {
     let path = file.path.strip_prefix(root)?;
+    let read = |base: &Path| -> Result<Vec<u8>> {
+        if functions {
+            return Ok(crate::cmd::definitions::read_text(base, path)?.into_bytes());
+        }
+        let full = base.join(path);
+        utils::check_managed_path(base, &full)?;
+        Ok(fs::read(full)?)
+    };
     let old = if file.action == "add" {
         vec![]
     } else {
@@ -94,23 +150,24 @@ fn show_file(
             .find(|entry| entry.get_path(root) == file.path)
             .and_then(|entry| entry.sha256.as_deref())
             .context("Missing installed checksum")?;
-        utils::check_managed_path(root, &file.path)?;
-        let mut bytes = vec![];
-        let hash = lock_file::copy_and_hash(fs::File::open(&file.path)?, &mut bytes)?;
+        let bytes = read(root)?;
+        let hash = lock_file::copy_and_hash(&bytes[..], std::io::sink())?;
         anyhow::ensure!(hash == expected, "Installed file changed during diff");
         bytes
     };
     let new = if file.action == "remove" {
         vec![]
     } else {
-        let candidate = source.join(path);
-        utils::check_managed_path(source, &candidate)?;
-        fs::read(candidate)?
+        read(source)?
     };
+    Ok((old, new))
+}
+
+fn show_file(file: &FileChange, path: &Path, old: &[u8], new: &[u8], stat: bool) -> Result<()> {
     if file.action == "replace" && old == new {
         return Ok(());
     }
-    let mut patch = git2::Patch::from_buffers(&old, Some(path), &new, Some(path), None)?;
+    let mut patch = git2::Patch::from_buffers(old, Some(path), new, Some(path), None)?;
     let name = path.to_string_lossy();
     let label = name.escape_debug();
     if patch.delta().old_file().is_binary() || patch.delta().new_file().is_binary() {
