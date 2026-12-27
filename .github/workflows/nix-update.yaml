@@ -1,0 +1,42 @@
+name: Nix update check
+
+on:
+  schedule:
+    - cron: '43 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nix:
+    name: Test updated nixpkgs
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    env:
+      NIX_CONFIG: experimental-features = nix-command flakes
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Nix
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y nix-bin nix-setup-systemd
+          sudo usermod --append --groups nix-users "$USER"
+          nix --version
+      - name: Update a temporary lockfile and run the Linux package
+        run: sg nix-users -c 'bash .github/check-nix.sh --update'
+      - name: Verify the committed lockfile is untouched
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: git diff --exit-code HEAD -- flake.lock

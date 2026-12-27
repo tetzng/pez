@@ -184,7 +184,7 @@ MISE_CONFIG_FILE="$PWD/.github/mise.toml" mise exec --locked -- sh -ec '
   cargo audit --deny warnings
   cargo deny --locked --workspace --all-features check --hide-inclusion-graph bans licenses sources
   actionlint
-  shellcheck .github/check.sh
+  shellcheck .github/*.sh
   zizmor --strict-collection .
   python3 -B -m unittest discover -s .github/release
   python3 -B -m unittest discover -s .github/maintenance
@@ -226,6 +226,22 @@ Inconsistent tool locks and failed lookups fail the job. Run
 `python3 -B .github/maintenance/pins.py` with an authenticated GitHub CLI
 to reproduce the report. Review compatibility and checksums before changing
 pins. Test all supported systems before updating `flake.lock`.
+
+The [Nix update check](../.github/workflows/nix-update.yaml) runs on Mondays
+and on manual dispatch from `main`. Each Linux runner updates the inputs
+in a temporary archive of the checked-out commit. It reports the old and
+candidate nixpkgs revisions, evaluates every supported system, checks
+package homepages and builds and runs the native package. The job has
+read-only access and discards the temporary lockfile. Check that both
+runners tested the same revision before proposing an update.
+
+To try the current upstream revision locally, run the following from
+the repository root with Git, Nix flakes, Python 3.11 or newer and jq.
+The archive includes only files committed in `HEAD`.
+
+```sh
+bash .github/check-nix.sh --update
+```
 
 In the Actions allowlist, pin `actions/attest` and
 `rust-lang/crates-io-auth-action` to the commits in the
