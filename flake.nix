@@ -40,6 +40,8 @@
               pkg-config
             ];
 
+            nativeCheckInputs = [ pkgs.gitMinimal ];
+
             buildInputs =
               with pkgs;
               [

@@ -213,7 +213,7 @@ pub(crate) fn validate_repo_segment(segment: &str) -> Result<(), &'static str> {
     }
 }
 
-fn validate_host_segment(segment: &str) -> Result<(), &'static str> {
+pub(crate) fn validate_host_segment(segment: &str) -> Result<(), &'static str> {
     let re = Regex::new(r"^[a-zA-Z0-9.-]+$").unwrap();
     if re.is_match(segment) && !segment.starts_with('.') && !segment.ends_with('.') {
         Ok(())

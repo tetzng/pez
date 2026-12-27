@@ -4813,6 +4813,83 @@ files=[
     assert_eq!(entry["files"][1]["action"], "removed");
 }
 
+#[cfg(unix)]
+#[test]
+fn cli_system_git_is_scoped_to_an_opted_in_host() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempdir().unwrap();
+    let root = tmp.path();
+    let origin = root.join("owner/plugin");
+    commit_plugin(&origin, "old");
+    let stub = root.join("git");
+    fs::write(&stub, r#"#!/bin/sh
+set -eu
+test "$GIT_TERMINAL_PROMPT" = 0
+test "$GIT_ALLOW_PROTOCOL" = "$EXPECT"
+test "$PWD" != "$HOME"
+printf '%s\n' "$@" >> "$HOME/args"
+echo 'PRIVATE HELP MESSAGE' >&2
+if test -e "$HOME/fail"; then exit 1; fi
+if test "$EXPECT" = ssh; then PATH="$HOME/bin:$ORIGINAL_PATH" exec git "$@"; fi
+PATH="$ORIGINAL_PATH" GIT_ALLOW_PROTOCOL=file exec git clone --quiet --bare --no-local -- "$HOME/owner/plugin" incoming.git
+"#).unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir(root.join("bin")).unwrap();
+    let ssh = root.join("bin/ssh");
+    fs::write(
+        &ssh,
+        r#"#!/bin/sh
+set -eu
+case "$*" in
+    *-oBatchMode=yes*-oStrictHostKeyChecking=yes*git@forge.invalid*git-upload-pack*) ;;
+    *) exit 1 ;;
+esac
+exec git upload-pack "$HOME/owner/plugin"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&ssh, fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |args: &[&str], protocol: &str| {
+        let mut cmd = pez_command();
+        let path = std::env::var("PATH").unwrap();
+        cmd.env_clear()
+            .env("HOME", root)
+            .env("PATH", format!("{}:{path}", root.display()))
+            .env("ORIGINAL_PATH", path)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("PEZ_GIT_AUTH_HOST", "forge.invalid")
+            .env("EXPECT", protocol);
+        if protocol == "ssh" {
+            cmd.env("PEZ_GIT_DEADLINE_SECONDS", "15");
+        }
+        apply_test_env(&mut cmd, root, &root.join("data"), &root.join("fish"));
+        cmd.args(args).output().unwrap()
+    };
+    for (url, protocol) in [
+        ("https://forge.invalid/owner/plugin", "https"),
+        ("git@forge.invalid:owner/plugin.git", "ssh"),
+    ] {
+        let id = "forge.invalid/owner/plugin";
+        let install = run(&["install", url], protocol);
+        assert_success(&install, "install");
+        assert!(!output_text(&install).contains("PRIVATE HELP"));
+        assert!(fs::read_to_string(root.join("args")).unwrap().contains(url));
+        let body = format!("new {protocol}");
+        commit_plugin(&origin, &body);
+        let file = root.join("fish/functions/plugin.fish");
+        fs::write(root.join("fail"), "").unwrap();
+        let failed = run(&["upgrade", id], protocol);
+        assert!(!failed.status.success());
+        assert!(!output_text(&failed).contains("PRIVATE HELP"));
+        assert_ne!(fs::read_to_string(&file).unwrap(), body);
+        fs::remove_file(root.join("fail")).unwrap();
+        assert_success(&run(&["upgrade", id], protocol), "upgrade");
+        assert_eq!(fs::read_to_string(&file).unwrap(), body);
+        assert_success(&run(&["uninstall", "--force", id], protocol), "uninstall");
+    }
+}
+
 #[test]
 fn cli_git_deadline_keeps_origin_refs_and_offline_pins() {
     let tmp = tempdir().unwrap();
