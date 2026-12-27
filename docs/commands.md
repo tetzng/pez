@@ -430,6 +430,13 @@ Rules:
 - If an upgrade fails, pez keeps successful upgrades and exits with an error
   after processing the other plugins.
 
+The stderr summary counts actions per repository. `configure` records a
+restored entry separately, even if a later upgrade is blocked. An upgrade
+is `applied` when the installed revision or recorded selector changes,
+`unchanged` if both already match, or `skipped` for a local plugin or
+missing cache. Selection problems are `blocked` and errors applying an
+update are `failed`. A skipped cache can require a reinstall.
+
 ### Preview an upgrade
 
 ```sh

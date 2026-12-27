@@ -4741,6 +4741,18 @@ fn cli_upgrade_only_restores_config_for_installed_plugins() {
     fs::write(&path, "# keep this\nplugins = []\n").unwrap();
     let batch = run(&["upgrade", "owner/missing", "owner/remote", "local/example"]);
     assert!(!batch.status.success());
+    let text = output_text(&batch);
+    for expected in [
+        "configure  local/example  applied",
+        "configure  owner/remote  applied",
+        "upgrade  owner/missing  blocked  not_installed",
+        "upgrade  owner/remote  unchanged  up_to_date",
+        "upgrade  local/example  skipped  local_source",
+        "2 applied, 1 unchanged, 1 skipped, 1 blocked, 0 failed",
+    ] {
+        assert!(text.contains(expected), "{text}");
+    }
+    assert!(!text.contains("Successfully upgraded"));
     let restored = fs::read_to_string(&path).unwrap();
     assert!(
         restored.contains("# keep this") && !restored.contains("missing"),
@@ -4752,6 +4764,10 @@ fn cli_upgrade_only_restores_config_for_installed_plugins() {
         "pinned"
     );
     assert_eq!(fs::read(lock).unwrap(), locked);
+    fs::rename(data.join("owner/remote"), root.join("away")).unwrap();
+    let skipped = run(&["upgrade", "owner/remote"]);
+    assert_success(&skipped, "skip missing cache");
+    assert!(output_text(&skipped).contains("upgrade  owner/remote  skipped  missing_cache"));
 }
 
 #[test]
@@ -4805,6 +4821,15 @@ fn cli_batch_failed_checkout_keeps_original_and_upgrades_other_plugins() {
     }
     let output = run_pez(&["upgrade", "--jobs", "8"], &config, &data, &fish);
     assert!(!output.status.success(), "{}", output_text(&output));
+    let text = output_text(&output);
+    assert!(
+        text.contains("upgrade  owner/a  failed  apply_failed"),
+        "{text}"
+    );
+    assert!(
+        text.contains("7 applied, 0 unchanged, 0 skipped, 0 blocked, 1 failed"),
+        "{text}"
+    );
     assert_eq!(repo.head().unwrap().target(), Some(original));
     assert_eq!(
         fs::read_to_string(data.join("owner/a/functions/a.fish")).unwrap(),

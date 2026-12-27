@@ -5,6 +5,7 @@ use tracing::info;
 
 pub(crate) enum Outcome {
     Applied,
+    Unchanged(&'static str),
     Skipped(&'static str),
     Blocked(&'static str),
     Failed(&'static str),
@@ -36,6 +37,7 @@ fn report(operation: &str, results: Results) {
     for ((repo, action), result) in results {
         let (status, reason, count) = match result {
             Outcome::Applied => ("applied", "", &mut counts.applied),
+            Outcome::Unchanged(reason) => ("unchanged", reason, &mut counts.unchanged),
             Outcome::Skipped(reason) => ("skipped", reason, &mut counts.skipped),
             Outcome::Blocked(reason) => ("blocked", reason, &mut counts.blocked),
             Outcome::Failed(reason) => ("failed", reason, &mut counts.failed),
@@ -56,6 +58,7 @@ pub(crate) async fn track(
     let name = match command {
         Commands::Uninstall(args) if !args.preview.dry_run => "uninstall",
         Commands::Prune(args) if !args.preview.dry_run => "prune",
+        Commands::Upgrade(args) if !args.preview.dry_run => "upgrade",
         _ => return operation.await,
     };
     RESULTS
